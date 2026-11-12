@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     registration_enabled: bool = False
     trust_proxy: bool = False
     proxy_secret: str = ""
+    payments_enabled: bool = False
+    mercado_pago_access_token: str = ""
+    mercado_pago_webhook_secret: str = ""
+    mercado_pago_collector_id: str = ""
+    mercado_pago_live_mode: bool = False
+    billing_catalog_json: str = "[]"
     mcp_issuer: str = ""
     mcp_jwks_url: str = ""
     mcp_audience: str = ""

@@ -38,7 +38,7 @@ class Workspace(Base):
     twilio_sid: Mapped[str | None] = mapped_column(String(40), unique=True)
     twilio_token: Mapped[str | None] = mapped_column(Text)
     purchase_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    # Manual prepaid pilot balance. No invented payment processor or subscription.
+    # Service credit in USD cents, independent of the PEN checkout charge.
     balance_cents: Mapped[int] = mapped_column(Integer, default=0)
 
 
@@ -89,6 +89,32 @@ class ToolCredential(Base):
     token: Mapped[str] = mapped_column(Text)
     secret_id: Mapped[str | None] = mapped_column(String(120))
     tool_id: Mapped[str | None] = mapped_column(String(120))
+
+
+class BillingOrder(Base):
+    __tablename__ = "billing_orders"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    sku: Mapped[str] = mapped_column(String(60))
+    title: Mapped[str] = mapped_column(String(120))
+    price_cents: Mapped[int] = mapped_column(Integer)
+    credit_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3), default="PEN")
+    status: Mapped[str] = mapped_column(String(30), default="creating")
+    preference_id: Mapped[str | None] = mapped_column(String(120), unique=True)
+    checkout_url: Mapped[str | None] = mapped_column(Text)
+    paid_payment_id: Mapped[str | None] = mapped_column(String(80), unique=True)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+    expires: Mapped[int] = mapped_column(Integer)
+
+
+class BillingPayment(Base):
+    __tablename__ = "billing_payments"
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("billing_orders.id"), index=True)
+    status: Mapped[str] = mapped_column(String(30))
+    granted_cents: Mapped[int] = mapped_column(Integer, default=0)
+    reversed_cents: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Operation(Base):

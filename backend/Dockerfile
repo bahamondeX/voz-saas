@@ -8,4 +8,4 @@ COPY voz ./voz
 RUN useradd --uid 10001 --create-home voz
 USER voz
 EXPOSE 8000
-CMD ["/app/.venv/bin/uvicorn","voz.main:app","--host","0.0.0.0","--port","8000","--workers","2","--no-proxy-headers"]
+CMD ["/app/.venv/bin/uvicorn","voz.main:app","--host","0.0.0.0","--port","8000","--workers","1","--no-proxy-headers"]

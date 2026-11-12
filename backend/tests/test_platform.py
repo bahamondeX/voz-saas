@@ -115,7 +115,7 @@ PRICE = {"price_unit": "USD", "phone_number_prices": [{"number_type": "local", "
 @respx.mock
 def test_purchase_is_scoped_prepaid_and_idempotent(env):
     a, b = account(), account("two@example.com")
-    activate(env)
+    workspace_id = activate(env)
     activate(env, "two@example.com")
     price = respx.get("https://pricing.twilio.com/v1/PhoneNumbers/Countries/US").mock(
         return_value=httpx.Response(200, json=PRICE)
@@ -157,6 +157,11 @@ def test_purchase_is_scoped_prepaid_and_idempotent(env):
     assert json.loads(imported.calls[0].request.content)["sid"] == "ACsub"
     assert a.get("/api/v1/state").json()["balanceCents"] == 685
     assert b.get("/api/v1/state").json()["numbers"] == []
+    with env() as db:
+        stored = db.get(Number, "PNtest")
+        assert stored.workspace_id == workspace_id
+        assert stored.eleven_id == "phnum-test"
+        assert db.get(Workspace, workspace_id).twilio_sid == "ACsub"
 
 
 @respx.mock
@@ -389,3 +394,183 @@ def test_google_link_requires_session_and_verified_claims(env, monkeypatch):
     assert a.get("/api/v1/state").json()["user"]["googleLinked"] is True
     assert a.get(callback, follow_redirects=False).status_code == 400
     assert account("two@example.com").get("/api/v1/state").json()["user"]["googleLinked"] is False
+
+
+def payment_settings():
+    s = settings()
+    s.payments_enabled = True
+    s.mercado_pago_access_token = "test-mp-secret"
+    s.mercado_pago_webhook_secret = "test-mp-webhook"
+    s.mercado_pago_collector_id = "123"
+    s.mercado_pago_live_mode = False
+    s.api_url = "https://api.test.example"
+    s.app_url = "https://app.test.example"
+    # Synthetic offer for tests, not a published commercial price or exchange rate.
+    s.billing_catalog_json = json.dumps(
+        [{"sku": "test", "title": "Paquete de prueba", "priceCents": 4000, "creditCents": 1000}]
+    )
+
+
+def pay_headers(c):
+    return {"Origin": settings().app_url, "X-CSRF-Token": c.cookies["voz_csrf"]}
+
+
+def signed_mp(c, payment_id="9001", valid=True, milliseconds=True):
+    ts = str(int(time.time() * (1000 if milliseconds else 1)))
+    request_id = "request-payment-test"
+    template = f"id:{payment_id};request-id:{request_id};ts:{ts};"
+    signature = hmac.new(
+        settings().mercado_pago_webhook_secret.encode(), template.encode(), hashlib.sha256
+    ).hexdigest()
+    return c.post(
+        "/api/v1/hooks/mercadopago?data.id=" + payment_id,
+        json={"type": "payment"},
+        headers={"X-Request-Id": request_id, "X-Signature": f"ts={ts},v1={signature if valid else 'bad'}"},
+    )
+
+
+def mp_checkout_mock():
+    return respx.post("https://api.mercadopago.com/checkout/preferences").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": "preference-test",
+                "sandbox_init_point": "https://sandbox.mercadopago.com.pe/checkout/v1/redirect?pref_id=test",
+            },
+        )
+    )
+
+
+def mp_payment(order_id, **overrides):
+    return {
+        "id": 9001,
+        "collector_id": 123,
+        "live_mode": False,
+        "external_reference": order_id,
+        "currency_id": "PEN",
+        "transaction_amount": 40,
+        "transaction_amount_refunded": 0,
+        "status": "approved",
+        **overrides,
+    }
+
+
+@respx.mock
+def test_checkout_scopes_orders_and_trusts_server_prices(env):
+    from uuid import uuid4
+
+    a, b = account(), account("two@example.com")
+    activate(env, credit=0)
+    activate(env, "two@example.com", credit=0)
+    assert a.get("/api/v1/billing").json()["available"] is False
+    payment_settings()
+    checkout = mp_checkout_mock()
+    order_id = str(uuid4())
+    body = {"sku": "test", "requestId": order_id}
+    assert (
+        a.post("/api/v1/billing/checkout", json={**body, "priceCents": 1}, headers=pay_headers(a)).status_code
+        == 422
+    )
+    assert a.post("/api/v1/billing/checkout", json=body).status_code == 403
+    result = a.post("/api/v1/billing/checkout", json=body, headers=pay_headers(a))
+    assert result.status_code == 200, result.text
+    assert a.post("/api/v1/billing/checkout", json=body, headers=pay_headers(a)).json() == result.json()
+    assert checkout.call_count == 1
+    request = json.loads(checkout.calls[0].request.content)
+    assert request["items"][0]["unit_price"] == 40
+    assert request["items"][0]["currency_id"] == "PEN"
+    assert b.post("/api/v1/billing/checkout", json=body, headers=pay_headers(b)).status_code == 404
+    assert b.get("/api/v1/billing").json()["orders"] == []
+    assert a.get("/api/v1/state").json()["balanceCents"] == 0
+    assert "test-mp-secret" not in a.get("/api/v1/billing").text
+
+
+@respx.mock
+def test_verified_payment_exactly_once_and_refund_reversal(env):
+    from uuid import uuid4
+    from voz.db import BillingOrder, BillingPayment
+
+    a = account()
+    workspace_id = activate(env, credit=0)
+    payment_settings()
+    mp_checkout_mock()
+    order_id = str(uuid4())
+    body = {"sku": "test", "requestId": order_id}
+    assert a.post("/api/v1/billing/checkout", json=body, headers=pay_headers(a)).status_code == 200
+    route = respx.get("https://api.mercadopago.com/v1/payments/9001")
+    route.mock(return_value=httpx.Response(200, json=mp_payment(order_id, status="pending")))
+    assert signed_mp(a, valid=False).status_code == 401
+    assert not route.called
+    assert signed_mp(a).status_code == 200
+    assert a.get("/api/v1/state").json()["balanceCents"] == 0
+    route.mock(return_value=httpx.Response(200, json=mp_payment(order_id)))
+    assert signed_mp(a).status_code == 200
+    assert signed_mp(a, milliseconds=False).status_code == 200
+    assert a.get("/api/v1/state").json()["balanceCents"] == 1000
+    # A second real payment for the same preference is flagged for refund/review, never credited twice.
+    respx.get("https://api.mercadopago.com/v1/payments/9002").mock(
+        return_value=httpx.Response(200, json=mp_payment(order_id, id=9002))
+    )
+    assert signed_mp(a, "9002").json()["review"] is True
+    assert a.get("/api/v1/state").json()["balanceCents"] == 1000
+    route.mock(return_value=httpx.Response(200, json=mp_payment(order_id, transaction_amount_refunded=10)))
+    assert signed_mp(a).status_code == 200
+    assert a.get("/api/v1/state").json()["balanceCents"] == 750
+    # Stale approved events cannot restore already refunded credit.
+    route.mock(return_value=httpx.Response(200, json=mp_payment(order_id)))
+    assert signed_mp(a).status_code == 200
+    assert a.get("/api/v1/state").json()["balanceCents"] == 750
+    with env() as db:
+        db.get(Workspace, workspace_id).balance_cents = 100  # Simulate earlier consumption.
+        db.commit()
+    route.mock(return_value=httpx.Response(200, json=mp_payment(order_id, status="charged_back")))
+    assert signed_mp(a).status_code == 200
+    assert signed_mp(a).status_code == 200
+    assert a.get("/api/v1/state").json()["balanceCents"] == -650
+    with env() as db:
+        assert db.get(BillingOrder, order_id).workspace_id == workspace_id
+        assert db.get(BillingOrder, order_id).status == "reversed"
+        assert db.get(BillingPayment, "9001").reversed_cents == 1000
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"collector_id": 999},
+        {"live_mode": True},
+        {"transaction_amount": 0.01},
+        {"currency_id": "USD"},
+    ],
+)
+@respx.mock
+def test_payment_must_match_merchant_environment_and_order(env, overrides):
+    from uuid import uuid4
+
+    a = account()
+    activate(env, credit=0)
+    payment_settings()
+    mp_checkout_mock()
+    order_id = str(uuid4())
+    a.post("/api/v1/billing/checkout", json={"sku": "test", "requestId": order_id}, headers=pay_headers(a))
+    respx.get("https://api.mercadopago.com/v1/payments/9001").mock(
+        return_value=httpx.Response(200, json=mp_payment(order_id, **overrides))
+    )
+    assert signed_mp(a).status_code == 400
+    assert a.get("/api/v1/state").json()["balanceCents"] == 0
+
+
+@respx.mock
+def test_uncertain_checkout_never_repeats_provider_creation(env):
+    from uuid import uuid4
+
+    a = account()
+    activate(env, credit=0)
+    payment_settings()
+    route = respx.post("https://api.mercadopago.com/checkout/preferences").mock(
+        side_effect=httpx.ReadTimeout("timeout")
+    )
+    body = {"sku": "test", "requestId": str(uuid4())}
+    assert a.post("/api/v1/billing/checkout", json=body, headers=pay_headers(a)).status_code == 502
+    assert a.post("/api/v1/billing/checkout", json=body, headers=pay_headers(a)).status_code == 409
+    assert route.call_count == 1
+    assert a.get("/api/v1/state").json()["balanceCents"] == 0

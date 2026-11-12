@@ -4,7 +4,7 @@
 
 Destino elegido por Oscar: **Oscar-Bahamonde-Team Management Account**. La sesión de AWS debe estar activa en esa cuenta.
 
-Propuesta pendiente de aprobación del gasto: Linux/Ubuntu 24.04, 2 GB de RAM, 2 vCPU, 60 GB de SSD, IPv4, plan publicado de USD 12/mes, más impuestos, consumo excedente y respaldos si se contratan. No se ha creado ni cobrado esa instancia. Verificar la oferta y región en el momento de confirmar; no asumir promociones.
+Propuesta pendiente de aprobación del gasto: Linux/Ubuntu 24.04, 1 GB de RAM, 2 vCPU, 40 GB de SSD, IPv4, plan publicado de USD 7/mes, más impuestos, consumo excedente y respaldos si se contratan. No se ha creado ni cobrado esa instancia. Es una configuración propuesta para el piloto: un proceso de API, PostgreSQL limitado a 256 MB, API a 320 MB y Caddy a 96 MB. El consumo real y la capacidad concurrente deben medirse en AWS; los límites no garantizan rendimiento. El plan de USD 5 ofrece 512 MB y deja poco margen para API, base y sistema operativo. Construir imágenes en una máquina con más memoria antes de transferirlas si la compilación supera la RAM disponible. Verificar la oferta y región en el momento de confirmar; no asumir promociones.
 
 Para este piloto, API y PostgreSQL comparten la VM. Asignar IPv4 estática; permitir 80/443 y SSH solo desde la IP del administrador. No publicar 5432 ni 8000. Configurar A `api.voz.oscarbahamonde.com` hacia esa IP.
 

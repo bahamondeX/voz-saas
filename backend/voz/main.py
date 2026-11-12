@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
-from . import actions, auth, workspaces
+from . import actions, auth, billing, workspaces
 from .config import settings
 from .db import Call, Lead, User, Workspace, get_db
 
@@ -44,6 +44,7 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(workspaces.router)
 app.include_router(actions.router)
+app.include_router(billing.router)
 
 
 @app.middleware("http")
@@ -51,7 +52,7 @@ async def security_headers(request: Request, call_next):
     if (
         settings().secure
         and request.url.path.startswith("/api/")
-        and request.url.path != "/api/v1/hooks/elevenlabs"
+        and request.url.path not in ("/api/v1/hooks/elevenlabs", "/api/v1/hooks/mercadopago")
         and not hmac.compare_digest(request.headers.get("x-voz-proxy-secret", ""), settings().proxy_secret)
     ):
         return JSONResponse({"detail": "Acceso no autorizado."}, 403)

@@ -2,13 +2,14 @@
 
 Vue 3 / Nuxt 4 + FastAPI + PostgreSQL. Telefonía gestionada por la plataforma con Twilio y ElevenLabs. El cliente no introduce claves de esos proveedores.
 
-**Estado:** implementación de piloto por invitación. Compila y tiene pruebas locales; el nuevo backend todavía no está desplegado en AWS. No hay pasarela de pagos, renovaciones ni medición/corte de minutos listos para venta pública. Las pruebas de proveedores usan respuestas simuladas y no generan cargos.
+**Estado:** implementación de piloto por invitación. Compila y tiene pruebas locales; el nuevo backend todavía no está desplegado en AWS. El checkout de Mercado Pago está implementado, desactivado hasta configurar la cuenta y las tarifas y validado con respuestas simuladas. Las suscripciones, renovaciones y medición/corte de minutos no están listos para venta pública. Las pruebas de proveedores usan respuestas simuladas y no generan cargos.
 
 ## Estructura
 
 - `frontend/`: interfaz Vue/Nuxt en español, diseño verde e ivory, acceso, panel, asistente, conocimientos, números, conexiones, conversaciones y contactos.
 - `backend/voz/`: API, sesiones, aislamiento de clientes, aprovisionamiento y herramientas.
 - `worker/index.js`: puente de mismo origen entre Sites y FastAPI. No almacena las claves de telefonía/voz.
+- [Cobros y aislamiento por cliente](docs/pagos.md): configuración de Mercado Pago y límites del piloto.
 - `deploy/`: contenedores para Lightsail con PostgreSQL, FastAPI y Caddy/HTTPS.
 - `docs/`: arquitectura, puesta en marcha y límites de la versión.
 

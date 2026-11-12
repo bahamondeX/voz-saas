@@ -6,9 +6,9 @@ from fastapi import HTTPException
 from .config import settings
 
 
-async def remote(method, url, *, auth=None, headers=None, data=None, payload=None):
+async def remote(method, url, *, auth=None, headers=None, data=None, payload=None, timeout=25):
     try:
-        async with httpx.AsyncClient(timeout=25, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
             response = await client.request(method, url, auth=auth, headers=headers, data=data, json=payload)
         response.raise_for_status()
         return response.json() if response.content else {}
