@@ -1,0 +1,10 @@
+{
+  email {$ACME_EMAIL}
+}
+{$API_HOST} {
+  request_body {
+    max_size 256KB
+  }
+  header Strict-Transport-Security "max-age=31536000"
+  reverse_proxy api:8000
+}

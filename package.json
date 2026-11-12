@@ -1,0 +1,21 @@
+{
+  "name": "voz-saas",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "install:ci": "npm --prefix frontend ci",
+    "dev": "npm --prefix frontend run dev",
+    "typecheck": "npm --prefix frontend run typecheck",
+    "build": "npm --prefix frontend run generate && node scripts/build-worker.mjs",
+    "start": "wrangler dev --config dist/server/wrangler.json --ip 127.0.0.1 --port 3000",
+    "test:worker": "node --test tests/worker.test.mjs",
+    "preview": "node scripts/preview.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.92.0"
+  }
+}

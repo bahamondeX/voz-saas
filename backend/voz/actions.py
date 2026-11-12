@@ -1,0 +1,335 @@
+"""Per-workspace agent tools. External writes require the owner's dashboard approval."""
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, EmailStr, Field, model_validator
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session as DB
+
+from .auth import connection_token
+from .config import settings
+from .db import Operation, ToolCredential, Workspace, get_db
+from .providers import eleven, remote
+from .security import current_user, digest, seal, throttle, unseal, workspace_for
+
+router = APIRouter()
+
+
+class Action(BaseModel):
+    action: Literal["availability", "meeting", "email", "contact"]
+    provider: Literal["calendar", "gmail", "microsoft", "hubspot"]
+    start: datetime | None = None
+    end: datetime | None = None
+    title: str = Field(default="", max_length=180)
+    email: EmailStr | None = None
+    name: str = Field(default="", max_length=120)
+    message: str = Field(default="", max_length=4000)
+
+    @model_validator(mode="after")
+    def validate_action(self):
+        if self.action in ("availability", "meeting"):
+            if self.provider not in ("calendar", "microsoft") or not self.start or not self.end:
+                raise ValueError("Selecciona calendario e intervalo.")
+            if self.start.tzinfo is None or self.end.tzinfo is None:
+                raise ValueError("Incluye zona horaria en las fechas.")
+            if not timedelta(0) < self.end - self.start <= timedelta(hours=8):
+                raise ValueError("Intervalo máximo de ocho horas.")
+            if self.start < datetime.now(UTC) - timedelta(minutes=5) or self.end > datetime.now(
+                UTC
+            ) + timedelta(days=90):
+                raise ValueError("Elige una fecha dentro de los próximos 90 días.")
+        if self.action == "email" and (
+            self.provider not in ("gmail", "microsoft")
+            or not self.email
+            or not self.title
+            or not self.message
+        ):
+            raise ValueError("Faltan destinatario, asunto o mensaje.")
+        if self.action == "contact" and (self.provider != "hubspot" or not self.email or not self.name):
+            raise ValueError("Faltan nombre o correo para HubSpot.")
+        if self.action == "meeting" and (not self.title or not self.email):
+            raise ValueError("Faltan asunto y correo de la cita.")
+        return self
+
+
+async def provision_tool(db, workspace):
+    # A scoped token is never exposed in the UI or generated prompt. ElevenLabs stores it as a secret.
+    row = db.get(ToolCredential, workspace.id)
+    if not row:
+        token = secrets.token_urlsafe(48)
+        row = ToolCredential(
+            workspace_id=workspace.id, token_hash=digest(token), token=seal({"value": token})
+        )
+        db.add(row)
+        db.commit()
+    if row.tool_id:
+        return row.tool_id
+    if not row.secret_id:
+        # Persist an operation before creating a provider resource: no blind retry after timeout.
+        from .workspaces import op_start
+
+        op = op_start(db, workspace.id, "tool-secret", "tool-secret")
+        result = await eleven(
+            "convai/secrets",
+            "POST",
+            {"type": "new", "name": "voz-tool-" + workspace.id, "value": unseal(row.token)["value"]},
+        )
+        row.secret_id = result["secret_id"]
+        op.status = "done"
+        db.commit()
+    from .workspaces import op_start
+
+    op = op_start(db, workspace.id, "tool-create", "tool-create")
+    descriptions = {
+        "action": "availability para consultar; meeting/email/contact para preparar solicitudes pendientes de aprobación.",
+        "provider": "calendar (Google), gmail, microsoft (Outlook), hubspot.",
+        "start": "Inicio ISO 8601 con zona horaria, solo para citas/disponibilidad.",
+        "end": "Fin ISO 8601 con zona horaria, solo para citas/disponibilidad.",
+        "title": "Asunto de cita o correo, aprobado por quien llama.",
+        "email": "Correo confirmado del cliente.",
+        "name": "Nombre confirmado del cliente.",
+        "message": "Mensaje o descripción confirmada. No incluir secretos ni datos bancarios.",
+    }
+    result = await eleven(
+        "convai/tools",
+        "POST",
+        {
+            "tool_config": {
+                "type": "webhook",
+                "name": "voz_gestion",
+                "description": "Consulta disponibilidad o prepara citas, correos y contactos. Las escrituras requieren aprobación del propietario. Nunca afirmar que una solicitud pendiente ya se ejecutó.",
+                "api_schema": {
+                    "url": settings().api_url.rstrip("/") + "/agent-tools/" + workspace.id + "/request",
+                    "method": "POST",
+                    "request_headers": {"X-VOZ-Tool-Key": {"secret_id": row.secret_id}},
+                    "request_body_schema": {
+                        "type": "object",
+                        "description": "Datos confirmados por quien llama.",
+                        "required": ["action", "provider"],
+                        "properties": {
+                            k: {"type": "string", "description": v} for k, v in descriptions.items()
+                        },
+                    },
+                },
+            }
+        },
+    )
+    row.tool_id = result["id"]
+    op.status = "done"
+    db.commit()
+    return row.tool_id
+
+
+async def availability(db, w, a):
+    token = await connection_token(db, w.id, a.provider)
+    headers = {"Authorization": "Bearer " + token}
+    if a.provider == "calendar":
+        data = await remote(
+            "POST",
+            "https://www.googleapis.com/calendar/v3/freeBusy",
+            headers=headers,
+            payload={
+                "timeMin": a.start.isoformat(),
+                "timeMax": a.end.isoformat(),
+                "items": [{"id": "primary"}],
+            },
+        )
+        cal = data.get("calendars", {}).get("primary", {})
+        if cal.get("errors") or "busy" not in cal:
+            raise HTTPException(502, "El calendario no confirmó disponibilidad.")
+        free = not cal["busy"]
+    else:
+        data = await remote(
+            "GET",
+            "https://graph.microsoft.com/v1.0/me/calendarView?"
+            + __import__("urllib.parse", fromlist=["urlencode"]).urlencode(
+                {
+                    "startDateTime": a.start.isoformat(),
+                    "endDateTime": a.end.isoformat(),
+                    "$select": "showAs,isCancelled",
+                    "$top": "100",
+                }
+            ),
+            headers=headers,
+        )
+        free = not data.get("@odata.nextLink") and not any(
+            not e.get("isCancelled") and e.get("showAs") != "free" for e in data.get("value", [])
+        )
+    return {"available": free, "start": a.start.isoformat(), "end": a.end.isoformat()}
+
+
+@router.post("/agent-tools/{workspace_id}/request")
+async def tool_request(workspace_id: str, body: Action, request: Request, db: DB = Depends(get_db)):
+    cred = db.get(ToolCredential, workspace_id)
+    if not cred or not hmac.compare_digest(
+        digest(request.headers.get("x-voz-tool-key", "")), cred.token_hash
+    ):
+        raise HTTPException(401, "Herramienta no autorizada.")
+    w = db.get(Workspace, workspace_id)
+    if not w or not w.purchase_enabled:
+        raise HTTPException(403, "Espacio inactivo.")
+    throttle(db, "tool:" + w.id, 60, 3600)
+    if body.action == "availability":
+        return await availability(db, w, body)
+    # Verify current consent; no external mutation here.
+    await connection_token(db, w.id, body.provider)
+    payload = body.model_dump_json()
+    key = w.id + ":action:" + hashlib.sha256(payload.encode()).hexdigest()[:24]
+    op = db.get(Operation, key)
+    if not op:
+        op = Operation(
+            id=key,
+            workspace_id=w.id,
+            kind="action",
+            status="approval",
+            data=payload,
+            expires=int(time.time()) + 86400,
+        )
+        db.add(op)
+        db.commit()
+    return {
+        "status": op.status,
+        "message": "Solicitud recibida. Está pendiente de aprobación del propietario; todavía no se envió ni se agendó.",
+    }
+
+
+@router.get("/api/v1/actions")
+def list_actions(user=Depends(current_user), db: DB = Depends(get_db)):
+    w = workspace_for(db, user)
+    rows = db.scalars(
+        select(Operation)
+        .where(
+            Operation.workspace_id == w.id,
+            Operation.kind == "action",
+            Operation.status.in_(["approval", "executing"]),
+        )
+        .limit(50)
+    )
+    return {
+        "actions": [
+            {"id": r.id, "status": r.status, "expires": r.expires, **json.loads(r.data)} for r in rows
+        ]
+    }
+
+
+class Approval(BaseModel):
+    confirm: bool = False
+
+
+@router.post("/api/v1/actions/{action_id}/execute")
+async def execute_action(
+    action_id: str, body: Approval, user=Depends(current_user), db: DB = Depends(get_db)
+):
+    w = workspace_for(db, user)
+    op = db.get(Operation, action_id)
+    if not op or op.workspace_id != w.id or op.kind != "action":
+        raise HTTPException(404, "Solicitud no encontrada.")
+    if not body.confirm or op.expires <= time.time():
+        raise HTTPException(400, "Confirma una solicitud vigente.")
+    if op.status == "done":
+        return {"ok": True}
+    if op.status != "approval":
+        raise HTTPException(409, "Operación pendiente de revisión. No se repetirá automáticamente.")
+    a = Action.model_validate_json(op.data)
+    token = await connection_token(db, w.id, a.provider)
+    if a.action == "meeting" and not (await availability(db, w, a))["available"]:
+        raise HTTPException(409, "El horario ya está ocupado. No se creó la cita.")
+    changed = db.execute(
+        update(Operation)
+        .where(Operation.id == op.id, Operation.status == "approval")
+        .values(status="executing")
+    ).rowcount
+    db.commit()
+    if changed != 1:
+        raise HTTPException(409, "Esta solicitud ya se está procesando.")
+    headers = {"Authorization": "Bearer " + token}
+    if a.action == "meeting":
+        if a.provider == "calendar":
+            await remote(
+                "POST",
+                "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all",
+                headers=headers,
+                payload={
+                    "summary": a.title,
+                    "description": a.message,
+                    "start": {"dateTime": a.start.isoformat()},
+                    "end": {"dateTime": a.end.isoformat()},
+                    "attendees": [{"email": str(a.email)}],
+                },
+            )
+        else:
+            await remote(
+                "POST",
+                "https://graph.microsoft.com/v1.0/me/events",
+                headers=headers,
+                payload={
+                    "subject": a.title,
+                    "body": {"contentType": "text", "content": a.message},
+                    "start": {
+                        "dateTime": a.start.astimezone(UTC).replace(tzinfo=None).isoformat(),
+                        "timeZone": "UTC",
+                    },
+                    "end": {
+                        "dateTime": a.end.astimezone(UTC).replace(tzinfo=None).isoformat(),
+                        "timeZone": "UTC",
+                    },
+                    "attendees": [{"emailAddress": {"address": str(a.email)}, "type": "required"}],
+                },
+            )
+    elif a.action == "email":
+        if a.provider == "gmail":
+            msg = EmailMessage()
+            msg["To"] = str(a.email)
+            msg["Subject"] = a.title
+            msg.set_content(a.message)
+            await remote(
+                "POST",
+                "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+                headers=headers,
+                payload={"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()},
+            )
+        else:
+            await remote(
+                "POST",
+                "https://graph.microsoft.com/v1.0/me/sendMail",
+                headers=headers,
+                payload={
+                    "message": {
+                        "subject": a.title,
+                        "body": {"contentType": "text", "content": a.message},
+                        "toRecipients": [{"emailAddress": {"address": str(a.email)}}],
+                    }
+                },
+            )
+    elif a.action == "contact":
+        await remote(
+            "POST",
+            "https://api.hubapi.com/crm/v3/objects/contacts",
+            headers=headers,
+            payload={"properties": {"email": str(a.email), "firstname": a.name}},
+        )
+    op.status = "done"
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/api/v1/actions/{action_id}")
+def reject_action(action_id: str, user=Depends(current_user), db: DB = Depends(get_db)):
+    w = workspace_for(db, user)
+    op = db.get(Operation, action_id)
+    if not op or op.workspace_id != w.id or op.kind != "action":
+        raise HTTPException(404, "Solicitud no encontrada.")
+    if op.status != "approval":
+        raise HTTPException(409, "Esta operación ya se procesó o requiere revisión.")
+    op.status = "rejected"
+    db.commit()
+    return {"ok": True}

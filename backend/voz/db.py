@@ -1,0 +1,142 @@
+import time
+import uuid
+
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+from .config import settings
+
+
+def uid():
+    return str(uuid.uuid4())
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    password_hash: Mapped[str | None] = mapped_column(Text)
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
+    mcp_subject: Mapped[str | None] = mapped_column(String(255), unique=True)
+    # Never merge a Google identity into an unverified password account by email alone.
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class Workspace(Base):
+    __tablename__ = "workspaces"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), unique=True)
+    profile: Mapped[str] = mapped_column(Text, default="{}")
+    agent_id: Mapped[str | None] = mapped_column(String(120), unique=True)
+    knowledge_id: Mapped[str | None] = mapped_column(String(120))
+    twilio_sid: Mapped[str | None] = mapped_column(String(40), unique=True)
+    twilio_token: Mapped[str | None] = mapped_column(Text)
+    purchase_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Manual prepaid pilot balance. No invented payment processor or subscription.
+    balance_cents: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    csrf_hash: Mapped[str] = mapped_column(String(64))
+    expires: Mapped[int] = mapped_column(Integer)
+
+
+class OAuthState(Base):
+    __tablename__ = "oauth_states"
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    browser_hash: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(30))
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    verifier: Mapped[str] = mapped_column(Text)
+    nonce: Mapped[str] = mapped_column(String(100))
+    expires: Mapped[int] = mapped_column(Integer)
+
+
+class Connection(Base):
+    __tablename__ = "connections"
+    __table_args__ = (UniqueConstraint("workspace_id", "provider"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    provider: Mapped[str] = mapped_column(String(30))
+    tokens: Mapped[str] = mapped_column(Text)
+    scopes: Mapped[str] = mapped_column(Text)
+    expires: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Number(Base):
+    __tablename__ = "numbers"
+    sid: Mapped[str] = mapped_column(String(40), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    number: Mapped[str] = mapped_column(String(20), unique=True)
+    eleven_id: Mapped[str | None] = mapped_column(String(120), unique=True)
+    status: Mapped[str] = mapped_column(String(40), default="purchased")
+    monthly_cents: Mapped[int] = mapped_column(Integer)
+
+
+class ToolCredential(Base):
+    __tablename__ = "tool_credentials"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    token: Mapped[str] = mapped_column(Text)
+    secret_id: Mapped[str | None] = mapped_column(String(120))
+    tool_id: Mapped[str | None] = mapped_column(String(120))
+
+
+class Operation(Base):
+    __tablename__ = "operations"
+    id: Mapped[str] = mapped_column(String(100), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    kind: Mapped[str] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(30), default="pending")
+    data: Mapped[str] = mapped_column(Text, default="{}")
+    expires: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Call(Base):
+    __tablename__ = "calls"
+    id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    summary: Mapped[str] = mapped_column(Text)
+    duration: Mapped[int] = mapped_column(Integer, default=0)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class Lead(Base):
+    __tablename__ = "leads"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    name: Mapped[str] = mapped_column(String(120))
+    contact: Mapped[str] = mapped_column(String(320))
+    reason: Mapped[str] = mapped_column(Text)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class Throttle(Base):
+    __tablename__ = "throttle"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer, default=1)
+    expires: Mapped[int] = mapped_column(Integer)
+
+
+engine = create_engine(
+    settings().database_url,
+    **(
+        {"connect_args": {"check_same_thread": False}} if settings().database_url.startswith("sqlite") else {}
+    ),
+    pool_pre_ping=True,
+)
+SessionLocal = sessionmaker(engine, expire_on_commit=False)
+
+
+def get_db():
+    with SessionLocal() as db:
+        yield db
