@@ -13,8 +13,10 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
+from . import preview
 from .auth import oauth_config
 from .config import settings
+from .continuity import add_continuity, number_service
 from .db import (
     Call,
     Connection,
@@ -34,7 +36,7 @@ from .providers import agent_config, cents, eleven, remote, twilio
 from .retail import customer_cents, customer_rates, minute_pen
 from .security import current_user, seal, throttle, unseal, workspace_for
 from .welcome import current_grant, promotion_status, trial_applicable, trial_for_number
-from .welcome_phone import agent_audio, welcome_urls
+from .welcome_phone import agent_audio, verify_relay_number, welcome_urls
 
 router = APIRouter(prefix="/api/v1")
 
@@ -122,6 +124,11 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
                 "connected": provider in connected,
             }
         )
+    numbers = [
+        {"number": n.number, "status": n.status, "monthlyCents": customer_cents(n.monthly_cents),
+         "service": number_service(db, n, w)}
+        for n in db.scalars(select(Number).where(Number.workspace_id == w.id))
+    ]
     return {
         "user": {"name": user.name, "email": user.email, "googleLinked": bool(user.google_sub),
                  "emailVerified": getattr(request.state, "ob_email_verified", user.email_verified) if request else user.email_verified},
@@ -139,12 +146,10 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "balancePenCents": customer_cents(w.balance_cents),
         "promotion": promotion_status(db, w.id),
         "rates": customer_rates(),
-        "telephonyActive": any(n.status == "active" for n in db.scalars(select(Number).where(Number.workspace_id == w.id))),
+        "previewBudget": preview.budget_status(db, w.id),
+        "telephonyActive": any(n["service"]["state"] in ("active", "promotional") and n["status"] == "active" for n in numbers),
         "connections": integrations,
-        "numbers": [
-            {"number": n.number, "status": n.status, "monthlyCents": customer_cents(n.monthly_cents)}
-            for n in db.scalars(select(Number).where(Number.workspace_id == w.id))
-        ],
+        "numbers": numbers,
     }
 
 
@@ -230,7 +235,7 @@ async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db)):
 
     config = agent_config(profile, w.knowledge_id, tool_id, pinned_tool(db, w))
     grant = current_grant(db, w.id)
-    if trial_applicable(grant) and (grant.phone_sid or not w.purchase_enabled):
+    if grant and ((grant.phone_sid and not grant.released_at) or (trial_applicable(grant) and not grant.phone_sid)):
         agent_audio(config)
     if w.agent_id:
         await eleven(f"convai/agents/{w.agent_id}", "PATCH", config)
@@ -244,8 +249,12 @@ async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db)):
     return {"ok": True}
 
 
+class PreviewDraft(Profile):
+    previewCalendar: bool = False
+
+
 @router.post("/agent/preview")
-async def preview_agent(body: Profile, user=Depends(current_user), db: DB = Depends(get_db)):
+async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB = Depends(get_db)):
     """Prepare a private, write-free conversation without updating the published agent."""
     w = workspace_for(db, user)
     s = settings()
@@ -264,6 +273,7 @@ async def preview_agent(body: Profile, user=Depends(current_user), db: DB = Depe
     throttle(db, "preview-platform", limit=s.preview_daily_platform_limit, seconds=86400,
              detail="La cuota de conversación de VOZ se agotó hoy. Inténtalo mañana.")
     lock = op_start(db, w.id, "preview-lock", "preview-lock")
+    admission = None
     try:
         slot = db.get(Operation, slot_id, populate_existing=True)
         if slot and slot.expires > time.time():
@@ -273,18 +283,23 @@ async def preview_agent(body: Profile, user=Depends(current_user), db: DB = Depe
         stored = json.loads(slot.data) if slot else {}
         docs = document_list(db, w.id)
         knowledge = "\n\n".join(d.markdown for d in docs)
-        fingerprint = hashlib.sha256(knowledge.encode()).hexdigest()
+        profile = body.model_dump(exclude={"previewCalendar"})
+        plan = preview.compile_plan(db, w.id, profile, knowledge, body.previewCalendar)
+        admission, ticket = preview.reserve(db, w.id, plan, duration)
+        duration = admission.max_seconds
+        fingerprint = plan.document_digest
         knowledge_id = stored.get("knowledge_id") if stored.get("fingerprint") == fingerprint else None
         if knowledge and not knowledge_id:
             result = await eleven("convai/knowledge-base/text", "POST",
                                   {"text": knowledge, "name": f"VOZ Preview {w.id} {fingerprint[:10]}"})
             knowledge_id = result["id"]
-        config = agent_config(body.model_dump(), knowledge_id)
+        config = agent_config(profile, knowledge_id)
+        preview.attach_calendar(config, plan)
         config["name"] = "VOZ Preview " + w.id
         config["conversation_config"]["conversation"]["max_duration_seconds"] = duration
         config["conversation_config"]["agent"]["prompt"]["prompt"] += (
-            "\nEsta es una prueba. Las acciones externas están desactivadas. "
-            "Explica qué harías en producción si se te pide una acción."
+            "\nEsta es una prueba. Simula las escrituras externas y di expresamente que son simuladas. "
+            "Para consultas reales, usa solo las herramientas autorizadas disponibles en esta sesión."
         )
         config["platform_settings"] = {
             "auth": {"enable_auth": True},
@@ -301,12 +316,19 @@ async def preview_agent(body: Profile, user=Depends(current_user), db: DB = Depe
             agent_id = stored["agent_id"]
             await eleven(f"convai/agents/{agent_id}", "PATCH", config)
         slot.status = "done"
-        slot.expires = int(time.time()) + duration + 30
+        slot.expires = 0
         slot.data = json.dumps({"agent_id": agent_id, "knowledge_id": knowledge_id, "fingerprint": fingerprint})
+        db.refresh(admission, with_for_update=True)
+        if admission.status != "preparing" or admission.expires <= time.time():
+            raise HTTPException(409, "Venció la preparación de la prueba.")
+        admission.agent_id, admission.status, admission.expires = agent_id, "issued", int(time.time()) + 120
         db.commit()
-        result = await eleven("convai/conversation/token?" + urlencode({"agent_id": agent_id}))
-        return {"conversationToken": result["token"], "maxSeconds": duration}
+        return {"sessionId": admission.id, "ticket": ticket, "maxSeconds": duration}
     finally:
+        if admission:
+            db.refresh(admission, with_for_update=True)
+            if admission.status == "preparing":
+                admission.status, admission.cost_cents, admission.seconds = "failed", admission.fixed_cents, 0
         db.delete(lock)
         db.commit()
 
@@ -342,7 +364,7 @@ async def publish_knowledge(user=Depends(current_user), db: DB = Depends(get_db)
 
         config = agent_config(p, knowledge_id, tool.tool_id if tool else None, pinned_tool(db, w))
         grant = current_grant(db, w.id)
-        if trial_applicable(grant) and (grant.phone_sid or not w.purchase_enabled):
+        if grant and ((grant.phone_sid and not grant.released_at) or (trial_applicable(grant) and not grant.phone_sid)):
             agent_audio(config)
         await eleven(f"convai/agents/{w.agent_id}", "PATCH", config)
         w.knowledge_id = knowledge_id
@@ -559,8 +581,10 @@ async def buy_number(body: Buy, user=Depends(current_user), db: DB = Depends(get
     db.add(NumberTariff(number_sid=number.sid, country="US", minute_usd=data.get("minuteUsd", rates()["minuteUsd"])))
     if promotional:
         grant.phone_sid = number.sid
-        grant.release_at = min(grant.expires, int(time.time()) + min(28, max(1, settings().welcome_phone_retention_days)) * 86400)
-        number.status = "active"
+        purchased_at = int(time.time())
+        grant.release_at = min(grant.expires, purchased_at + min(14, max(1, settings().welcome_phone_retention_days)) * 86400)
+        db.flush()
+        add_continuity(db, number, grant, purchased_at)
     else:
         db.add(NumberRenewal(number_sid=number.sid, due=next_month(int(time.time()))))
     db.add(WalletEntry(id="settle:" + quote.id, workspace_id=w.id,
@@ -569,11 +593,13 @@ async def buy_number(body: Buy, user=Depends(current_user), db: DB = Depends(get
     db.add(WalletEntry(id="purchase:" + number.sid, workspace_id=w.id, kind="promotion_number" if promotional else "number",
                        description="Primer mes de alquiler", amount_cents=-number.monthly_cents))
     db.commit()
-    if not promotional:
+    if promotional:
+        await verify_relay_number(db, w, number)
+    else:
         await assign_number(db, w, number)
-    quote.status = "done"
-    db.delete(lock)
-    db.commit()
+        quote.status = "done"
+        db.delete(lock)
+        db.commit()
     return {"ok": True, "message": "Número adquirido y asignado. Realiza una llamada para probarlo."}
 
 

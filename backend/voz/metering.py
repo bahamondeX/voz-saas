@@ -6,14 +6,16 @@ import time
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .config import settings
 from .db import (
     CallCorrelation,
     Number,
+    NumberContinuity,
     NumberRenewal,
+    NumberRentalPeriod,
     NumberTariff,
     WalletEntry,
     WelcomeCall,
@@ -89,7 +91,7 @@ async def charge_call(db, workspace_id, data):
     workspace = db.get(Workspace, workspace_id)
     if not number or not workspace.twilio_token or not workspace.twilio_sid:
         return
-    if db.scalar(select(WelcomeGrant.workspace_id).where(WelcomeGrant.phone_sid == number.sid)):
+    if db.get(NumberContinuity, number.sid) or db.scalar(select(WelcomeGrant.workspace_id).where(WelcomeGrant.phone_sid == number.sid)):
         return
     twilio_call = await twilio(
         f"Accounts/{workspace.twilio_sid}/Calls/{call_sid}.json", sid=workspace.twilio_sid,
@@ -138,20 +140,37 @@ def next_month(stamp):
     )
 
 
-def renew_numbers(db):
-    for number in db.scalars(select(Number).where(~Number.sid.in_(select(WelcomeGrant.phone_sid).where(WelcomeGrant.phone_sid.is_not(None))))):
+def renew_numbers(db, *, now=None):
+    from .continuity import lock_workspace
+
+    now = int(time.time()) if now is None else now
+    numbers = list(db.scalars(select(Number).where(or_(
+        ~Number.sid.in_(select(WelcomeGrant.phone_sid).where(WelcomeGrant.phone_sid.is_not(None))),
+        Number.sid.in_(select(NumberContinuity.number_sid).where(NumberContinuity.state == "paid")),
+    ))))
+    for number in numbers:
+        workspace = lock_workspace(db, number.workspace_id)
+        continuity = db.get(NumberContinuity, number.sid)
         renewal = db.get(NumberRenewal, number.sid)
         if not renewal:
-            db.add(NumberRenewal(number_sid=number.sid, due=next_month(int(time.time()))))
+            db.add(NumberRenewal(number_sid=number.sid, due=next_month(now)))
             db.commit()
             continue
         # Serialize workers and balance changes. A number is retained until explicitly released.
         renewal = db.scalar(
             select(NumberRenewal).where(NumberRenewal.number_sid == number.sid).with_for_update()
         )
-        while renewal.due <= time.time():
+        if continuity and renewal.due < continuity.covered_until:
+            renewal.due = continuity.covered_until
+        while renewal.due <= now:
             key = f"rent:{number.sid}:{renewal.due}"
             if not db.get(WalletEntry, key):
+                if continuity and workspace.balance_cents < number.monthly_cents:
+                    break  # A paid number is suspended until this period is funded.
+                if continuity:
+                    db.add(NumberRentalPeriod(number_sid=number.sid, starts=renewal.due,
+                                              ends=next_month(renewal.due), amount_cents=number.monthly_cents,
+                                              funding="paid"))
                 db.add(
                     WalletEntry(
                         id=key,
@@ -161,10 +180,6 @@ def renew_numbers(db):
                         amount_cents=-number.monthly_cents,
                     )
                 )
-                db.execute(
-                    update(Workspace)
-                    .where(Workspace.id == number.workspace_id)
-                    .values(balance_cents=Workspace.balance_cents - number.monthly_cents)
-                )
+                workspace.balance_cents -= number.monthly_cents
             renewal.due = next_month(renewal.due)
         db.commit()

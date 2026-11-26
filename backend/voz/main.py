@@ -1,8 +1,9 @@
+import asyncio
 import hashlib
 import hmac
 import json
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -22,6 +23,7 @@ from . import (
     documents,
     notion,
     ob_auth,
+    preview,
     welcome_phone,
     workspaces,
 )
@@ -44,7 +46,14 @@ async def lifespan(app):
         ):
             raise RuntimeError("Production requires PostgreSQL, encryption and HTTPS APP_URL.")
         Fernet(s.encryption_key.encode())
-    yield
+    deadlines = asyncio.create_task(welcome_phone.watch_call_deadlines()) if s.secure else None
+    try:
+        yield
+    finally:
+        if deadlines:
+            deadlines.cancel()
+            with suppress(asyncio.CancelledError):
+                await deadlines
 
 
 app = FastAPI(
@@ -66,6 +75,7 @@ app.include_router(documents.router)
 app.include_router(notion.router)
 app.include_router(app_catalog.router)
 app.include_router(welcome_phone.router)
+app.include_router(preview.router)
 
 
 @app.middleware("http")

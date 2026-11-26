@@ -2,12 +2,16 @@ const headers={
   'X-Content-Type-Options':'nosniff',
   'Referrer-Policy':'strict-origin-when-cross-origin',
   'Permissions-Policy':'camera=(), microphone=(self), geolocation=()',
-  'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self' blob: https://storage.googleapis.com https://*.elevenlabs.io; connect-src 'self' https://api.elevenlabs.io https://livekit.rtc.elevenlabs.io wss://livekit.rtc.elevenlabs.io; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
+  'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self' blob: https://storage.googleapis.com https://*.elevenlabs.io; connect-src 'self' https://api.elevenlabs.io; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
 };
+function headersFor(url) {
+  return {...headers, 'Content-Security-Policy': headers['Content-Security-Policy'].replace("connect-src 'self'", "connect-src 'self' " + (url.protocol==='https:'?'wss://':'ws://') + url.host)};
+}
 const authPaths=new Set(['/auth/login','/auth/callback','/auth/session','/auth/logout']);
 export default {
   async fetch(request, env) {
     const url=new URL(request.url);
+    const headers=headersFor(url);
     if(url.pathname.startsWith('/api/v1/') || authPaths.has(url.pathname)) {
       let target;
       try {
@@ -24,6 +28,7 @@ export default {
       if(env.VOZ_PROXY_SECRET) h.set('X-VOZ-Proxy-Secret',env.VOZ_PROXY_SECRET);
       try {
         const response=await fetch(upstream,{method:request.method,headers:h,body:['GET','HEAD'].includes(request.method)?undefined:request.body,redirect:'manual'});
+        if(response.status===101) return response;
         const rh=new Headers(response.headers);
         for(const [key,value] of Object.entries(headers)) rh.set(key,value);
         rh.set('Cache-Control','no-store');

@@ -32,6 +32,8 @@ def env():
     s.twilio_account_sid = "ACmain"
     s.twilio_auth_token = "test-secret-twilio"
     s.elevenlabs_voice_ids = "voice-approved"
+    s.preview_budget_cents = 350
+    s.preview_workspace_budget_cents = 35
     s.elevenlabs_excluded_voice_ids = "someone-elses-voice"
     s.google_client_id = "google-test"
     s.google_client_secret = "google-secret"
@@ -760,12 +762,9 @@ def test_preview_is_separate_and_uses_the_selected_documents(env):
     create = respx.post("https://api.elevenlabs.io/v1/convai/agents/create").mock(
         return_value=httpx.Response(200, json={"agent_id": "temp-agent"})
     )
-    respx.get("https://api.elevenlabs.io/v1/convai/conversation/token").mock(
-        return_value=httpx.Response(200, json={"token": "fixture-token"})
-    )
     payload = {"voiceId": "voice-approved", "greeting": "Saludo de prueba"}
     result = client.post("/api/v1/agent/preview", json=payload, headers=headers(client))
-    assert result.status_code == 200 and result.json()["conversationToken"] == "fixture-token"
+    assert result.status_code == 200 and result.json()["ticket"] and result.json()["sessionId"]
     provider_config = json.loads(create.calls.last.request.content)
     assert provider_config["conversation_config"]["agent"]["first_message"] == payload["greeting"]
     prompt = provider_config["conversation_config"]["agent"]["prompt"]
@@ -806,7 +805,7 @@ def test_promotion_budget_and_identity_are_separate_from_paid_balance(env):
     from voz.db import WelcomeCampaign, WelcomeGrant, WalletEntry
 
     settings().welcome_campaign_id = "controlled-test"
-    settings().welcome_budget_cost_cents = 200
+    settings().welcome_budget_cost_cents = 325
     client = TestClient(app)
     client.cookies.set("ob_fixture", "ob-new")
     headers_ob = {"Origin": ORIGIN, "X-VOZ-Request": "1"}
@@ -818,7 +817,7 @@ def test_promotion_budget_and_identity_are_separate_from_paid_balance(env):
         assert info["balancePenCents"] == 0 and info["promotion"]["grantedCents"] == 812
     with env() as db:
         assert len(list(db.scalars(select(WelcomeGrant)))) == 1
-        assert db.get(WelcomeCampaign, "controlled-test").allocated_cost_cents == 200
+        assert db.get(WelcomeCampaign, "controlled-test").allocated_cost_cents == 325
         assert db.scalar(select(WalletEntry)).kind == "promotion"
 
 
@@ -889,7 +888,7 @@ def test_welcome_phone_uses_separate_seconds_and_only_releases_its_number(env):
     import base64
     from urllib.parse import parse_qs
 
-    from voz.db import WalletEntry, WelcomeCall, WelcomeGrant
+    from voz.db import NumberContinuity, WalletEntry, WelcomeCall, WelcomeGrant
     from voz.welcome import grant_welcome
     from voz.welcome_phone import reconcile_welcome
 
@@ -898,7 +897,7 @@ def test_welcome_phone_uses_separate_seconds_and_only_releases_its_number(env):
     s = settings()
     s.welcome_phone_enabled = True
     s.welcome_campaign_id = "welcome-pilot"
-    s.welcome_budget_cost_cents = 200
+    s.welcome_budget_cost_cents = 325
     with env() as db:
         workspace = db.get(Workspace, wid)
         workspace.purchase_enabled = False
@@ -920,6 +919,14 @@ def test_welcome_phone_uses_separate_seconds_and_only_releases_its_number(env):
     carrier = respx.post(base + "/Accounts/ACsub/IncomingPhoneNumbers.json").mock(return_value=httpx.Response(
         200, json={"sid": "PNpromo", "phone_number": "+14155550123"},
     ))
+    respx.get(base + "/Accounts/ACsub/IncomingPhoneNumbers/PNpromo.json").mock(
+        return_value=httpx.Response(200, json={
+            "sid": "PNpromo", "account_sid": "ACsub", "phone_number": "+14155550123",
+            "voice_url": s.api_url + "/api/v1/hooks/twilio/welcome/inbound/" + wid,
+            "status_callback": s.api_url + "/api/v1/hooks/twilio/welcome/status/" + wid,
+            "voice_method": "POST", "status_callback_method": "POST",
+        })
+    )
     q = client.get("/api/v1/numbers/search").json()["numbers"][0]
     assert q["includedInTrial"] is True
     result = client.post("/api/v1/numbers/buy", json={"quote": q["quote"], "confirm": True, "usePromotion": True},
@@ -937,15 +944,13 @@ def test_welcome_phone_uses_separate_seconds_and_only_releases_its_number(env):
         return base64.b64encode(hmac.new(b"fixture-sub-token", signature_base.encode(), hashlib.sha1).digest()).decode()
 
     call_url = base + "/Accounts/ACsub/Calls/" + cid + ".json"
-    limit = respx.post(call_url).mock(return_value=httpx.Response(200, json={"sid": cid}))
     register = respx.post("https://api.elevenlabs.io/v1/convai/twilio/register-call").mock(
         return_value=httpx.Response(200, json="<Response><Connect /></Response>")
     )
     assert client.post(path, data=form).status_code == 403
     assert "<Connect" in client.post(path, data=form, headers={"X-Twilio-Signature": twilio_signature(path)}).text
     assert "<Connect" in client.post(path, data=form, headers={"X-Twilio-Signature": twilio_signature(path)}).text
-    assert limit.call_count == register.call_count == 1
-    assert parse_qs(limit.calls.last.request.content.decode()) == {"TimeLimit": ["180"]}
+    assert register.call_count == 1
     assert json.loads(register.calls.last.request.content)["agent_id"] == "agent-one"
     assert client.get("/api/v1/state").json()["promotion"]["remainingSeconds"] == 0
     assert client.get("/api/v1/billing").json()["reason"] == "promotion_available"
@@ -957,15 +962,19 @@ def test_welcome_phone_uses_separate_seconds_and_only_releases_its_number(env):
     status = "/api/v1/hooks/twilio/welcome/status/" + wid
     for _ in range(2):
         assert client.post(status, data=form, headers={"X-Twilio-Signature": twilio_signature(status)}).status_code == 200
-    assert client.get("/api/v1/state").json()["promotion"]["remainingSeconds"] == 153
+    assert client.get("/api/v1/state").json()["promotion"]["remainingSeconds"] == 120
     with env() as db:
         assert db.get(WelcomeCall, cid).billed_seconds == 27
         assert db.get(WalletEntry, "welcome-call:" + cid).seconds == 27
         assert db.get(Workspace, wid).balance_cents == 0
         grant = db.get(WelcomeGrant, wid)
         grant.release_at = int(time.time()) - 1
+        db.get(NumberContinuity, "PNpromo").retain_until = int(time.time()) - 1
         db.add(Number(sid="PNpaid", number="+14155550125", workspace_id=wid, monthly_cents=165, status="active"))
         db.commit()
+        respx.get(base + "/Accounts/ACsub/IncomingPhoneNumbers/PNpromo.json").mock(
+            return_value=httpx.Response(200, json={"sid": "PNpromo", "account_sid": "ACsub", "phone_number": "+14155550123"})
+        )
         release = respx.delete(base + "/Accounts/ACsub/IncomingPhoneNumbers/PNpromo.json").mock(
             return_value=httpx.Response(204)
         )

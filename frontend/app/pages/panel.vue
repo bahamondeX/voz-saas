@@ -8,7 +8,8 @@ type Profile = {
   instructions: string; voiceId: string; timezone: string; language: string; hours: string; fallback: string;
 };
 type Connection = { id: string; name: string; description: string; available: boolean; connected: boolean };
-type PhoneNumber = { number: string; status: string; monthlyCents: number };
+type PhoneNumber = { number: string; status: string; monthlyCents: number;
+  service: { mode: string | null; state: string; retainUntil: number | null; renewAt: number | null } };
 type Quote = { quote: string; number: string; monthlyCents: number; minutePen: string; locality?: string; expires: number; includedInTrial?: boolean };
 type Voice = { id: string; name: string; languages: { language: string; accent?: string; locale?: string }[]; previewUrl?: string };
 type Rates = { minutePen: string; meteringEnabled: boolean; billingRule: string };
@@ -21,6 +22,7 @@ type State = {
   obAuth: boolean; user: { name: string; email: string; googleLinked: boolean; emailVerified: boolean };
   googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
   telephonyActive: boolean; activated: boolean; balancePenCents: number; rates: Rates;
+  previewBudget?: { available: boolean; maxSeconds: number };
   promotion?: { status: string; remainingCents: number; remainingSeconds: number; expires: number } | null;
   connections: Connection[]; numbers: PhoneNumber[];
 };
@@ -76,6 +78,8 @@ let hydrated = false;
 
 const heading = computed(() => menu.find(item => item.id === tab.value)?.label || 'Herramientas avanzadas');
 const activeNumber = computed(() => state.value?.numbers.find(item => item.status === 'active'));
+const service = computed(() => activeNumber.value?.service);
+const dateLabel = (stamp:number) => new Date(stamp*1000).toLocaleDateString('es-PE',{timeZone:'America/Lima'});
 const validAmount = computed(() => Number.isInteger(amount.value) && amount.value >= 20 && amount.value <= 5000);
 const names = new Intl.DisplayNames(['es'], { type: 'language', fallback: 'none' });
 const locales = new Intl.DisplayNames(['es'], { type: 'region', fallback: 'none' });
@@ -291,8 +295,12 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
           <section v-if="step===1" class="card form-card">
             <h2>Elige tu número</h2>
             <p v-if="state.promotion?.status==='eligible'">Tu oferta de bienvenida incluye un número elegible y hasta {{state.promotion.remainingSeconds/60}} minutos de conversación.</p>
-            <p v-if="state.promotion?.status==='active'">Tu número de bienvenida se conserva hasta el {{new Date(state.promotion.expires*1000).toLocaleDateString('es-PE')}}. La oferta incluye {{state.promotion.remainingSeconds}} segundos disponibles.</p>
-            <p v-if="activeNumber">Tu número activo es <b>{{ activeNumber.number }}</b>.</p>
+            <p v-if="state.promotion?.status==='active'">La oferta incluye {{state.promotion.remainingSeconds}} segundos disponibles.</p>
+            <template v-if="activeNumber">
+              <p>Tu número es <b>{{ activeNumber.number }}</b>.</p>
+              <p v-if="service?.retainUntil">Puedes conservarlo con una recarga confirmada hasta el {{dateLabel(service.retainUntil)}}. <button class="text-link" @click="tab='costos'">Ver saldo</button></p>
+              <p v-if="service?.state==='releasing'">Twilio está confirmando la liberación del número.</p>
+            </template>
             <template v-else>
               <p>Explora números con voz. La selección se guarda en este navegador hasta que venza la búsqueda.</p>
               <form class="field-grid inventory-form" @submit.prevent="run('numbers',searchNumbers)">
@@ -349,7 +357,10 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
           <template v-if="tab==='agente' && step===4"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>Tu acceso a VOZ</h3><p>{{state.user.googleLinked?'Tu acceso con Google está vinculado.':'Vincula tu cuenta de Google para entrar sin escribir tu contraseña.'}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">Vincular acceso con Google</a><span v-else class="status">Google vinculado</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>Solicitudes para tu aprobación</h3><span class="status pending">{{actions.length}} pendientes</span></div><p>Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{{meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action]||a.action}} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?'Revisión necesaria':'Pendiente'}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">Para: {{a.email}}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">Confirmar y ejecutar</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">Descartar</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.</p></div><div class="integration-grid"><section v-for="(c,i) in state?.connections" :key="c.id" class="card integration-card"><div class="text-between"><span class="integration-logo" :style="{background:['#4285f4','#db4a3b','#0078d4','#ff7a59'][i]}">{{['31','M','O','H'][i]}}</span><span :class="['status',{pending:!c.available}]">{{c.connected?'Conectado':c.available?'Disponible':'Configuración pendiente'}}</span></div><h3>{{c.name}}</h3><p>{{c.description}}</p><a v-if="c.available&&!c.connected" class="button outline full" :href="'/api/v1/oauth/'+c.id+'/start'">Conectar con {{c.name}} <ArrowUpRight :size="15"/></a><button v-else-if="c.connected" class="button outline full" :disabled="!!busy" @click="run('disconnect',async()=>{await api('connections/'+c.id,{method:'DELETE'});await load();},'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.')">Desconectar</button></section></div></template>
 
           <VozAppCatalog v-if="step===4" @changed="tested=false"/>
-          <AgentPreview v-if="step===5" :profile="profile" @completed="tested=true"/>
+          <AgentPreview v-if="step===5" :profile="profile"
+            :calendar-available="state.connections.some(c=>c.id==='calendar'&&c.connected)"
+            :budget-available="state.previewBudget?.available" :max-seconds="state.previewBudget?.maxSeconds"
+            @completed="tested=true"/>
           <section v-if="step===6" class="card form-card">
             <h2>{{ activeNumber ? 'Actualizar agente' : 'Activar llamadas' }}</h2>
             <p v-if="!profile.voiceId">Elige una voz para continuar.</p>
@@ -377,7 +388,13 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
               <h2>Tu saldo</h2>
               <div class="cost-row"><b>Saldo recargado</b><span>{{soles(state.balancePenCents)}}</span></div>
               <div class="cost-row"><b>Crédito promocional</b><span>{{soles(state.promotion?.remainingCents || 0)}}</span></div>
-              <p v-if="state.promotion?.remainingCents" class="micro">La oferta vence el {{new Date(state.promotion.expires*1000).toLocaleDateString('es-PE')}}. El número se libera al vencer la oferta.</p>
+              <p v-if="state.promotion?.remainingCents" class="micro">Los minutos gratuitos vencen el {{dateLabel(state.promotion.expires)}}.</p>
+              <p v-if="service?.retainUntil">Recarga antes del {{dateLabel(service.retainUntil)}} para conservar {{activeNumber?.number}}.</p>
+              <p v-if="service?.renewAt">Próxima renovación del mismo número: {{dateLabel(service.renewAt)}}.</p>
+              <p v-if="service?.state==='suspended'">Llamadas en pausa. El número se sigue conservando.</p>
+              <p v-if="service?.state==='releasing'">La liberación del número está en confirmación.</p>
+              <p v-if="state.numbers.some(n=>n.status==='trial-released') && !activeNumber">Twilio confirmó la liberación de tu número anterior.</p>
+              <div class="cost-row"><b>Prueba web</b><span>{{state.previewBudget?.available ? 'Hasta '+state.previewBudget.maxSeconds+' s' : 'Cuota no disponible'}}</span></div>
               <div class="cost-row"><b>Tarifa por minuto</b><span>{{minute(state.rates.minutePen)}}</span></div>
               <div v-if="activeNumber" class="cost-row"><b>Alquiler mensual</b><span>{{soles(activeNumber.monthlyCents)}}</span></div>
               <p class="micro">{{state.rates.billingRule}}</p>

@@ -12,12 +12,13 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
 from .config import settings
-from .db import BillingOrder, BillingPayment, CreditRenewal, WalletEntry, Workspace, get_db
+from .continuity import checkout_protection, convert_after_payment, lock_workspace
+from .db import BillingOrder, BillingPayment, CreditRenewal, WalletEntry, get_db
 from .providers import remote
 from .retail import PEN_CENTS_PER_UNIT, customer_cents, customer_rates
 from .security import current_user, workspace_for
@@ -149,7 +150,7 @@ def checkout_result(order):
 
 @router.post("/billing/checkout")
 async def checkout(body: Checkout, request: Request, user=Depends(current_user), db: DB = Depends(get_db)):
-    w = workspace_for(db, user)
+    w = lock_workspace(db, workspace_for(db, user).id)
     promo = promotion_status(db, w.id)
     if promo and (promo["remainingCents"] or promo["pendingCall"]):
         raise HTTPException(409, "Tu crédito de bienvenida está disponible. Úsalo antes de recargar.")
@@ -166,6 +167,7 @@ async def checkout(body: Checkout, request: Request, user=Depends(current_user),
         if existing.sku != offer.sku or existing.price_cents != offer.priceCents:
             raise HTTPException(409, "La orden pertenece a otro paquete.")
         return checkout_result(existing)
+    checkout_protection(db, w)
     now = int(time.time())
     order = BillingOrder(
         id=key,
@@ -226,12 +228,15 @@ async def checkout(body: Checkout, request: Request, user=Depends(current_user),
             or not data.get("id")
         ):
             raise ValueError("invalid checkout response")
-        order.preference_id, order.checkout_url, order.status = str(data["id"]), url, "ready"
+        db.refresh(order, with_for_update=True)
+        if order.status == "creating":
+            order.preference_id, order.checkout_url, order.status = str(data["id"]), url, "ready"
         db.commit()
     except (HTTPException, ValueError, IntegrityError):
         db.rollback()
-        order = db.get(BillingOrder, key)
-        order.status = "review"
+        order = db.get(BillingOrder, key, with_for_update=True, populate_existing=True)
+        if order.status == "creating":
+            order.status = "review"
         db.commit()
         raise HTTPException(502, "El checkout quedó pendiente de revisión. No repitas el pago.")
     return checkout_result(order)
@@ -295,9 +300,11 @@ def apply_payment(db, data, payment_id, order_id=None):
         or data.get("live_mode") is not s.mercado_pago_live_mode
     ):
         raise HTTPException(400, "Pago ajeno al comercio o al entorno configurado.")
-    order = db.scalar(
-        select(BillingOrder).where(BillingOrder.id == (order_id or data.get("external_reference"))).with_for_update()
-    )
+    order = db.get(BillingOrder, order_id or data.get("external_reference")) if order_id or data.get("external_reference") else None
+    if order:
+        workspace = lock_workspace(db, order.workspace_id)
+        order = db.scalar(select(BillingOrder).where(BillingOrder.id == order.id)
+                          .with_for_update().execution_options(populate_existing=True))
     if not order:
         return {"ok": True}  # A legitimate payment in this merchant account, outside VOZ.
     if (
@@ -329,29 +336,31 @@ def apply_payment(db, data, payment_id, order_id=None):
             return {"ok": True, "review": True}
         order.paid_payment_id = payment_id
         payment.granted_cents = order.credit_cents
-    payment.status = status[:30]
+    if payment.reversed_cents:
+        payment.status = "charged_back" if "charged_back" in (status, payment.status) else "refunded"
+    elif payment.granted_cents:
+        payment.status = "approved"
+    elif payment.status not in ("rejected", "cancelled") or status not in ("pending", "in_process"):
+        payment.status = status[:30]
     new_net = payment.granted_cents - min(payment.granted_cents, payment.reversed_cents)
     if new_net != old_net:
-        # Atomic balance arithmetic also serializes against a concurrent phone purchase.
-        db.execute(
-            update(Workspace)
-            .where(Workspace.id == order.workspace_id)
-            .values(balance_cents=Workspace.balance_cents + new_net - old_net)
-        )
+        workspace.balance_cents += new_net - old_net
     if order.paid_payment_id == payment_id:
         order.status = "reversed" if payment.reversed_cents else "paid"
     elif not order.paid_payment_id:
-        if status in ("refunded", "charged_back"):
+        if payment.status in ("refunded", "charged_back"):
             order.status = "reversed"
-        elif status in ("pending", "in_process", "rejected", "cancelled"):
-            order.status = "pending" if status == "in_process" else status
+        elif order.status != "reversed" and status in ("pending", "in_process", "rejected", "cancelled"):
+            order.status = "pending" if payment.status == "in_process" else payment.status
     if new_net != old_net:
         db.add(WalletEntry(id=f"mp:{payment_id}:{new_net}", workspace_id=order.workspace_id,
                            kind="paid" if new_net > old_net else "refund",
                            description="Recarga Mercado Pago" if new_net > old_net else "Reversión Mercado Pago",
                            amount_cents=new_net - old_net))
-    if order.status == "paid":
-        db.execute(update(Workspace).where(Workspace.id == order.workspace_id).values(purchase_enabled=True))
+    if order.paid_payment_id == payment_id and new_net > 0:
+        workspace.purchase_enabled = True
+        if new_net > old_net:
+            convert_after_payment(db, workspace, order)
     db.commit()
     return {"ok": True}
 

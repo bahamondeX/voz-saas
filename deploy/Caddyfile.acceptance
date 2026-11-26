@@ -1,0 +1,17 @@
+{$ACCEPTANCE_HOST} {
+	header {
+		X-Robots-Tag "noindex, nofollow"
+		Permissions-Policy "camera=(), microphone=(self), geolocation=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: https://storage.googleapis.com https://*.elevenlabs.io; connect-src 'self' wss://{$ACCEPTANCE_HOST}; frame-ancestors 'none'; base-uri 'self'"
+	}
+	@api path /api/* /health
+	handle @api {
+		reverse_proxy api:8000 {
+			header_up X-VOZ-Proxy-Secret {$PROXY_SECRET}
+			header_up -X-VOZ-Client-IP
+		}
+	}
+	handle {
+		reverse_proxy auth:3000
+	}
+}

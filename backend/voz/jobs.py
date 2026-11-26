@@ -9,13 +9,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from .config import settings
 from .db import SessionLocal, Workspace
 from .metering import charge_call, renew_numbers
+from .preview import reconcile_previews
 from .providers import eleven
-from .welcome_phone import reconcile_welcome
+from .welcome_phone import enforce_call_deadlines, reconcile_welcome
 
 
 async def run():
+    await enforce_call_deadlines()
     with SessionLocal() as db:
         await reconcile_welcome(db)
+        await reconcile_previews(db)
         if settings().usage_billing_enabled:
             for w in db.scalars(select(Workspace).where(Workspace.agent_id.is_not(None))):
                 try:

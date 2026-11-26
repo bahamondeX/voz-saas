@@ -365,3 +365,55 @@ class CreditRenewal(Base):
     checkout_url: Mapped[str | None] = mapped_column(Text)
     consent_at: Mapped[int] = mapped_column(Integer)
     created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class NumberContinuity(Base):
+    """Routing and billing state for numbers originally provisioned through the VOZ relay."""
+    __tablename__ = "number_continuity"
+    number_sid: Mapped[str] = mapped_column(ForeignKey("numbers.sid"), primary_key=True)
+    state: Mapped[str] = mapped_column(String(20), default="promotional", index=True)
+    covered_from: Mapped[int] = mapped_column(Integer)
+    covered_until: Mapped[int] = mapped_column(Integer)
+    retain_until: Mapped[int] = mapped_column(Integer)
+    converted_at: Mapped[int | None] = mapped_column(Integer)
+    conversion_order_id: Mapped[str | None] = mapped_column(ForeignKey("billing_orders.id"))
+    release_started_at: Mapped[int | None] = mapped_column(Integer)
+
+
+class RelayCharge(Base):
+    __tablename__ = "relay_charges"
+    call_sid: Mapped[str] = mapped_column(ForeignKey("welcome_calls.sid"), primary_key=True)
+    reserved_cents: Mapped[int] = mapped_column(Integer)
+    minute_rate: Mapped[str] = mapped_column(String(30))
+
+
+class PreviewBudgetLock(Base):
+    __tablename__ = "preview_budget_lock"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
+class PreviewSession(Base):
+    __tablename__ = "preview_sessions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    ticket_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), default="preparing", index=True)
+    max_seconds: Mapped[int] = mapped_column(Integer)
+    cost_cents: Mapped[int] = mapped_column(Integer)
+    per_minute: Mapped[str] = mapped_column(String(30))
+    fixed_cents: Mapped[int] = mapped_column(Integer)
+    expires: Mapped[int] = mapped_column(Integer)
+    started: Mapped[int | None] = mapped_column(Integer)
+    seconds: Mapped[int | None] = mapped_column(Integer)
+    agent_id: Mapped[str | None] = mapped_column(String(120))
+    conversation_id: Mapped[str | None] = mapped_column(String(120), unique=True)
+    plan: Mapped[str] = mapped_column(Text)
+
+
+class NumberRentalPeriod(Base):
+    __tablename__ = "number_rental_periods"
+    number_sid: Mapped[str] = mapped_column(ForeignKey("numbers.sid"), primary_key=True)
+    starts: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ends: Mapped[int] = mapped_column(Integer)
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    funding: Mapped[str] = mapped_column(String(20))

@@ -82,3 +82,19 @@ test('document preview forwards multipart CSRF and returns the download intact',
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new Uint8Array([0x50, 0x4b]));
 });
+
+test('preview carries the WebSocket upgrade and does not unwrap the upstream response', async (t) => {
+  const upgrade = { status: 101, webSocket: {} };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(String(url), 'https://api.example.com/api/v1/agent/preview/stream/session-id?source=js');
+    assert.equal(options.headers.get('upgrade'), 'websocket');
+    assert.equal(options.headers.get('sec-websocket-protocol'), 'convai, bearer.fixture');
+    assert.equal(options.headers.get('origin'), 'https://voz.test');
+    assert.equal(options.headers.get('x-voz-proxy-secret'), 'only-server');
+    return upgrade;
+  });
+  const response = await worker.fetch(new Request('https://voz.test/api/v1/agent/preview/stream/session-id?source=js', {
+    headers: { Upgrade: 'websocket', 'Sec-WebSocket-Protocol': 'convai, bearer.fixture', Origin: 'https://voz.test' },
+  }), { VOZ_API_ORIGIN: 'https://api.example.com', VOZ_PROXY_SECRET: 'only-server' });
+  assert.equal(response, upgrade);
+});

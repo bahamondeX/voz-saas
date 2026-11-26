@@ -32,6 +32,12 @@ class NitroSession(BaseModel, strict=True):
 
 def validate_config():
     s = settings()
+    if s.acceptance_environment:
+        hosts = {urlsplit(s.app_url).hostname, urlsplit(s.api_url).hostname}
+        if (hosts.intersection({"voz.oscarbahamonde.com", "api.voz.oscarbahamonde.com"})
+                or not s.ob_auth_enabled or s.ob_auth_client_id == "ob-voz"
+                or not s.acceptance_subjects.strip()):
+            raise RuntimeError("Acceptance requires a separate hostname, client and subject allowlist.")
     if not s.ob_auth_enabled:
         return
     for value in (s.ob_auth_domain, s.ob_auth_nitro_origin):
@@ -65,7 +71,12 @@ def require_ob_user(request: Request) -> ObUser:
         raise HTTPException(503, "No se pudo validar la sesión con OB Auth.") from exc
     if grant.session is None or grant.session.expiresAt <= time.time():
         raise HTTPException(401, "Inicia sesión para continuar.")
-    return grant.session.user
+    profile = grant.session.user
+    if s.acceptance_environment and profile.sub not in {
+        item.strip() for item in s.acceptance_subjects.split(",") if item.strip()
+    }:
+        raise HTTPException(403, "Cuenta ajena al laboratorio de VOZ.")
+    return profile
 
 
 def identity_for(db: DB, subject: str) -> ObAuthIdentity | None:

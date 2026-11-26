@@ -1,9 +1,12 @@
 """Server-only operations. No customer API can invoke these commands."""
 
 import argparse
+import asyncio
 import getpass
 
+from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from .db import (
     Base,
@@ -22,7 +25,8 @@ from .security import passwords, workspace_for
 def main():
     parser = argparse.ArgumentParser(description="Administración de VOZ (ejecutar en el servidor)")
     parser.add_argument("action", choices=["init-db", "migrate-ob-auth", "create-user", "activate", "link-mcp",
-        "migrate-commerce", "commerce-policy", "commerce-metrics", "commerce-resolve", "rollback-commerce"])
+        "migrate-commerce", "commerce-policy", "commerce-metrics", "commerce-resolve", "rollback-commerce",
+        "preview-resolve"])
     parser.add_argument("--email")
     parser.add_argument("--name", default="Mi negocio")
     parser.add_argument("--credit-cents", type=int, default=0)
@@ -32,6 +36,8 @@ def main():
     parser.add_argument("--enabled", choices=["yes", "no"])
     parser.add_argument("--confirm-delete", action="store_true")
     parser.add_argument("--job")
+    parser.add_argument("--preview-session")
+    parser.add_argument("--conversation")
     parser.add_argument("--resolution", choices=["charged", "released"])
     args = parser.parse_args()
     if args.action == "init-db":
@@ -76,6 +82,17 @@ def main():
             if not user or not args.subject:
                 parser.error("Usuario y subject requeridos")
             user.mcp_subject = args.subject
+        elif args.action == "preview-resolve":
+            if not user or not args.preview_session or not args.conversation:
+                parser.error("Indica un usuario, --preview-session y --conversation.")
+            from .preview import resolve_unknown_preview
+            try:
+                asyncio.run(resolve_unknown_preview(db, workspace_for(db, user).id,
+                                                    args.preview_session, args.conversation))
+            except (HTTPException, IntegrityError, ValueError):
+                parser.error("No se pudo verificar una conversación terminal de ese agente y sesión.")
+            print("Prueba web conciliada con ElevenLabs.")
+            return
         elif args.action in {"commerce-policy", "commerce-metrics", "commerce-resolve"}:
             if not user:
                 parser.error("Usuario requerido")

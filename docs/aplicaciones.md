@@ -2,10 +2,12 @@
 
 Estado de la candidata. **Configurada** indica que se detectó configuración de servidor. **Probada** indica el alcance exacto de la prueba. **Operativa** exige consentimiento real, recurso autorizado y efecto de la capacidad inicial comprobado. El catálogo del panel ofrece 40 entradas y solo presenta autorización donde existe un flujo de ejecución.
 
+Las 30 entradas de catálogo sin flujo de VOZ quedan en P1 y P2. El único conector incorporado a la aceptación del preview P0 es la lectura opcional de disponibilidad de Google Calendar. Su aceptación con audio y consentimiento real está pendiente.
+
 | # | Aplicación | Implementación disponible | Configuración y prueba | Operativa y trabajo pendiente |
 |---:|---|---|---|---|
 | 1 | Gmail | Seguimiento con aprobación, OAuth existente | Cliente Google presente. Contrato de envío simulado | Pendiente, prueba de buzón y envío autorizado |
-| 2 | Google Calendar | Disponibilidad y creación de cita con aprobación | Cliente Google presente. Contrato simulado | Pendiente, comprobar calendario y escritura autorizada |
+| 2 | Google Calendar | Disponibilidad, creación de cita con aprobación y lectura opcional desde el preview mediante LangGraph | Cliente Google observado en producción. Prueba de relay y FreeBusy con proveedor simulado | Pendiente, consentimiento y consulta a un calendario autorizado desde una conversación real |
 | 3 | Google Drive | Catálogo | Sin flujo de VOZ | Pendiente, Picker, `drive.file` y acceso real |
 | 4 | Google Sheets | Catálogo | Sin flujo de VOZ | Pendiente, selector de hoja y rango, consulta y registro |
 | 5 | Google Docs | Catálogo | Sin flujo de VOZ | Pendiente, creación y actualización con permiso de documentos |

@@ -4,13 +4,16 @@ import hashlib
 import time
 from decimal import ROUND_CEILING, Decimal
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from .config import settings
-from .db import WalletEntry, WelcomeCall, WelcomeCampaign, WelcomeGrant
+from .db import NumberContinuity, RelayCharge, WalletEntry, WelcomeCall, WelcomeCampaign, WelcomeGrant
 from .metering import rates
 from .retail import customer_cents
+
+PROMO_CALL_SECONDS = 180
+PROMO_ATTEMPTS = 3
 
 
 def grant_welcome(db, workspace, issuer, subject):
@@ -18,7 +21,20 @@ def grant_welcome(db, workspace, issuer, subject):
     if not s.welcome_campaign_id or s.welcome_budget_cost_cents <= 0:
         return
     cost = s.welcome_cost_per_grant_cents
-    base_cost = campaign_base_cost("1.15", "0.0085", "0.08", 3, "1.5")
+    phone_voice = Decimal(s.welcome_voice_usd_per_minute)
+    phone_model = Decimal(s.welcome_model_usd_per_minute)
+    if not phone_voice.is_finite() or phone_voice < Decimal("0.16") or not phone_model.is_finite() or phone_model < 0:
+        raise ValueError("Faltan tarifas para la campaña.")
+    stream = Decimal(s.welcome_stream_usd_per_minute)
+    if not stream.is_finite() or stream < Decimal("0.0044") or s.welcome_fixed_cost_cents < 0:
+        raise ValueError("Faltan costes adicionales para la campaña.")
+    # Budget every attempt for the agent's full safety ceiling, with one extra carrier minute for rounding.
+    agent_minutes = PROMO_ATTEMPTS * (PROMO_CALL_SECONDS // 60)
+    carrier_minutes = agent_minutes + PROMO_ATTEMPTS
+    usage = (Decimal("0.0085") + stream) * carrier_minutes + (phone_voice + phone_model) * agent_minutes
+    base_cost = s.welcome_max_rent_cost_cents + s.welcome_fixed_cost_cents + int(
+        (usage * 100).to_integral_value(rounding=ROUND_CEILING)
+    )
     if cost < base_cost or s.welcome_days <= 0:
         raise ValueError("El presupuesto por concesión o la vigencia de la campaña no son válidos.")
     units = s.welcome_credit_units
@@ -68,12 +84,19 @@ def trial_for_number(grant, provider_cents):
                 and provider_cents <= settings().welcome_max_rent_cost_cents)
 
 
+def promotional_attempts(db, workspace_id):
+    return db.scalar(select(func.count()).select_from(WelcomeCall)
+                     .outerjoin(RelayCharge, RelayCharge.call_sid == WelcomeCall.sid)
+                     .where(WelcomeCall.workspace_id == workspace_id, RelayCharge.call_sid.is_(None)))
+
+
 def promotion_status(db, workspace_id):
     grant = current_grant(db, workspace_id)
     if not grant:
         return None
-    active = trial_applicable(grant)
-    seconds = grant.remaining_seconds
+    service = db.get(NumberContinuity, grant.phone_sid) if grant.phone_sid else None
+    active = trial_applicable(grant) and (not service or service.state in ("promotional", "retaining"))
+    seconds = grant.remaining_seconds if not grant.phone_sid or promotional_attempts(db, workspace_id) < PROMO_ATTEMPTS else 0
     with_number = grant.phone_sid is not None
     reserved = bool(with_number and seconds == 0 and db.scalar(select(WelcomeCall.sid).where(
         WelcomeCall.workspace_id == workspace_id, WelcomeCall.status != "settled",
@@ -84,18 +107,11 @@ def promotion_status(db, workspace_id):
         if with_number else grant.credit_units
     )
     return {
-        "pendingCall": reserved,
-        "status": ("active" if with_number else "eligible") if active else
+        "pendingCall": reserved and active,
+        "status": "converted" if service and service.state == "paid" else ("active" if with_number else "eligible") if active else
                   ("expired" if grant.expires <= time.time() or grant.released_at else "awaiting_telephony"),
         "grantedCents": customer_cents(grant.credit_units),
         "remainingCents": customer_cents(remaining_units) if active else 0,
         "remainingSeconds": seconds if active else 0,
         "expires": grant.release_at or grant.expires,
     }
-
-
-def campaign_base_cost(rent_usd, telephony_usd, conversation_usd, phone_minutes, web_minutes):
-    """Provider cost in USD cents before tax, LLM and burst surcharges."""
-    subtotal = Decimal(rent_usd) + (Decimal(telephony_usd) + Decimal(conversation_usd)) * phone_minutes
-    subtotal += Decimal(conversation_usd) * Decimal(web_minutes)
-    return int((subtotal * 100).to_integral_value(rounding=ROUND_CEILING))

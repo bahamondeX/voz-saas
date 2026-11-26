@@ -1,0 +1,86 @@
+name: voz-acceptance
+
+x-api: &api
+  image: voz-api:acceptance
+  build: ../backend
+  env_file: .env.acceptance
+  environment:
+    ENVIRONMENT: production
+    ACCEPTANCE_ENVIRONMENT: "true"
+    APP_URL: https://${ACCEPTANCE_HOST:?Set acceptance hostname}
+    API_URL: https://${ACCEPTANCE_HOST:?Set acceptance hostname}
+    DATABASE_URL: postgresql+psycopg://voz:${POSTGRES_PASSWORD:?Set isolated database password}@db:5432/voz_acceptance
+    OB_AUTH_ENABLED: "true"
+    OB_AUTH_NITRO_ORIGIN: http://auth:3000
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  db:
+    image: postgres:17.9-alpine
+    environment:
+      POSTGRES_USER: voz
+      POSTGRES_DB: voz_acceptance
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set isolated database password}
+    volumes: [acceptance-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U voz -d voz_acceptance]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    <<: *api
+    command: [/app/.venv/bin/python, -m, voz.admin, init-db]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *api
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  jobs:
+    <<: *api
+    command: [/bin/sh, -c, "while true; do /app/.venv/bin/python -m voz.jobs; sleep 30; done"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  auth:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile.prebuilt
+    env_file: .env.acceptance-auth
+    environment:
+      NUXT_OB_AUTH_ENABLED: "true"
+      NUXT_OB_AUTH_DOMAIN: ${OB_AUTH_DOMAIN:?Set OB Auth issuer}
+      NUXT_OB_AUTH_CLIENT_ID: ${OB_AUTH_CLIENT_ID:?Set isolated OB Auth client}
+      NUXT_OB_AUTH_APP_ORIGIN: https://${ACCEPTANCE_HOST:?Set acceptance hostname}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    environment:
+      ACCEPTANCE_HOST: ${ACCEPTANCE_HOST:?Set acceptance hostname}
+      PROXY_SECRET: ${PROXY_SECRET:?Set a new proxy secret}
+    ports: ["${ACCEPTANCE_BIND:-127.0.0.1}:80:80", "${ACCEPTANCE_BIND:-127.0.0.1}:443:443"]
+    volumes:
+      - ./Caddyfile.acceptance:/etc/caddy/Caddyfile:ro
+      - acceptance-tls:/data
+    restart: unless-stopped
+    depends_on: [api, auth]
+
+volumes:
+  acceptance-db:
+  acceptance-tls:

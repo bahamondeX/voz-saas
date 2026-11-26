@@ -1,6 +1,7 @@
 <script setup lang="ts">
 type Draft = {business:string;assistant:string;segment:string;greeting:string;services:string;instructions:string;voiceId:string;timezone:string;language:string;hours:string;fallback:string};
-const props=defineProps<{profile:Draft}>();
+const props=defineProps<{profile:Draft;calendarAvailable?:boolean;budgetAvailable?:boolean;maxSeconds?:number}>();
+const includeCalendar=ref(false);
 const emit=defineEmits<{completed:[]}>();
 const status=ref<'idle'|'connecting'|'connected'>('idle'), message=ref(''), seconds=ref(0), speaking=ref(false), connected=ref(false);
 const transcript=ref<{role:string;text:string}[]>([]);
@@ -31,12 +32,13 @@ async function start(){
     mic.getTracks().forEach(track=>track.stop());
     if(current!==generation)return;
     const {Conversation}=await import('@elevenlabs/client');
-    const data=await api<{conversationToken:string;maxSeconds:number}>('agent/preview',{body:{...props.profile}});
+    const data=await api<{sessionId:string;ticket:string;maxSeconds:number}>('agent/preview',{body:{...props.profile,previewCalendar:props.calendarAvailable && includeCalendar.value}});
     if(current!==generation)return;
     seconds.value=data.maxSeconds;
     const created=await Conversation.startSession({
-      conversationToken:data.conversationToken,
-      connectionType:'webrtc',
+      signedUrl: (window.location.protocol==='https:'?'wss:':'ws:')+'//'+window.location.host+'/api/v1/agent/preview/stream/'+data.sessionId,
+      authorization:data.ticket,
+      connectionType:'websocket',
       onModeChange:({mode})=>{if(current===generation)speaking.value=mode==='speaking';},
       onMessage:({message: text,source})=>{if(current===generation)transcript.value.push({role:source==='user'?'Tú':'Asistente',text});},
       onDisconnect:()=>{if(current===generation){message.value='Prueba finalizada.';void stop(true).catch(()=>{});}},
@@ -61,12 +63,14 @@ onBeforeUnmount(()=>{void stop().catch(()=>{});});
     <h3 id="preview-title">Habla con tu borrador.</h3>
     <p>Prueba la voz, el saludo, las instrucciones y la información de tu negocio aquí mismo, antes de publicar.</p>
     <div class="preview-indicator" aria-live="polite">{{status==='connecting'?'Preparando la prueba…':status==='connected'?(speaking?'Tu asistente está hablando':'Te está escuchando')+' · '+seconds+' s':'Vista previa privada'}}</div>
-    <button v-if="status==='idle'" class="button primary full" :disabled="!profile.voiceId" @click="start">Probar mi asistente gratis</button>
+    <label v-if="calendarAvailable" class="consent"><input v-model="includeCalendar" type="checkbox" :disabled="status!=='idle'"/> Consultar disponibilidad real de mi calendario principal durante esta prueba</label>
+    <button v-if="status==='idle'" class="button primary full" :disabled="!profile.voiceId || budgetAvailable===false" @click="start">Probar mi asistente gratis</button>
     <button v-else class="button outline full" @click="stopByChoice">{{status==='connecting'?'Cancelar':'Terminar prueba'}}</button>
+    <p v-if="budgetAvailable===false" class="micro">La prueba web no tiene presupuesto disponible.</p>
     <p v-if="!profile.voiceId" class="micro">Elige una voz del catálogo para empezar.</p>
     <p v-if="message" role="status" class="subtle-note">{{message}}</p>
     <div v-if="transcript.length" class="preview-transcript" role="log" aria-label="Conversación de prueba"><p v-for="(line,i) in transcript" :key="i"><b>{{line.role}}:</b> {{line.text}}</p></div>
-    <p class="micro">La prueba usa una cuota web independiente y dura hasta 90 segundos. Las acciones externas se describen como simulaciones. Tu número sigue atendiendo con la versión publicada.</p>
+    <p class="micro">La prueba usa una cuota web independiente y dura hasta {{maxSeconds || 90}} segundos. Solo la consulta de disponibilidad autorizada es real. Las escrituras son simuladas. Tu número sigue atendiendo con la versión publicada.</p>
     <p class="micro">Al iniciar, tu voz se procesa para conversar con el asistente. Usa datos ficticios durante la prueba.</p>
   </section>
 </template>

@@ -1,0 +1,381 @@
+"""Single-use preview admission, a bounded relay, and read-only draft tools."""
+
+import asyncio
+import hmac
+import json
+import re
+import secrets
+import time
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_CEILING, Decimal
+from urllib.parse import urlencode, urlsplit
+
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from langgraph.graph import END, START, StateGraph
+from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError, model_validator
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from starlette.concurrency import run_in_threadpool
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
+
+from .config import settings
+from .db import Connection, Operation, PreviewBudgetLock, PreviewSession, SessionLocal, uid
+from .providers import eleven
+from .security import current_user, digest, workspace_for
+
+router = APIRouter(prefix="/api/v1/agent/preview")
+TOOL = "consultar_disponibilidad"
+IN_USE = ("preparing", "issued", "started", "uncertain")
+CALENDAR_SCOPE = {
+    "https://www.googleapis.com/auth/" + suffix
+    for suffix in ("calendar", "calendar.readonly", "calendar.events.freebusy", "calendar.freebusy")
+}
+
+
+class PreviewPlan(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = 1
+    draft_digest: str
+    document_digest: str
+    calendar_connection: str | None = None
+
+
+class Window(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start: AwareDatetime
+    end: AwareDatetime
+
+    @model_validator(mode="after")
+    def window_is_bounded(self):
+        if not timedelta(0) < self.end - self.start <= timedelta(days=7):
+            raise ValueError("Usa un intervalo de hasta siete días.")
+        if self.end > datetime.now(UTC) + timedelta(days=90):
+            raise ValueError("Consulta hasta 90 días por adelantado.")
+        return self
+
+
+def calendar_permitted(row):
+    return bool(row and row.provider == "calendar" and CALENDAR_SCOPE.intersection(row.scopes.split()))
+
+
+def compile_plan(db, workspace_id, profile, knowledge, calendar_enabled):
+    row = db.scalar(select(Connection).where(Connection.workspace_id == workspace_id,
+                                             Connection.provider == "calendar")) if calendar_enabled else None
+    if calendar_enabled and not calendar_permitted(row):
+        raise HTTPException(409, "Conecta Google Calendar con acceso a disponibilidad para incluirlo en la prueba.")
+    return PreviewPlan(draft_digest=digest(json.dumps(profile, sort_keys=True)), document_digest=digest(knowledge),
+                       calendar_connection=row.id if row else None)
+
+
+def attach_calendar(config, plan):
+    if not plan.calendar_connection:
+        return
+    prompt = config["conversation_config"]["agent"]["prompt"]
+    prompt["prompt"] += (" Para comprobar disponibilidad, llama a consultar_disponibilidad. "
+                         "Es una consulta real al calendario principal autorizado. Las escrituras son simuladas.")
+    prompt["tools"] = [{
+        "type": "client", "name": TOOL, "description": "Consulta disponibilidad real. No crea ni modifica eventos.",
+        "expects_response": True, "response_timeout_secs": 10,
+        "parameters": {"type": "object", "required": ["start", "end"], "properties": {
+            "start": {"type": "string", "description": "Inicio RFC3339 con zona horaria"},
+            "end": {"type": "string", "description": "Fin RFC3339 con zona horaria"},
+        }},
+    }]
+
+
+def quote_units(seconds, per_minute, fixed):
+    return fixed + int((Decimal(per_minute) * seconds * 100 / 60).to_integral_value(rounding=ROUND_CEILING))
+
+
+def funded_seconds(db, workspace_id, minute, maximum):
+    s = settings()
+    total = select(func.coalesce(func.sum(PreviewSession.cost_cents), 0))
+    remaining = min(s.preview_budget_cents - db.scalar(total),
+                    s.preview_workspace_budget_cents - db.scalar(total.where(PreviewSession.workspace_id == workspace_id)))
+    return min(maximum, max(0, int(Decimal(remaining - s.preview_fixed_cents) * 60 / (minute * 100))))
+
+
+def budget_status(db, workspace_id):
+    s = settings()
+    minute = Decimal(s.preview_voice_usd_per_minute) + Decimal(s.preview_model_usd_per_minute)
+    duration = 0
+    if minute.is_finite() and minute >= Decimal("0.16") and s.preview_fixed_cents >= 0:
+        duration = funded_seconds(db, workspace_id, minute, min(90, max(15, s.preview_max_seconds)))
+    return {"available": duration >= 15, "maxSeconds": duration}
+
+
+def expire_unclaimed(db, now):
+    # No provider conversation can start before a ticket has been consumed by this server.
+    for row in db.scalars(select(PreviewSession).where(PreviewSession.status.in_(("preparing", "issued")),
+                                                     PreviewSession.expires <= now).with_for_update()):
+        row.status, row.cost_cents, row.seconds = "expired", row.fixed_cents, 0
+
+
+def reserve(db, workspace_id, plan, duration):
+    s = settings()
+    minute = Decimal(s.preview_voice_usd_per_minute) + Decimal(s.preview_model_usd_per_minute)
+    if not minute.is_finite() or minute < Decimal("0.16") or s.preview_fixed_cents < 0:
+        raise HTTPException(503, "La tarifa de prueba requiere configuración.")
+    if min(s.preview_budget_cents, s.preview_workspace_budget_cents) < quote_units(15, minute, s.preview_fixed_cents):
+        raise HTTPException(429, "La prueba web está temporalmente sin presupuesto.")
+    if not db.get(PreviewBudgetLock, 1):
+        try:
+            with db.begin_nested():
+                db.add(PreviewBudgetLock(id=1))
+        except IntegrityError:
+            pass
+    db.scalar(select(PreviewBudgetLock).where(PreviewBudgetLock.id == 1).with_for_update())
+    now = int(time.time())
+    expire_unclaimed(db, now)
+    duration = funded_seconds(db, workspace_id, minute, duration)
+    active = select(func.count()).select_from(PreviewSession).where(PreviewSession.status.in_(IN_USE))
+    if db.scalar(active.where(PreviewSession.workspace_id == workspace_id)):
+        raise HTTPException(409, "Hay una prueba del espacio pendiente de conciliación.")
+    if db.scalar(active) >= s.preview_platform_concurrency or duration < 15:
+        raise HTTPException(429, "La prueba web alcanzó el límite de presupuesto o concurrencia.")
+    units = quote_units(duration, minute, s.preview_fixed_cents)
+    ticket = secrets.token_urlsafe(32)
+    row = PreviewSession(workspace_id=workspace_id, ticket_hash=digest(ticket), max_seconds=duration, cost_cents=units,
+                         per_minute=str(minute), fixed_cents=s.preview_fixed_cents, expires=now + 180,
+                         plan=plan.model_dump_json())
+    db.add(row)
+    db.commit()
+    return row, ticket
+
+
+def claim(db, session_id, workspace_id, ticket):
+    now = int(time.time())
+    row = db.scalar(select(PreviewSession).where(PreviewSession.id == session_id,
+                      PreviewSession.workspace_id == workspace_id).with_for_update().execution_options(populate_existing=True))
+    if not row or row.status != "issued" or row.expires <= now or not hmac.compare_digest(row.ticket_hash, digest(ticket)):
+        return None
+    row.status, row.started = "started", now
+    db.commit()
+    return row
+
+
+def owned_workspace(socket):
+    # Revalidate the actual browser session. A ticket alone grants no access.
+    request = Request({**socket.scope, "type": "http", "method": "GET"})
+    with SessionLocal() as db:
+        return workspace_for(db, current_user(request, db)).id
+
+
+async def dispatch_calendar(session_id, params):
+    with SessionLocal() as db:
+        row = db.get(PreviewSession, session_id)
+        result = await calendar_graph.ainvoke({"db": db, "session": row, "params": params})
+        return result["result"]
+
+
+def authorized_calendar(state):
+    row = state["session"]
+    if not row or row.status != "started":
+        raise HTTPException(403, "La prueba no está activa.")
+    plan = PreviewPlan.model_validate_json(row.plan)
+    connection = state["db"].scalar(select(Connection).where(
+        Connection.id == plan.calendar_connection, Connection.workspace_id == row.workspace_id,
+    ).with_for_update()) if plan.calendar_connection else None
+    if not calendar_permitted(connection) or connection.workspace_id != row.workspace_id or plan.version != 1:
+        raise HTTPException(403, "Calendario no autorizado.")
+    return {"workspace_id": row.workspace_id, "window": Window.model_validate(state["params"])}
+
+
+async def query_calendar(state):
+    from .actions import availability
+    from .db import Workspace
+
+    db = state["db"]
+    window = state["window"]
+    result = await availability(db, db.get(Workspace, state["workspace_id"]),
+                                CalendarRequest(provider="calendar", start=window.start, end=window.end))
+    session = state["session"]
+    db.add(Operation(id="preview-read:" + uid(), workspace_id=session.workspace_id, kind="preview-read",
+                     status="done", data=json.dumps({"preview": session.id, "version": 1,
+                                                    "capability": TOOL, **result}),
+                     expires=int(time.time()) + 86400 * 7))
+    db.commit()
+    return {"result": {"type": "consulta_real", **result}}
+
+
+class CalendarRequest(Window):
+    provider: str
+
+
+calendar_builder = StateGraph(dict)
+# With dict state, nodes pass the entire mapping along.
+def validate_node(state):
+    return {**state, **authorized_calendar(state)}
+
+
+calendar_builder.add_node("validate_calendar", validate_node)
+calendar_builder.add_node("read_availability", query_calendar)
+calendar_builder.add_edge(START, "validate_calendar")
+calendar_builder.add_edge("validate_calendar", "read_availability")
+calendar_builder.add_edge("read_availability", END)
+calendar_graph = calendar_builder.compile()
+
+
+def client_message(raw, initialized):
+    parsed = json.loads(raw)
+    if not isinstance(parsed, dict):
+        return None
+    kind = parsed.get("type")
+    if not initialized:
+        return {"type": "conversation_initiation_client_data"} if kind == "conversation_initiation_client_data" else None
+    if isinstance(parsed.get("user_audio_chunk"), str):
+        return {"user_audio_chunk": parsed["user_audio_chunk"]}
+    if kind == "pong" and isinstance(parsed.get("event_id"), int):
+        return {"type": kind, "event_id": parsed["event_id"]}
+    if kind == "user_activity":
+        return {"type": kind}
+    return None
+
+
+async def from_browser(socket, provider):
+    initialized = False
+    while True:
+        raw = await socket.receive_text()
+        if len(raw) > 131072:
+            return
+        message = client_message(raw, initialized)
+        if message:
+            await provider.send(json.dumps(message))
+            initialized = True
+
+
+async def from_provider(socket, provider, session_id):
+    tool_count = 0
+    async for raw in provider:
+        if not isinstance(raw, str):
+            continue
+        event = json.loads(raw)
+        if event.get("type") == "conversation_initiation_metadata":
+            cid = event.get("conversation_initiation_metadata_event", {}).get("conversation_id", "")
+            if re.fullmatch(r"[A-Za-z0-9_-]{1,120}", cid):
+                with SessionLocal.begin() as db:
+                    row = db.get(PreviewSession, session_id)
+                    if not row.conversation_id:
+                        row.conversation_id = cid
+        if event.get("type") == "client_tool_call":
+            call = event.get("client_tool_call") or {}
+            tool_count += 1
+            failed = True
+            result = {"detail": "Acción fuera de la política de la prueba."}
+            if tool_count <= 3 and call.get("tool_name") == TOOL:
+                try:
+                    async with asyncio.timeout(7):
+                        result = await dispatch_calendar(session_id, call.get("parameters"))
+                    failed = False
+                except (HTTPException, ValidationError, TimeoutError):
+                    result = {"detail": "No se pudo consultar el calendario autorizado."}
+            await provider.send(json.dumps({"type": "client_tool_result", "tool_call_id": call.get("tool_call_id"),
+                                            "result": json.dumps(result), "is_error": failed}))
+        else:
+            await socket.send_text(raw)
+
+
+@router.websocket("/stream/{session_id}")
+async def stream(socket: WebSocket, session_id: str):
+    s = settings()
+    if (socket.headers.get("origin") != s.app_url.rstrip("/")
+            or (s.secure and not hmac.compare_digest(socket.headers.get("x-voz-proxy-secret", ""), s.proxy_secret))):
+        await socket.close(1008)
+        return
+    protocols = socket.scope.get("subprotocols", [])
+    ticket = next((proto[7:] for proto in protocols if proto.startswith("bearer.")), "")
+    if "convai" not in protocols or not re.fullmatch(r"[A-Za-z0-9_-]{43}", ticket):
+        await socket.close(1008)
+        return
+    try:
+        wid = await run_in_threadpool(owned_workspace, socket)
+    except HTTPException:
+        await socket.close(1008)
+        return
+    with SessionLocal() as db:
+        row = claim(db, session_id, wid, ticket)
+    if not row:
+        await socket.close(1008)
+        return
+    await socket.accept(subprotocol="convai")
+    attempted_provider = False
+    close_code = 1000
+    try:
+        async with asyncio.timeout(row.max_seconds):
+            url = (await eleven("convai/conversation/get_signed_url?" + urlencode({"agent_id": row.agent_id})))["signed_url"]
+            target = urlsplit(url)
+            if target.scheme != "wss" or target.netloc != "api.elevenlabs.io" or target.path != "/v1/convai/conversation":
+                raise ValueError("Unexpected conversation endpoint")
+            attempted_provider = True
+            async with connect(url, subprotocols=["convai"], open_timeout=8, close_timeout=2, max_size=512_000) as provider:
+                browser = asyncio.create_task(from_browser(socket, provider))
+                upstream = asyncio.create_task(from_provider(socket, provider, row.id))
+                try:
+                    done, _ = await asyncio.wait((browser, upstream), return_when=asyncio.FIRST_COMPLETED)
+                    for task in done:
+                        task.result()
+                finally:
+                    browser.cancel()
+                    upstream.cancel()
+                    await asyncio.gather(browser, upstream, return_exceptions=True)
+    except (WebSocketDisconnect, TimeoutError):
+        pass
+    except (HTTPException, WebSocketException, ValueError, KeyError, OSError):
+        close_code = 1011
+    finally:
+        with SessionLocal.begin() as db:
+            stored = db.get(PreviewSession, row.id)
+            if stored.status == "started":
+                if attempted_provider:
+                    stored.status = "uncertain"
+                else:
+                    stored.status, stored.seconds, stored.cost_cents = "failed", 0, stored.fixed_cents
+        try:
+            await socket.close(close_code)
+        except RuntimeError:
+            pass
+
+
+async def reconcile_previews(db):
+    now = int(time.time())
+    expire_unclaimed(db, now)
+    db.commit()
+    rows = list(db.scalars(select(PreviewSession).where(
+        PreviewSession.status.in_(("uncertain", "started")), PreviewSession.conversation_id.is_not(None),
+        PreviewSession.started + PreviewSession.max_seconds + 15 <= now,
+    ).order_by(PreviewSession.started).limit(20)))
+    for row in rows:
+        try:
+            result = await eleven("convai/conversations/" + row.conversation_id)
+            if settle_preview(row, row.conversation_id, result):
+                db.commit()
+        except (HTTPException, SQLAlchemyError, ValueError):
+            db.rollback()
+            print("Preview reconciliation requires review", flush=True)
+
+
+def settle_preview(row, conversation_id, result):
+    seconds = (result.get("metadata") or {}).get("call_duration_secs")
+    if (result.get("agent_id") != row.agent_id or result.get("conversation_id") != conversation_id
+            or result.get("status") not in ("done", "failed") or type(seconds) is not int or seconds < 0):
+        return False
+    # Record a provider overrun as observed, rather than masking it at the reservation limit.
+    row.cost_cents = quote_units(seconds, row.per_minute, row.fixed_cents)
+    row.status, row.seconds, row.conversation_id = "settled", seconds, conversation_id
+    return True
+
+
+async def resolve_unknown_preview(db, workspace_id, session_id, conversation_id):
+    if not re.fullmatch(r"conv_[A-Za-z0-9_-]{1,115}", conversation_id):
+        raise ValueError("Identificador de conversación no válido.")
+    result = await eleven("convai/conversations/" + conversation_id)
+    row = db.scalar(select(PreviewSession).where(
+        PreviewSession.id == session_id, PreviewSession.workspace_id == workspace_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    started_at = (result.get("metadata") or {}).get("start_time_unix_secs")
+    if (not row or row.status != "uncertain" or row.conversation_id or not row.started
+            or type(started_at) is not int or not row.started <= started_at < row.started + row.max_seconds
+            or not settle_preview(row, conversation_id, result)):
+        raise ValueError("La conversación no acredita la ejecución de esa sesión incierta.")
+    db.commit()
