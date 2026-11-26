@@ -1,13 +1,26 @@
 <script setup lang="ts">
-type Draft = {business:string;assistant:string;segment:string;greeting:string;services:string;instructions:string;voiceId:string;timezone:string};
+type Draft = {business:string;assistant:string;segment:string;greeting:string;services:string;instructions:string;voiceId:string;timezone:string;language:string;hours:string;fallback:string};
 const props=defineProps<{profile:Draft}>();
-const status=ref<'idle'|'connecting'|'connected'>('idle'), message=ref(''), seconds=ref(90), speaking=ref(false);
+const emit=defineEmits<{completed:[]}>();
+const status=ref<'idle'|'connecting'|'connected'>('idle'), message=ref(''), seconds=ref(0), speaking=ref(false), connected=ref(false);
 const transcript=ref<{role:string;text:string}[]>([]);
 let session: {endSession:()=>Promise<void>} | null=null;
 let timer: ReturnType<typeof setInterval>|undefined;
 let generation=0;
 function clearTimer(){if(timer)clearInterval(timer);timer=undefined;}
-async function stop(){generation++;clearTimer();status.value='idle';speaking.value=false;const current=session;session=null;await current?.endSession();}
+async function stop(complete = false){
+  generation++;
+  clearTimer();
+  status.value='idle';
+  speaking.value=false;
+  const wasConnected=connected.value;
+  connected.value=false;
+  const current=session;
+  session=null;
+  try { await current?.endSession(); } finally {
+    if (complete && wasConnected) emit('completed');
+  }
+}
 async function start(){
   if(status.value!=='idle')return;
   const current=++generation;
@@ -18,28 +31,28 @@ async function start(){
     mic.getTracks().forEach(track=>track.stop());
     if(current!==generation)return;
     const {Conversation}=await import('@elevenlabs/client');
-    const data=await api<{conversationToken:string;maxSeconds:number;documentsTruncated:boolean}>('agent/preview',{body:{...props.profile}});
+    const data=await api<{conversationToken:string;maxSeconds:number}>('agent/preview',{body:{...props.profile}});
     if(current!==generation)return;
     seconds.value=data.maxSeconds;
-    if(data.documentsTruncated)message.value='La prueba incluye los primeros 24.000 caracteres de tus documentos.';
     const created=await Conversation.startSession({
       conversationToken:data.conversationToken,
       connectionType:'webrtc',
-      onModeChange:({mode})=>{speaking.value=mode==='speaking';},
-      onMessage:({message: text,source})=>{transcript.value.push({role:source==='user'?'Tú':'Asistente',text});},
-      onDisconnect:()=>{if(current===generation){clearTimer();status.value='idle';speaking.value=false;message.value='Prueba finalizada. Ajusta el borrador y vuelve a probar.';}},
-      onError:()=>{message.value='No se pudo completar la conversación. Revisa el micrófono y vuelve a intentarlo.';void stop();},
+      onModeChange:({mode})=>{if(current===generation)speaking.value=mode==='speaking';},
+      onMessage:({message: text,source})=>{if(current===generation)transcript.value.push({role:source==='user'?'Tú':'Asistente',text});},
+      onDisconnect:()=>{if(current===generation){message.value='Prueba finalizada.';void stop(true).catch(()=>{});}},
+      onError:()=>{if(current===generation){message.value='La conversación se interrumpió. Revisa el micrófono y vuelve a intentarlo.';void stop().catch(()=>{});}},
     });
     if(current!==generation){await created.endSession();return;}
-    session=created;status.value='connected';
-    timer=setInterval(()=>{seconds.value--;if(seconds.value<=0){message.value='Terminó tu prueba de 90 segundos.';void stop();}},1000);
+    session=created;status.value='connected';connected.value=true;
+    timer=setInterval(()=>{seconds.value--;if(seconds.value<=0){message.value='Se alcanzó el límite de tiempo de la prueba.';void stop(true).catch(()=>{});}},1000);
   }catch(e){
     if(current!==generation)return;
-    await stop();
+    await stop().catch(()=>{});
     message.value=e instanceof DOMException&&e.name==='NotAllowedError'?'Permite el micrófono para conversar con tu asistente. No se inició la prueba.':e instanceof Error?e.message:'No se pudo iniciar la vista previa.';
   }
 }
-onBeforeUnmount(()=>{void stop();});
+function stopByChoice(){message.value=connected.value?'Prueba finalizada.':'Prueba cancelada.';void stop(true).catch(()=>{});}
+onBeforeUnmount(()=>{void stop().catch(()=>{});});
 </script>
 
 <template>
@@ -47,14 +60,13 @@ onBeforeUnmount(()=>{void stop();});
     <span class="status">Gratis · sin número ni saldo</span>
     <h3 id="preview-title">Habla con tu borrador.</h3>
     <p>Prueba la voz, el saludo, las instrucciones y la información de tu negocio aquí mismo, antes de publicar.</p>
-    <p class="micro">Usa la configuración que ves en pantalla y los documentos subidos. Si haces cambios, inicia una nueva prueba para escucharlos.</p>
     <div class="preview-indicator" aria-live="polite">{{status==='connecting'?'Preparando la prueba…':status==='connected'?(speaking?'Tu asistente está hablando':'Te está escuchando')+' · '+seconds+' s':'Vista previa privada'}}</div>
     <button v-if="status==='idle'" class="button primary full" :disabled="!profile.voiceId" @click="start">Probar mi asistente gratis</button>
-    <button v-else class="button outline full" @click="stop">{{status==='connecting'?'Cancelar':'Terminar prueba'}}</button>
+    <button v-else class="button outline full" @click="stopByChoice">{{status==='connecting'?'Cancelar':'Terminar prueba'}}</button>
     <p v-if="!profile.voiceId" class="micro">Elige una voz del catálogo para empezar.</p>
     <p v-if="message" role="status" class="subtle-note">{{message}}</p>
     <div v-if="transcript.length" class="preview-transcript" role="log" aria-label="Conversación de prueba"><p v-for="(line,i) in transcript" :key="i"><b>{{line.role}}:</b> {{line.text}}</p></div>
-    <p class="micro">Hasta 3 intentos cada 24 horas por cuenta, de 90 segundos como máximo. No descuenta saldo ni modifica tu asistente publicado. Las herramientas no ejecutan acciones en esta prueba.</p>
+    <p class="micro">La prueba usa una cuota web independiente y dura hasta 90 segundos. Las acciones externas se describen como simulaciones. Tu número sigue atendiendo con la versión publicada.</p>
     <p class="micro">Al iniciar, tu voz se procesa para conversar con el asistente. Usa datos ficticios durante la prueba.</p>
   </section>
 </template>

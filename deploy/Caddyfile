@@ -1,16 +1,24 @@
 {
-  email {$ACME_EMAIL}
+	email {$ACME_EMAIL}
 }
 {$API_HOST} {
-  request_body {
-    max_size 256KB
-  }
-  header Strict-Transport-Security "max-age=31536000"
-  @obAuth path /auth/login /auth/callback /auth/session /auth/logout
-  handle @obAuth {
-    reverse_proxy auth:3000
-  }
-  handle {
-    reverse_proxy api:8000
-  }
+	@knowledgeUpload {
+		method POST PUT
+		path /api/v1/documents /api/v1/documents/*
+	}
+	@normalBody not path /api/v1/documents /api/v1/documents/*
+	request_body @knowledgeUpload {
+		max_size 5500000
+	}
+	request_body @normalBody {
+		max_size 256KB
+	}
+	header Strict-Transport-Security "max-age=31536000"
+	@obAuth path /auth/login /auth/callback /auth/session /auth/logout
+	handle @obAuth {
+		reverse_proxy auth:3000
+	}
+	handle {
+		reverse_proxy api:8000
+	}
 }

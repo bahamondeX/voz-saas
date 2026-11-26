@@ -7,19 +7,21 @@ import re
 import time
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal, InvalidOperation
-from urllib.parse import urlsplit
-from uuid import UUID
+from urllib.parse import quote, urlencode, urlsplit
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
 from .config import settings
-from .db import BillingOrder, BillingPayment, Workspace, get_db
+from .db import BillingOrder, BillingPayment, CreditRenewal, WalletEntry, Workspace, get_db
 from .providers import remote
+from .retail import PEN_CENTS_PER_UNIT, customer_cents, customer_rates
 from .security import current_user, workspace_for
+from .welcome import promotion_status
 
 router = APIRouter(prefix="/api/v1")
 
@@ -49,7 +51,6 @@ def configured():
     s = settings()
     return bool(
         s.payments_enabled
-        and s.providers_ready
         and s.mercado_pago_access_token
         and s.mercado_pago_webhook_secret
         and s.mercado_pago_collector_id
@@ -69,9 +70,12 @@ async def mercado(path, method="GET", payload=None):
 
 
 @router.get("/billing")
-def overview(user=Depends(current_user), db: DB = Depends(get_db)):
+def overview(request: Request, user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
-    ready = configured() and w.purchase_enabled
+    promo = promotion_status(db, w.id)
+    promotion_ready = bool(promo and (promo["remainingCents"] or promo["pendingCall"]))
+    verified = can_top_up(request, w)
+    ready = configured() and verified and not promotion_ready
     offers = catalog() if ready else []
     orders = db.scalars(
         select(BillingOrder)
@@ -80,7 +84,17 @@ def overview(user=Depends(current_user), db: DB = Depends(get_db)):
         .limit(25)
     )
     return {
-        "available": bool(ready and offers),
+        "available": ready,
+        "reason": ("promotion_available" if promotion_ready else "email_verification" if not verified
+                   else "provider_setup" if not ready else None),
+        "minimumSoles": 20,
+        "maximumSoles": 5000,
+        "rates": customer_rates(),
+        "balanceCents": customer_cents(w.balance_cents),
+        "entries": [{"id": e.id, "kind": e.kind, "description": e.description,
+                     "amountCents": customer_cents(e.amount_cents), "created": e.created}
+                    for e in db.scalars(select(WalletEntry).where(WalletEntry.workspace_id == w.id)
+                                        .order_by(WalletEntry.created.desc()).limit(50))],
         "live": settings().mercado_pago_live_mode,
         "offers": [item.model_dump() for item in offers],
         "orders": [
@@ -88,7 +102,7 @@ def overview(user=Depends(current_user), db: DB = Depends(get_db)):
                 "id": o.id,
                 "title": o.title,
                 "priceCents": o.price_cents,
-                "creditCents": o.credit_cents,
+                "creditCents": customer_cents(o.credit_cents),
                 "currency": o.currency,
                 "status": o.status,
                 "created": o.created,
@@ -101,8 +115,30 @@ def overview(user=Depends(current_user), db: DB = Depends(get_db)):
 
 class Checkout(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    sku: str = Field(min_length=1, max_length=60)
+    sku: str | None = Field(default=None, min_length=1, max_length=60)
+    amountSoles: StrictInt | None = Field(default=None, ge=20, le=5000)
+    confirm: bool = False
     requestId: UUID
+
+    @model_validator(mode="after")
+    def one_offer(self):
+        if (self.sku is None) == (self.amountSoles is None):
+            raise ValueError("Elige un importe o un paquete.")
+        if self.amountSoles is not None and not self.confirm:
+            raise ValueError("Confirma el importe de la recarga.")
+        return self
+
+
+def can_top_up(request, workspace):
+    return workspace.purchase_enabled or getattr(request.state, "ob_email_verified", False)
+
+
+def checkout_offer(body):
+    if body.amountSoles is not None:
+        amount = body.amountSoles * 100
+        return Offer(sku=f"custom-pen-{body.amountSoles}", title="Recarga VOZ",
+                     priceCents=amount, creditCents=amount // PEN_CENTS_PER_UNIT)
+    return next((o for o in catalog() if o.sku == body.sku), None)
 
 
 def checkout_result(order):
@@ -112,21 +148,24 @@ def checkout_result(order):
 
 
 @router.post("/billing/checkout")
-async def checkout(body: Checkout, user=Depends(current_user), db: DB = Depends(get_db)):
+async def checkout(body: Checkout, request: Request, user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
-    if not configured() or not w.purchase_enabled:
+    promo = promotion_status(db, w.id)
+    if promo and (promo["remainingCents"] or promo["pendingCall"]):
+        raise HTTPException(409, "Tu crédito de bienvenida está disponible. Úsalo antes de recargar.")
+    if not configured() or not can_top_up(request, w):
         raise HTTPException(503, "El cobro todavía no está habilitado para tu espacio.")
+    offer = checkout_offer(body)
+    if not offer:
+        raise HTTPException(400, "Paquete no disponible.")
     key = str(body.requestId)
     existing = db.get(BillingOrder, key)
     if existing:
         if existing.workspace_id != w.id:
             raise HTTPException(404, "Orden no encontrada.")
-        if existing.sku != body.sku:
+        if existing.sku != offer.sku or existing.price_cents != offer.priceCents:
             raise HTTPException(409, "La orden pertenece a otro paquete.")
         return checkout_result(existing)
-    offer = next((o for o in catalog() if o.sku == body.sku), None)
-    if not offer:
-        raise HTTPException(400, "Paquete no disponible.")
     now = int(time.time())
     order = BillingOrder(
         id=key,
@@ -245,6 +284,10 @@ async def payment_hook(request: Request, db: DB = Depends(get_db)):
     payment_id = signed_payment_id(request)
     # The notification and redirect cannot grant credit. Read the authoritative payment.
     data = await mercado("v1/payments/" + payment_id)
+    return apply_payment(db, data, payment_id)
+
+
+def apply_payment(db, data, payment_id, order_id=None):
     s = settings()
     if (
         str(data.get("id")) != payment_id
@@ -253,7 +296,7 @@ async def payment_hook(request: Request, db: DB = Depends(get_db)):
     ):
         raise HTTPException(400, "Pago ajeno al comercio o al entorno configurado.")
     order = db.scalar(
-        select(BillingOrder).where(BillingOrder.id == data.get("external_reference")).with_for_update()
+        select(BillingOrder).where(BillingOrder.id == (order_id or data.get("external_reference"))).with_for_update()
     )
     if not order:
         return {"ok": True}  # A legitimate payment in this merchant account, outside VOZ.
@@ -297,7 +340,70 @@ async def payment_hook(request: Request, db: DB = Depends(get_db)):
         )
     if order.paid_payment_id == payment_id:
         order.status = "reversed" if payment.reversed_cents else "paid"
-    elif status in ("refunded", "charged_back") and not order.paid_payment_id:
-        order.status = "reversed"
+    elif not order.paid_payment_id:
+        if status in ("refunded", "charged_back"):
+            order.status = "reversed"
+        elif status in ("pending", "in_process", "rejected", "cancelled"):
+            order.status = "pending" if status == "in_process" else status
+    if new_net != old_net:
+        db.add(WalletEntry(id=f"mp:{payment_id}:{new_net}", workspace_id=order.workspace_id,
+                           kind="paid" if new_net > old_net else "refund",
+                           description="Recarga Mercado Pago" if new_net > old_net else "Reversión Mercado Pago",
+                           amount_cents=new_net - old_net))
+    if order.status == "paid":
+        db.execute(update(Workspace).where(Workspace.id == order.workspace_id).values(purchase_enabled=True))
     db.commit()
     return {"ok": True}
+
+
+async def reconcile_workspace_renewals(db, workspace_id):
+    """Continue accounting only for previously authorized subscriptions."""
+    prior = select(CreditRenewal).where(
+        CreditRenewal.workspace_id == workspace_id, CreditRenewal.provider_id.is_not(None),
+    )
+    for renewal in list(db.scalars(prior)):
+        ref = renewal.provider_id
+        item = await mercado("preapproval/" + quote(ref, safe=""))
+        authorized = item.get("auto_recurring", {})
+        if (str(item.get("collector_id")) != settings().mercado_pago_collector_id
+                or str(item.get("external_reference")) != renewal.id
+                or authorized.get("currency_id") != "PEN"
+                or amount_cents(authorized.get("transaction_amount")) != renewal.price_cents
+                or authorized.get("frequency") != 1 or authorized.get("frequency_type") != "months"):
+            raise HTTPException(409, "La autorización histórica no coincide con la recarga.")
+        if item.get("status") in ("pending", "authorized", "paused", "cancelled"):
+            renewal.status = item["status"]
+            db.commit()
+        offset = 0
+        for _ in range(20):
+            page = await mercado("authorized_payments/search?" + urlencode({
+                "preapproval_id": ref, "limit": 50, "offset": offset,
+            }))
+            invoices = page.get("results", [])
+            for invoice in invoices:
+                await reconcile_renewal_invoice(db, renewal, invoice)
+            offset += len(invoices)
+            if not invoices or offset >= page.get("paging", {}).get("total", offset):
+                break
+
+
+async def reconcile_renewal_invoice(db, renewal, invoice):
+    if (invoice.get("preapproval_id") != renewal.provider_id or invoice.get("currency_id") != "PEN"
+            or amount_cents(invoice.get("transaction_amount")) != renewal.price_cents):
+        raise HTTPException(409, "El cobro recurrente no coincide con la autorización.")
+    payment_id = str((invoice.get("payment") or {}).get("id", ""))
+    if not re.fullmatch(r"[0-9]{1,80}", payment_id):
+        return
+    data = await mercado("v1/payments/" + payment_id)
+    if str(data.get("external_reference")) != renewal.id:
+        raise HTTPException(409, "El pago no corresponde a esta autorización.")
+    order_id = str(uuid5(NAMESPACE_URL, "voz:renewal:" + renewal.id + ":" + payment_id))
+    if not db.get(BillingOrder, order_id):
+        try:
+            with db.begin_nested():
+                db.add(BillingOrder(id=order_id, workspace_id=renewal.workspace_id, sku=renewal.sku,
+                                    title="Recarga mensual autorizada", price_cents=renewal.price_cents,
+                                    credit_cents=renewal.credit_cents, expires=int(time.time())))
+        except IntegrityError:
+            pass
+    apply_payment(db, data, payment_id, order_id)

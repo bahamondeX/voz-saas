@@ -1,72 +1,445 @@
 <script setup lang="ts">
-import { AudioLines, ArrowUpRight, ArrowRight, LayoutDashboard, Bot, BookOpen, Phone, Plug, Clock3, Wallet, Check, Save, ChevronRight, X, ExternalLink, Search, RefreshCw, LoaderCircle, ShieldCheck, Users } from 'lucide-vue-next';
-import { createAuthClient } from '@oscarbahamonde/auth/core';
-type Profile = {business:string;assistant:string;segment:string;greeting:string;services:string;instructions:string;voiceId:string;timezone:string};
-type Connection = {id:string;name:string;description:string;available:boolean;connected:boolean};
-type PhoneNumber = {number:string;status:string;monthlyCents:number};
-type Quote = {quote:string;number:string;monthlyCents:number;currency:string;locality?:string};
-type Billing = {available:boolean;live:boolean;offers:{sku:string;title:string;priceCents:number;creditCents:number}[];orders:{id:string;title:string;priceCents:number;creditCents:number;status:string;created:number;checkoutUrl:string|null}[]};
-type Call = {id:string;summary:string;duration:number;created:number;status:string};
-type State = {obAuth:boolean;user:{name:string;email:string;googleLinked:boolean};googleLoginReady:boolean;profile:Profile;agentReady:boolean;knowledgeReady:boolean;platformReady:boolean;activated:boolean;balanceCents:number;connections:Connection[];numbers:PhoneNumber[]};
-const menu = [{id:'inicio',label:'Resumen',icon:LayoutDashboard},{id:'asistente',label:'Mi asistente',icon:Bot},{id:'conocimiento',label:'Conocimientos',icon:BookOpen},{id:'numeros',label:'Números',icon:Phone},{id:'conexiones',label:'Conexiones',icon:Plug},{id:'herramientas',label:'Herramientas comerciales',icon:ShieldCheck},{id:'actividad',label:'Conversaciones',icon:Clock3},{id:'contactos',label:'Contactos',icon:Users},{id:'costos',label:'Uso y plan',icon:Wallet}];
-const route=useRoute();
-const tab=ref('inicio'), state=ref<State|null>(null), profile=ref<Profile>({business:'Mi negocio',assistant:'Mi asistente',segment:'Servicios profesionales',greeting:'Hola, soy el asistente virtual de tu negocio. ¿Cómo puedo ayudarte?',services:'',instructions:'Pregunta el nombre, motivo y contacto. Confirma los datos antes de despedirte.',voiceId:'',timezone:'America/Lima'});
-const busy=ref(''), notice=ref(''), error=ref(false), loading=ref(true), voices=ref<{id:string;name:string}[]>([]), inventory=ref<Quote[]>([]), calls=ref<Call[]>([]), leads=ref<{id:string;name:string;contact:string;reason:string}[]>([]), area=ref(''), quote=ref<Quote|null>(null), consent=ref(false);
-const actions=ref<{id:string;action:string;provider:string;title:string;email?:string;name?:string;message?:string;start?:string;end?:string;status:string}[]>([]);
-async function loadActions(){actions.value=(await api('actions')).actions;}
-async function approve(id:string){await api('actions/'+encodeURIComponent(id)+'/execute',{body:{confirm:true}});await loadActions();}
-async function reject(id:string){await api('actions/'+encodeURIComponent(id),{method:'DELETE'});await loadActions();}
-const billing=ref<Billing|null>(null);
-const checkoutRequests=new Map<string,string>();
-const soles=(c:number)=>new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(c/100);
-const paymentStatus=(s:string)=>({creating:'Preparando',ready:'Pendiente de pago',paid:'Pagado',reversed:'Reembolso o disputa',review:'En revisión'}[s]||'En revisión');
-async function loadBilling(){billing.value=await api<Billing>('billing');await load();}
-async function checkout(sku:string){
-  const requestId=checkoutRequests.get(sku)||crypto.randomUUID();checkoutRequests.set(sku,requestId);
-  const result=await api<{url:string}>('billing/checkout',{body:{sku,requestId}});
+import { AudioLines, Bot, Clock3, Wallet, UserRound, Phone, ArrowUpRight, ExternalLink, RefreshCw, LoaderCircle, ShieldCheck, Users, X } from 'lucide-vue-next';
+import { createAuthClient, type AuthUser } from '@oscarbahamonde/auth/core';
+import { spanishVoiceDescription, spanishVoiceName } from '~/utils/voiceText';
+
+type Profile = {
+  business: string; assistant: string; segment: string; greeting: string; services: string;
+  instructions: string; voiceId: string; timezone: string; language: string; hours: string; fallback: string;
+};
+type Connection = { id: string; name: string; description: string; available: boolean; connected: boolean };
+type PhoneNumber = { number: string; status: string; monthlyCents: number };
+type Quote = { quote: string; number: string; monthlyCents: number; minutePen: string; locality?: string; expires: number; includedInTrial?: boolean };
+type Voice = { id: string; name: string; languages: { language: string; accent?: string; locale?: string }[]; previewUrl?: string };
+type Rates = { minutePen: string; meteringEnabled: boolean; billingRule: string };
+type Billing = {
+  available: boolean; live: boolean; reason?: string;
+  orders: { id: string; title: string; priceCents: number; status: string; created: number; checkoutUrl: string | null }[];
+  entries: { id: string; kind: string; description: string; amountCents: number; created: number }[];
+};
+type State = {
+  obAuth: boolean; user: { name: string; email: string; googleLinked: boolean; emailVerified: boolean };
+  googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
+  telephonyActive: boolean; activated: boolean; balancePenCents: number; rates: Rates;
+  promotion?: { status: string; remainingCents: number; remainingSeconds: number; expires: number } | null;
+  connections: Connection[]; numbers: PhoneNumber[];
+};
+type Call = { id: string; summary: string; duration: number; created: number; status: string };
+type Lead = { id: string; name: string; contact: string; reason: string };
+type Action = { id: string; action: string; provider: string; title: string; email?: string; name?: string; message?: string; start?: string; end?: string; status: string };
+type Tab = 'agente' | 'actividad' | 'costos' | 'cuenta' | 'avanzado';
+
+const menu = [
+  { id: 'agente', label: 'Mi agente', icon: Bot },
+  { id: 'actividad', label: 'Actividad', icon: Clock3 },
+  { id: 'costos', label: 'Saldo', icon: Wallet },
+  { id: 'cuenta', label: 'Mi cuenta', icon: UserRound },
+] as const;
+const steps = ['Número', 'Configuración y voz', 'Archivos', 'Aplicaciones', 'Prueba web', 'Activación'];
+const route = useRoute();
+const tab = ref<Tab>('agente');
+const step = ref(1);
+const state = ref<State>();
+const profile = ref<Profile>();
+const identity = ref<AuthUser | null>(null);
+const loading = ref(true);
+const busy = ref('');
+const notice = ref('');
+const error = ref(false);
+const draftStatus = ref('');
+const actions = ref<Action[]>([]);
+const calls = ref<Call[]>([]);
+const leads = ref<Lead[]>([]);
+const billing = ref<Billing>();
+const amount = ref<number>(20);
+const paymentConsent = ref(false);
+const checkoutRequests = new Map<number, string>();
+const area = ref('');
+const contains = ref('');
+const inventory = ref<Quote[]>([]);
+const numberCursor = ref<string | null>(null);
+const searched = ref(false);
+const quote = ref<Quote>();
+const consent = ref(false);
+const tested = ref(false);
+const voiceSearch = ref('');
+const voiceLanguage = ref('es');
+const voices = ref<Voice[]>([]);
+const voiceCursor = ref<string | null>(null);
+const selectedVoiceName = ref('');
+const sample = ref<HTMLAudioElement>();
+const playing = ref('');
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let savedDraft = '';
+let write = Promise.resolve();
+let hydrated = false;
+
+const heading = computed(() => menu.find(item => item.id === tab.value)?.label || 'Herramientas avanzadas');
+const activeNumber = computed(() => state.value?.numbers.find(item => item.status === 'active'));
+const validAmount = computed(() => Number.isInteger(amount.value) && amount.value >= 20 && amount.value <= 5000);
+const names = new Intl.DisplayNames(['es'], { type: 'language', fallback: 'none' });
+const locales = new Intl.DisplayNames(['es'], { type: 'region', fallback: 'none' });
+const soles = (cents: number) => new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(cents / 100);
+const minute = (rate: string) => new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', maximumFractionDigits: 4 }).format(Number(rate));
+const paymentStatus = (status: string) => ({ creating: 'Preparando', ready: 'Esperando pago', pending: 'Pendiente', rejected: 'Rechazado', cancelled: 'Cancelado', paid: 'Acreditado', reversed: 'Reembolso o disputa', review: 'En revisión' }[status] || 'En revisión');
+const selectedQuoteKey = computed(() => state.value ? 'voz.selected-number.' + state.value.workspaceId : '');
+
+function describeVoice(voice: Voice) {
+  return voice.languages.map(({ language, accent, locale }) => {
+    let localized = language;
+    let region = '';
+    try { localized = names.of(language) || language; } catch { /* provider may return a display label */ }
+    try { const code = locale && new Intl.Locale(locale).region; region = code ? locales.of(code) || '' : ''; } catch { /* locale is optional */ }
+    return [spanishVoiceDescription(localized), region || (accent ? spanishVoiceDescription(accent) : '')].filter(Boolean).join(' · ');
+  }).filter((value, index, values) => values.indexOf(value) === index).join(' / ');
+}
+
+async function load() {
+  state.value = await api<State>('state');
+  if (hydrated) return;
+  profile.value = { ...state.value.profile };
+  savedDraft = JSON.stringify(profile.value);
+  hydrated = true;
+  if (selectedQuoteKey.value) {
+    try {
+      const selection: Quote = JSON.parse(sessionStorage.getItem(selectedQuoteKey.value) || 'null');
+      if (selection && selection.expires > Date.now() / 1000) quote.value = selection;
+    } catch { /* private browsing can disable storage */ }
+  }
+}
+
+function selectNumber(value?: Quote) {
+  quote.value = value;
+  consent.value = false;
+  try {
+    if (value) sessionStorage.setItem(selectedQuoteKey.value, JSON.stringify(value));
+    else sessionStorage.removeItem(selectedQuoteKey.value);
+  } catch { /* selection still lives in the panel */ }
+}
+
+async function run(key: string, action: () => Promise<void>, success = '') {
+  if (busy.value) return;
+  busy.value = key;
+  notice.value = '';
+  error.value = false;
+  try { await action(); if (success) notice.value = success; }
+  catch (cause) { error.value = true; notice.value = (cause as Error).message; }
+  finally { busy.value = ''; }
+}
+
+function saveDraft() {
+  clearTimeout(saveTimer);
+  write = write.catch(() => {}).then(async () => {
+    const snapshot = JSON.stringify(profile.value);
+    if (!profile.value || snapshot === savedDraft) return;
+    draftStatus.value = 'Guardando…';
+    try {
+      await api('profile', { method: 'PUT', body: JSON.parse(snapshot) });
+      savedDraft = snapshot;
+      draftStatus.value = 'Borrador guardado';
+    } catch (cause) {
+      draftStatus.value = 'No se pudo guardar el borrador';
+      throw cause;
+    }
+  });
+  return write;
+}
+
+watch(profile, () => {
+  if (!hydrated || JSON.stringify(profile.value) === savedDraft) return;
+  tested.value = false;
+  draftStatus.value = 'Cambios sin guardar';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { void saveDraft().catch(() => {}); }, 650);
+}, { deep: true });
+watch(amount, () => { paymentConsent.value = false; });
+
+async function loadVoices(more = false) {
+  const params = new URLSearchParams({ search: voiceSearch.value, language: voiceLanguage.value });
+  if (more && voiceCursor.value) params.set('cursor', voiceCursor.value);
+  const result = await api<{ voices: Voice[]; nextCursor: string | null }>('voices?' + params);
+  voices.value = (more ? voices.value : []).concat(result.voices);
+  voiceCursor.value = result.nextCursor;
+  const selected = voices.value.find(voice => voice.id === profile.value?.voiceId);
+  if (selected) selectedVoiceName.value = selected.name;
+}
+
+function chooseVoice(voice: Voice) {
+  if (!profile.value) return;
+  profile.value.voiceId = voice.id;
+  selectedVoiceName.value = voice.name;
+}
+
+async function listen(voice: Voice) {
+  sample.value?.pause();
+  if (playing.value === voice.id) { playing.value = ''; return; }
+  if (!voice.previewUrl) return;
+  const audio = new Audio(voice.previewUrl);
+  audio.onended = () => { if (playing.value === voice.id) playing.value = ''; };
+  sample.value = audio;
+  playing.value = voice.id;
+  try { await audio.play(); }
+  catch { playing.value = ''; throw new Error('No pudimos reproducir la muestra de esta voz.'); }
+}
+
+async function searchNumbers(more = false) {
+  const params = new URLSearchParams({ area: area.value, country: 'US', contains: contains.value });
+  if (!more) { inventory.value = []; numberCursor.value = null; searched.value = false; }
+  if (more && numberCursor.value) params.set('cursor', numberCursor.value);
+  const result = await api<{ numbers: Quote[]; nextCursor: string | null }>('numbers/search?' + params);
+  inventory.value = [...new Map([...inventory.value, ...result.numbers].map(item => [item.number, item])).values()];
+  numberCursor.value = result.nextCursor;
+  searched.value = true;
+}
+
+async function loadActions() { actions.value = (await api<{ actions: Action[] }>('actions')).actions; }
+async function approve(id: string) { await api('actions/' + encodeURIComponent(id) + '/execute', { body: { confirm: true } }); await loadActions(); }
+async function reject(id: string) { await api('actions/' + encodeURIComponent(id), { method: 'DELETE' }); await loadActions(); }
+async function refreshCalls() { calls.value = (await api<{ calls: Call[] }>('calls')).calls; }
+async function refreshLeads() { leads.value = (await api<{ leads: Lead[] }>('leads')).leads; }
+async function refreshActivity() { const results = await Promise.allSettled([refreshCalls(), refreshLeads()]); const failed = results.find(result => result.status === 'rejected'); if (failed?.status === 'rejected') throw failed.reason; }
+async function loadBilling() { billing.value = await api<Billing>('billing'); await load(); }
+
+async function checkout() {
+  if (!validAmount.value || !paymentConsent.value || !billing.value?.available) return;
+  const requestId = checkoutRequests.get(amount.value) || crypto.randomUUID();
+  checkoutRequests.set(amount.value, requestId);
+  const result = await api<{ url: string }>('billing/checkout', { body: { amountSoles: amount.value, requestId, confirm: true } });
   window.location.assign(result.url);
 }
-const heading=computed(()=>menu.find(m=>m.id===tab.value)?.label || 'Resumen');
-const progress=computed(()=>[!!profile.value.business,!!state.value?.agentReady,!!state.value?.knowledgeReady,!!state.value?.numbers.some(n=>n.status==='active')].filter(Boolean).length);
-const steps=computed(()=>[{title:'Define tu negocio',description:'Nombre, servicios y tono de atención.',done:!!state.value?.profile.business,tab:'asistente'},{title:'Prepara tu asistente',description:'Elige la voz y publica tu configuración.',done:!!state.value?.agentReady,tab:'asistente'},{title:'Comparte tus conocimientos',description:'Información de tus servicios y respuestas.',done:!!state.value?.knowledgeReady,tab:'conocimiento'},{title:'Elige tu número',description:'Un punto de contacto para tus clientes.',done:!!state.value?.numbers.some(n=>n.status==='active'),tab:'numeros'}]);
-const credits=(units:number)=>new Intl.NumberFormat('es-PE',{maximumFractionDigits:0}).format(units)+' créditos VOZ';
-async function load(){ const d=await api<State>('state');state.value=d;profile.value={...d.profile}; }
-async function run(key:string, action:()=>Promise<void>, message=''){ if(busy.value)return;busy.value=key;notice.value='';error.value=false;try{await action();if(message)notice.value=message;}catch(e){error.value=true;notice.value=(e as Error).message;}finally{busy.value='';}}
-async function save(){await api('profile',{method:'PUT',body:profile.value});await load();}
-async function publish(){await save();await api('agent/publish',{body:{}});await load();}
-async function refreshCalls(){calls.value=(await api('calls')).calls;}
-async function searchNumbers(){inventory.value=(await api('numbers/search?area='+encodeURIComponent(area.value))).numbers;}
-async function buy(){if(!quote.value)return;await api('numbers/buy',{body:{quote:quote.value.quote,confirm:consent.value}});quote.value=null;inventory.value=[];await load();}
-async function logout(){
+
+async function activate() {
+  if (!consent.value || !profile.value?.voiceId || (!activeNumber.value && !quote.value)) return;
+  if (quote.value && quote.value.expires <= Date.now() / 1000) throw new Error('La selección venció. Regresa a Número y actualiza la búsqueda.');
+  if (!activeNumber.value && quote.value && !quote.value.includedInTrial && (state.value?.balancePenCents || 0) < quote.value.monthlyCents) {
+    throw new Error('El saldo disponible no cubre el primer mes. Consulta Saldo para recargar.');
+  }
+  await saveDraft();
+  await api('agent/publish', { body: {} });
+  await api('knowledge/publish', { body: {} });
+  if (!activeNumber.value && quote.value) await api('numbers/buy', { body: { quote: quote.value.quote, confirm: true, usePromotion: Boolean(quote.value.includedInTrial) } });
+  selectNumber();
+  await load();
+}
+
+async function logout() {
+  await saveDraft().catch(() => {});
   if (state.value?.obAuth) await createAuthClient().logout();
-  else await api('auth/logout',{body:{}});
+  else await api('auth/logout', { body: {} });
   await navigateTo('/acceder');
 }
+
 function applyProductView(value: unknown) {
   const view = productView(value);
-  if (view) tab.value = ['documentos', 'academia'].includes(view) ? 'herramientas' : view;
+  if (!view) return;
+  if (['herramientas', 'academia', 'documentos'].includes(view)) { tab.value = 'avanzado'; return; }
+  const stepByView: Record<string, number> = { numeros: 1, asistente: 2, conocimiento: 3, conexiones: 4 };
+  tab.value = 'agente';
+  step.value = stepByView[view] || 1;
 }
+
+onMounted(async () => {
+  try {
+    await load();
+    if (state.value?.obAuth) identity.value = await createAuthClient().getUser();
+    if (activeNumber.value) step.value = 2;
+    applyProductView(route.query.vista);
+    if (route.query.billing) tab.value = 'costos';
+    if (route.query.microsoft) tab.value = 'avanzado';
+  } catch (cause) { error.value = true; notice.value = (cause as Error).message; }
+  finally { loading.value = false; }
+});
 watch(() => route.query.vista, applyProductView);
-onMounted(async()=>{try{await load();applyProductView(route.query.vista);if(route.query.billing)tab.value='costos';if(route.query.microsoft)tab.value='herramientas';}catch(e){notice.value=(e as Error).message;error.value=true;}finally{loading.value=false;}});
-watch(tab, async v=>{ if(v==='costos')await run('billing',loadBilling); if(v==='conexiones')await run('actions',loadActions); if(v==='actividad')await run('calls',refreshCalls);if(v==='contactos')await run('leads',async()=>{leads.value=(await api('leads')).leads;}); });
+watch(tab, async value => {
+  if (value === 'actividad') await run('activity', refreshActivity);
+  if (value === 'costos') await run('billing', loadBilling);
+});
+watch(step, async value => {
+  if (value !== 2) { sample.value?.pause(); playing.value = ''; }
+  if (value === 2 && !voices.value.length) await run('voices', loadVoices);
+  if (value === 4) await run('actions', loadActions);
+});
+onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
 </script>
 <template>
-<div class="app-shell"><aside class="sidebar"><NuxtLink to="/" class="wordmark"><AudioLines :size="27"/>voz<i>•</i></NuxtLink><div class="workspace-switch"><span class="workspace-icon">{{profile.business[0]||'M'}}</span><div><b>{{profile.business}}</b><small>Tu espacio · VOZ</small></div><ChevronRight :size="15"/></div><p class="sidebar-label">TU OPERACIÓN</p><nav><button v-for="m in menu" :key="m.id" :class="{active:tab===m.id}" @click="tab=m.id"><component :is="m.icon" :size="18"/>{{m.label}}<span v-if="m.id==='conexiones'" class="nav-badge">{{state?.connections.filter(c=>c.connected).length||0}}</span></button></nav><div class="sidebar-bottom"><div class="pilot-note"><span class="sparkle-mark">✳</span><b>Estamos para ayudarte.</b><p>Tu voz y tu telefonía, gestionadas desde un solo lugar.</p><button @click="tab='asistente'">Prepara tu asistente <ArrowUpRight :size="15"/></button></div><button class="user-button" :disabled="!state || !!busy" @click="run('logout',logout)"><span class="user-avatar">{{state?.user.name[0]||'O'}}</span><div><b>{{state?.user.name||'Mi cuenta'}}</b><small>Cerrar sesión</small></div><ArrowUpRight :size="14"/></button></div></aside>
-<div class="app-main"><header class="app-header"><div><span>Mi espacio</span><ChevronRight :size="13"/><b>{{heading}}</b></div><div><span class="pilot-pill"><i/>{{state?.activated?'Piloto activo':'Configuración inicial'}}</span><NuxtLink to="/" class="icon-link" aria-label="Ver página principal"><ExternalLink :size="17"/></NuxtLink></div></header>
-<main class="panel-content"><div class="page-heading"><div><p class="eyebrow">{{tab==='inicio'?'TU CENTRO DE CONVERSACIONES':'CONFIGURA TU OPERACIÓN'}}</p><h1>{{tab==='inicio'?'Una buena conversación empieza aquí.':heading}}</h1><p>{{tab==='inicio'?'Prepara tu asistente y convierte cada llamada en el siguiente paso.':tab==='asistente'?'Dale una identidad, una voz y objetivos claros.':tab==='conocimiento'?'La información correcta para responder con confianza.':tab==='numeros'?'Tu punto de contacto con el mundo.':tab==='conexiones'?'Tus herramientas, conectadas con tu permiso.':tab==='actividad'?'Cada conversación tiene algo que contarte.':tab==='contactos'?'Las personas que quieren saber más de tu negocio.':'Todo claro antes de crecer.'}}</p></div><button v-if="['asistente','conocimiento'].includes(tab)" class="button primary" :disabled="!!busy||!state" @click="run('save',save,'Cambios guardados en tu espacio.')"><Save :size="16"/> Guardar cambios</button><span v-else class="date-label">America/Lima <span>·</span> Perú</span></div>
-<div v-if="loading" class="working" role="status"><LoaderCircle class="spin" :size="16"/> Abriendo tu espacio…</div>
-<div v-if="notice" :role="error?'alert':'status'" :class="['notice',{error}]"><span>{{notice}}</span><button aria-label="Cerrar aviso" @click="notice=''"><X :size="16"/></button></div>
-<div v-if="busy" class="working" role="status"><LoaderCircle class="spin" :size="15"/> Un momento, estamos preparando todo…</div>
-<template v-if="tab==='inicio'"><section class="quick-start-banner"><div><p class="eyebrow">PRUEBA VOZ A TU RITMO</p><h2>Tu primera propuesta, sin configurar telefonía.</h2><p>Prepara un Word o PowerPoint con datos de ejemplo. Después conecta tus herramientas y prepara el asistente.</p></div><div class="inline-actions"><NuxtLink class="button primary" to="/panel?vista=documentos">Probar documentos</NuxtLink><NuxtLink class="button outline" to="/guia">Ver guía de inicio</NuxtLink></div></section><div class="overview-grid"><section class="welcome-card"><div><span class="pill-light">TU PRIMER ASISTENTE</span><h2>Tu negocio tiene mucho<br/>que decir. Dale una voz.</h2><p>Tu asistente, tu número y las herramientas que necesitas.<br/>Todo empieza con conocer mejor tu negocio.</p><button class="button cream" @click="tab='asistente'">Configurar asistente <ArrowUpRight :size="17"/></button></div><div class="mini-orb"><AudioLines :size="70" :stroke-width="1"/></div></section><section class="card readiness"><p class="eyebrow">TU ESPACIO</p><div class="readiness-number">{{progress}}<span>/ 4</span></div><p>pasos para tu primera prueba</p><div class="progress"><i :style="{width:progress*25+'%'}"/></div><b>{{state?.numbers.length?'Tu número está aquí.':'Vamos paso a paso.'}}</b><small>{{state?.numbers[0]?.number||'Aún no tienes un número asignado.'}}</small></section></div><div class="two-columns"><section class="card"><div class="card-heading"><h3>Tu ruta de inicio</h3><span class="muted">{{progress}} de 4 completados</span></div><div class="setup-list"><button v-for="(s,i) in steps" :key="s.title" @click="tab=s.tab"><span :class="['step-circle',{done:s.done}]"><Check v-if="s.done" :size="16"/><template v-else>{{i+1}}</template></span><div><b>{{s.title}}</b><small>{{s.description}}</small></div><ChevronRight :size="16"/></button></div></section><section class="card conversation-preview"><div class="card-heading"><h3>Así podría sonar</h3><span class="demo-tag">EJEMPLO</span></div><div class="sample-bubble">Hola, soy el asistente virtual de tu negocio. ¿En qué puedo ayudarte?</div><div class="sample-bubble caller">Quisiera conocer sus servicios y dejar mis datos.</div><div class="sample-bubble">Claro. ¿Me compartes tu nombre y qué necesitas?</div><p class="micro">Vista ilustrativa. Prueba tu asistente llamando a tu número.</p></section></div><section class="next-banner"><span class="square-icon"><Plug :size="21"/></span><div><h3>Haz que tu asistente sepa más.</h3><p>Conecta tus herramientas cuando las necesites.</p></div><button class="button outline" @click="tab='conexiones'">Explorar conexiones <ArrowRight :size="16"/></button></section></template>
-<div v-if="tab==='asistente'" class="form-layout"><section class="card form-card"><div class="card-heading"><h3>Perfil del asistente</h3><span class="status">{{state?.agentReady?'Publicado':'Borrador'}}</span></div><div class="field-grid"><label class="field"><span>Nombre de tu negocio</span><input v-model="profile.business" maxlength="120"/></label><label class="field"><span>Nombre del asistente</span><input v-model="profile.assistant" maxlength="80"/></label></div><label class="field"><span>Sector</span><select v-model="profile.segment"><option v-for="s in ['Servicios profesionales','Servicios técnicos','Salud y bienestar','Eventos','Inmobiliaria','Reclutamiento','Asistente personal','Empresas']" :key="s">{{s}}</option></select></label><label class="field"><span>Saludo de bienvenida</span><textarea v-model="profile.greeting" rows="3" maxlength="600"/><small>Preséntalo como tu asistente virtual de forma natural.</small></label><label class="field"><span>Instrucciones y límites</span><textarea v-model="profile.instructions" rows="6" maxlength="8000"/><small>Qué preguntar, qué confirmar y cuándo tomar un mensaje.</small></label><div class="inline-actions"><label class="field"><span>Voz del asistente</span><select v-model="profile.voiceId"><option value="">Voz predeterminada de VOZ</option><option v-for="v in voices" :key="v.id" :value="v.id">{{v.name}}</option><option v-if="profile.voiceId&&!voices.some(v=>v.id===profile.voiceId)" :value="profile.voiceId">Voz actual</option></select></label><button class="button outline" :disabled="!!busy||!state?.platformReady" @click="run('voices',async()=>{voices=(await api('voices')).voices;})">Ver voces</button></div><div class="deploy-box"><div><h3>Listo para conversar.</h3><p>Guarda y aplica esta configuración a tu asistente.</p></div><button class="button primary" :disabled="!!busy||!state?.activated" @click="run('publish',publish,'Tu asistente está publicado.')">{{state?.agentReady?'Actualizar asistente':'Crear mi asistente'}} <ArrowUpRight :size="16"/></button></div><p v-if="!state?.activated" class="micro">Tu espacio requiere activación de VOZ antes de publicar el asistente.</p></section><aside><section class="card tip-card"><span class="square-icon"><Bot :size="24"/></span><h3>Un buen asistente tiene límites claros.</h3><p>Explica qué puede responder y qué debe confirmar contigo. Así cada conversación será útil y coherente.</p></section><section class="card tip-card"><ShieldCheck :size="24"/><h3>Tu servicio está integrado.</h3><p>VOZ se ocupa de la telefonía y del motor de voz. Tú configuras cómo atender a tus clientes.</p></section></aside></div>
-<section v-if="tab==='conocimiento'" class="card form-card"><div class="card-heading"><h3>Lo que debe saber tu asistente</h3><span class="status">{{state?.knowledgeReady?'Información publicada':'Borrador'}}</span></div><p>Servicios, horarios, preguntas frecuentes, precios aprobados y todo lo que necesita para atender bien.</p><label class="field"><span>Información de tu negocio</span><textarea v-model="profile.services" rows="18" maxlength="24000" placeholder="Cuéntale sobre tu negocio…"/></label><div class="inline-actions"><button class="button primary" :disabled="!!busy||!state?.agentReady" @click="run('knowledge',async()=>{await save();await api('knowledge/publish',{body:{}});await load();},'Información publicada en tu asistente.')">Publicar conocimientos <ArrowUpRight :size="16"/></button><span class="micro">Primero publica tu asistente.</span></div></section>
-<template v-if="tab==='numeros'"><section class="number-hero card"><span class="phone-large"><Phone :size="26"/></span><div><p class="eyebrow">TU NÚMERO</p><h2>{{state?.numbers[0]?.number||'Tu próxima llamada empieza aquí'}}</h2><p>{{state?.numbers.length?'Tu número está gestionado por VOZ.':'Elige un número disponible y asígnalo a tu asistente.'}}</p></div><a v-if="state?.numbers[0]?.status==='active'" class="button primary" :href="'tel:'+state.numbers[0].number">Llamar para probar <Phone :size="16"/></a></section><div class="two-columns"><section class="card form-card"><div class="card-heading"><h3>Mis números</h3><button class="button outline small" :disabled="!!busy" @click="run('refresh',load)"><RefreshCw :size="14"/> Actualizar</button></div><div v-if="!state?.numbers.length" class="empty-state"><Phone/><h3>Una línea para tu negocio.</h3><p>Tu número aparecerá aquí después de adquirirlo.</p></div><div v-for="n in state?.numbers" :key="n.number" class="number-row"><div><b>{{n.number}}</b><small>{{credits(n.monthlyCents)}} / mes</small></div><span class="status">{{n.status==='active'?'Activo':'Conectando'}}</span></div></section><section class="card form-card"><div class="card-heading"><h3>Buscar un número nuevo</h3><span class="flag-label">🇺🇸 Estados Unidos</span></div><p>El alquiler se confirma antes de adquirirlo. La telefonía la gestiona VOZ por ti.</p><div class="search-row"><input v-model="area" aria-label="Código de área" maxlength="3" inputmode="numeric" placeholder="Código de área (opcional)"/><button class="button primary" :disabled="!!busy||!state?.activated" @click="run('search',searchNumbers)"><Search :size="16"/> Buscar</button></div><div v-for="n in inventory" :key="n.quote" class="number-row"><div><b>{{n.number}}</b><small>{{n.locality||'Estados Unidos'}} · {{credits(n.monthlyCents)}}/mes</small></div><button class="button outline small" :disabled="!!busy" @click="quote=n;consent=false">Elegir</button></div><div class="subtle-note">Los números +1 no son móviles peruanos. Llamar desde Perú puede requerir larga distancia internacional.</div><p v-if="!state?.activated" class="micro">Tu espacio está pendiente de activación. No se realizará ningún cargo.</p></section></div></template>
-<VozCommerce v-if="tab==='herramientas'" />
-<template v-if="tab==='conexiones'"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>Tu acceso a VOZ</h3><p>{{state.user.googleLinked?'Tu acceso con Google está vinculado.':'Vincula tu cuenta de Google para entrar sin escribir tu contraseña.'}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">Vincular acceso con Google</a><span v-else class="status">Google vinculado</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>Solicitudes para tu aprobación</h3><span class="status pending">{{actions.length}} pendientes</span></div><p>Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{{meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action]||a.action}} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?'Revisión necesaria':'Pendiente'}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">Para: {{a.email}}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">Confirmar y ejecutar</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">Descartar</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.</p></div><div class="integration-grid"><section v-for="(c,i) in state?.connections" :key="c.id" class="card integration-card"><div class="text-between"><span class="integration-logo" :style="{background:['#4285f4','#db4a3b','#0078d4','#ff7a59'][i]}">{{['31','M','O','H'][i]}}</span><span :class="['status',{pending:!c.available}]">{{c.connected?'Conectado':c.available?'Disponible':'En activación'}}</span></div><h3>{{c.name}}</h3><p>{{c.description}}</p><a v-if="c.available&&!c.connected" class="button outline full" :href="'/api/v1/oauth/'+c.id+'/start'">Conectar con {{c.name}} <ArrowUpRight :size="15"/></a><button v-else-if="c.connected" class="button outline full" :disabled="!!busy" @click="run('disconnect',async()=>{await api('connections/'+c.id,{method:'DELETE'});await load();},'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.')">Desconectar</button><button v-else disabled class="button quiet full">VOZ lo habilitará pronto</button></section></div><section class="card form-card" style="margin-top:24px"><h3>Más herramientas, cuando las necesites.</h3><p>Telegram se vinculará con el bot de VOZ. WhatsApp requiere el alta de tu negocio con Meta. Estas conexiones todavía no están habilitadas.</p></section></template>
-<section v-if="tab==='actividad'" class="card form-card"><div class="card-heading"><h3>Historial del asistente</h3><button class="button outline small" :disabled="!!busy||!state?.agentReady" @click="run('calls',refreshCalls)"><RefreshCw :size="14"/> Actualizar</button></div><div v-if="!calls.length" class="empty-state roomy"><span class="square-icon"><Clock3 :size="27"/></span><h3>Cada conversación cuenta.</h3><p>Publica tu asistente y realiza una llamada.<br/>Aquí verás el resultado de cada conversación.</p></div><div class="calls-list"><div v-for="c in calls" :key="c.id"><span class="call-icon"><Phone :size="17"/></span><div><b>{{c.summary}}</b><small>{{new Date(c.created*1000).toLocaleString('es-PE',{timeZone:'America/Lima'})}}</small></div><span>{{c.duration}} s</span><span class="status">{{c.status}}</span></div></div></section>
-<section v-if="tab==='contactos'" class="card form-card"><div class="card-heading"><h3>Tus próximas oportunidades</h3><span class="status">{{leads.length}} contactos</span></div><div v-if="!leads.length" class="empty-state roomy"><Users :size="30"/><h3>Las buenas conversaciones dejan huella.</h3><p>Los contactos capturados por tu asistente aparecerán aquí.</p></div><div v-for="l in leads" :key="l.id" class="received-call"><b>{{l.name}}</b><p>{{l.reason}}</p><small>{{l.contact}}</small></div></section>
-<template v-if="tab==='costos'"><div class="two-columns"><section class="card form-card"><p class="eyebrow">TU ESPACIO EN VOZ</p><h2 style="margin:15px 0">{{state?.activated?'Piloto activo':'Pendiente de activación'}}</h2><p>Tu servicio de voz y telefonía se gestiona desde VOZ.</p><div class="cost-row"><b>Saldo de servicio</b><span>{{credits(state?.balanceCents||0)}}</span></div><div class="cost-row"><b>Números asignados</b><span>{{state?.numbers.length||0}}</span></div><button class="button outline small" :disabled="!!busy" @click="run('billing',loadBilling)"><RefreshCw :size="14"/> Actualizar pagos y saldo</button><p class="micro">El saldo se confirma al recibir y verificar el pago. El piloto todavía no renueva suscripciones ni controla automáticamente los minutos.</p></section><section class="card form-card"><h3>Recarga tu espacio.</h3><p>Elige un paquete. Pagarás en soles y recibirás los créditos VOZ indicados en el paquete.</p><div v-if="!billing?.available" class="subtle-note">Los pagos aún no están habilitados para tu espacio. VOZ te avisará cuando puedas recargar.</div><template v-else><div v-if="!billing.live" class="subtle-note">Entorno de prueba: no uses una tarjeta real.</div><div v-for="o in billing.offers" :key="o.sku" class="number-row"><div><b>{{o.title}}</b><small>{{soles(o.priceCents)}} · recibes {{credits(o.creditCents)}} de saldo</small></div><button class="button primary small" :disabled="!!busy" @click="run('checkout',async()=>checkout(o.sku))">Pagar {{soles(o.priceCents)}}</button></div><p class="micro">Continuarás en el checkout de Mercado Pago. VOZ no recibe los datos de tu tarjeta. Este es un pago único.</p></template></section></div><section class="card form-card" style="margin-top:24px"><div class="card-heading"><h3>Tu historial de recargas</h3><span class="status">{{billing?.orders.length||0}} órdenes</span></div><p v-if="!billing?.orders.length">Tus recargas aparecerán aquí cuando prepares tu primer pago.</p><div v-for="o in billing?.orders" :key="o.id" class="number-row"><div><b>{{o.title}} · {{soles(o.priceCents)}}</b><small>{{new Date(o.created*1000).toLocaleString('es-PE')}} · {{credits(o.creditCents)}} de saldo</small></div><a v-if="o.checkoutUrl" class="button outline small" :href="o.checkoutUrl">Continuar pago</a><span class="status">{{paymentStatus(o.status)}}</span></div><div class="subtle-note">El precio del número se confirma antes de adquirirlo. Los minutos y servicios adicionales se acuerdan con VOZ durante el piloto.</div></section></template>
-<footer class="panel-footer"><span>VOZ · Un espacio para buenas conversaciones.</span><a href="https://www.linkedin.com/in/obahamondem/" target="_blank" rel="noopener noreferrer">Developed by Oscar Bahamonde</a><span>Tu negocio, siempre en línea.</span></footer></main></div>
-<div v-if="quote" class="modal-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="purchase-title" class="modal"><button class="modal-close" :disabled="!!busy" aria-label="Cerrar" @click="quote=null"><X :size="21"/></button><span class="square-icon"><Phone :size="24"/></span><h2 id="purchase-title">Un número para tu negocio.</h2><div class="purchase-number">{{quote.number}}</div><p>Alquiler mensual: <b>{{credits(quote.monthlyCents)}}</b>. Se descontará el primer mes de tu saldo del piloto. Los minutos y los impuestos se acuerdan por separado.</p><label class="consent"><input v-model="consent" type="checkbox"/><span>Confirmo adquirir este número y acepto su alquiler mensual.</span></label><button class="button primary full" :disabled="!!busy||!consent" @click="run('buy',buy,'Número asignado. Realiza una llamada para validarlo.')">Confirmar adquisición <ArrowUpRight :size="17"/></button><p class="micro">Si la conexión queda pendiente, VOZ revisará su estado antes de repetir la compra.</p></section></div>
-</div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <NuxtLink to="/" class="wordmark"><AudioLines :size="27"/>voz<i>•</i></NuxtLink>
+      <div class="workspace-switch"><span class="workspace-icon">{{ profile?.business[0] || 'V' }}</span><b>{{ profile?.business || 'Mi espacio' }}</b></div>
+      <nav aria-label="Navegación principal">
+        <button v-for="item in menu" :key="item.id" :class="{active: tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined" @click="tab=item.id">
+          <component :is="item.icon" :size="18"/><span>{{item.label}}</span>
+        </button>
+      </nav>
+    </aside>
+    <div class="app-main">
+      <header class="app-header">
+        <b>{{ heading }}</b>
+        <div><span v-if="state" class="pilot-pill"><i/>{{ state.telephonyActive ? 'Telefonía activa' : 'En configuración' }}</span>
+        <NuxtLink to="/" class="icon-link" aria-label="Ver página principal"><ExternalLink :size="17"/></NuxtLink></div>
+      </header>
+      <main class="panel-content">
+        <div class="page-heading"><div><h1>{{ heading }}</h1><p v-if="tab==='agente'">Configura el asistente de tu negocio y pruébalo antes de activar llamadas.</p></div></div>
+        <div v-if="loading" class="working" role="status"><LoaderCircle class="spin" :size="16"/> Abriendo tu espacio…</div>
+        <div v-if="notice" :role="error?'alert':'status'" :class="['notice',{error}]"><span>{{notice}}</span><button aria-label="Cerrar aviso" @click="notice=''"><X :size="16"/></button></div>
+        <div v-if="busy" class="working" role="status"><LoaderCircle class="spin" :size="15"/> Procesando…</div>
+
+        <template v-if="tab==='agente' && profile && state">
+          <nav class="agent-steps" aria-label="Pasos de configuración">
+            <button v-for="(label, i) in steps" :key="label" class="button outline small" :aria-current="step===i+1?'step':undefined" @click="step=i+1">{{i+1}}. {{label}}</button>
+          </nav>
+          <section v-if="step===1" class="card form-card">
+            <h2>Elige tu número</h2>
+            <p v-if="state.promotion?.status==='eligible'">Tu oferta de bienvenida incluye un número elegible y hasta {{state.promotion.remainingSeconds/60}} minutos de conversación.</p>
+            <p v-if="state.promotion?.status==='active'">Tu número de bienvenida se conserva hasta el {{new Date(state.promotion.expires*1000).toLocaleDateString('es-PE')}}. La oferta incluye {{state.promotion.remainingSeconds}} segundos disponibles.</p>
+            <p v-if="activeNumber">Tu número activo es <b>{{ activeNumber.number }}</b>.</p>
+            <template v-else>
+              <p>Explora números con voz. La selección se guarda en este navegador hasta que venza la búsqueda.</p>
+              <form class="field-grid inventory-form" @submit.prevent="run('numbers',searchNumbers)">
+                <label class="field"><span>País</span><select aria-label="País"><option value="US">🇺🇸 Estados Unidos (+1)</option></select></label>
+                <label class="field"><span>Código de área</span><input v-model.trim="area" inputmode="numeric" pattern="[2-9][0-9]{2}" placeholder="415" maxlength="3"/></label>
+                <label class="field"><span>Contiene estos dígitos</span><input v-model.trim="contains" inputmode="numeric" pattern="[0-9]{2,10}" maxlength="10"/></label>
+                <button class="button primary" :disabled="!!busy">Buscar números</button>
+              </form>
+              <p v-if="searched && !inventory.length">No hay números para esta búsqueda. Prueba otro código de área.</p>
+              <article v-for="item in inventory" :key="item.number" class="number-row">
+                <div><b>{{item.number}}</b><small>{{item.locality || 'Estados Unidos'}} · {{soles(item.monthlyCents)}} al mes · {{minute(item.minutePen)}} por minuto</small></div>
+                <span v-if="item.includedInTrial" class="status">Incluido en la prueba</span>
+                <button class="button outline small" type="button" :aria-pressed="quote?.number===item.number" @click="selectNumber(item)">{{quote?.number===item.number?'Seleccionado':'Elegir'}}</button>
+              </article>
+              <button v-if="numberCursor" class="button outline small" :disabled="!!busy" @click="run('numbers',()=>searchNumbers(true))">Cargar más números</button>
+              <p v-if="quote" role="status">Seleccionaste {{quote.number}}. Confirmarás la activación después de probar el agente.</p>
+            </template>
+          </section>
+
+          <section v-if="step===2" class="card form-card">
+            <div class="card-heading"><h2>Configura tu agente</h2><span role="status" class="micro">{{draftStatus}}</span></div>
+            <div class="field-grid">
+              <label class="field"><span>Nombre del negocio</span><input v-model="profile.business" maxlength="120" required/></label>
+              <label class="field"><span>Nombre del asistente</span><input v-model="profile.assistant" maxlength="80" required/></label>
+              <label class="field"><span>A qué se dedica tu negocio</span><input v-model="profile.segment" maxlength="80"/></label>
+              <label class="field"><span>Idioma del agente</span><select v-model="profile.language"><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option></select></label>
+              <label class="field"><span>Horario</span><input v-model="profile.hours" maxlength="1000" placeholder="Lunes a viernes, 9:00 a 18:00"/></label>
+              <label class="field"><span>Zona horaria</span><input v-model.trim="profile.timezone" maxlength="80" placeholder="America/Lima"/></label>
+            </div>
+            <label class="field"><span>Saludo</span><textarea v-model="profile.greeting" maxlength="600" rows="2" required/></label>
+            <label class="field"><span>Información de tu negocio</span><textarea v-model="profile.services" maxlength="24000" rows="3"/></label>
+            <label class="field"><span>Instrucciones</span><textarea v-model="profile.instructions" maxlength="8000" rows="3"/></label>
+            <label class="field"><span>Qué hacer si no sabe responder</span><input v-model="profile.fallback" maxlength="1000"/></label>
+
+            <h3>Voz del agente</h3>
+            <p v-if="profile.voiceId" role="status">Voz elegida<span v-if="selectedVoiceName"> · {{spanishVoiceName(selectedVoiceName)}}</span></p>
+            <form class="field-grid inventory-form" @submit.prevent="run('voices',loadVoices)">
+              <label class="field"><span>Nombre de voz</span><input v-model="voiceSearch" maxlength="120" type="search"/></label>
+              <label class="field"><span>Idioma del catálogo</span><select v-model="voiceLanguage"><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option><option value="">Todos</option></select></label>
+              <button class="button outline" :disabled="!!busy">Buscar voces</button>
+            </form>
+            <p v-if="!voices.length && !busy">No hay voces para mostrar con estos filtros.</p>
+            <article v-for="voice in voices" :key="voice.id" class="number-row">
+              <div><b>{{spanishVoiceName(voice.name)}}</b><small>{{describeVoice(voice) || 'Idioma sin etiqueta'}}</small></div>
+              <div class="inline-actions">
+                <button v-if="voice.previewUrl" class="button outline small" @click="run('sample',()=>listen(voice))">{{playing===voice.id?'Pausar':'Oír muestra'}}</button>
+                <button class="button outline small" :aria-pressed="profile.voiceId===voice.id" @click="chooseVoice(voice)">{{profile.voiceId===voice.id?'Elegida':'Elegir voz'}}</button>
+              </div>
+            </article>
+            <button v-if="voiceCursor" class="button outline small" :disabled="!!busy" @click="run('voices',()=>loadVoices(true))">Cargar más voces</button>
+            <button v-if="draftStatus==='No se pudo guardar el borrador'" class="button outline small" @click="run('save',saveDraft)">Reintentar guardado</button>
+          </section>
+          <section v-if="step===3" class="card form-card"><KnowledgeFiles @changed="tested=false"/></section>
+          <template v-if="tab==='agente' && step===4"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>Tu acceso a VOZ</h3><p>{{state.user.googleLinked?'Tu acceso con Google está vinculado.':'Vincula tu cuenta de Google para entrar sin escribir tu contraseña.'}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">Vincular acceso con Google</a><span v-else class="status">Google vinculado</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>Solicitudes para tu aprobación</h3><span class="status pending">{{actions.length}} pendientes</span></div><p>Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{{meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action]||a.action}} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?'Revisión necesaria':'Pendiente'}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">Para: {{a.email}}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">Confirmar y ejecutar</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">Descartar</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.</p></div><div class="integration-grid"><section v-for="(c,i) in state?.connections" :key="c.id" class="card integration-card"><div class="text-between"><span class="integration-logo" :style="{background:['#4285f4','#db4a3b','#0078d4','#ff7a59'][i]}">{{['31','M','O','H'][i]}}</span><span :class="['status',{pending:!c.available}]">{{c.connected?'Conectado':c.available?'Disponible':'Configuración pendiente'}}</span></div><h3>{{c.name}}</h3><p>{{c.description}}</p><a v-if="c.available&&!c.connected" class="button outline full" :href="'/api/v1/oauth/'+c.id+'/start'">Conectar con {{c.name}} <ArrowUpRight :size="15"/></a><button v-else-if="c.connected" class="button outline full" :disabled="!!busy" @click="run('disconnect',async()=>{await api('connections/'+c.id,{method:'DELETE'});await load();},'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.')">Desconectar</button></section></div></template>
+
+          <VozAppCatalog v-if="step===4" @changed="tested=false"/>
+          <AgentPreview v-if="step===5" :profile="profile" @completed="tested=true"/>
+          <section v-if="step===6" class="card form-card">
+            <h2>{{ activeNumber ? 'Actualizar agente' : 'Activar llamadas' }}</h2>
+            <p v-if="!profile.voiceId">Elige una voz para continuar.</p>
+            <p v-if="!tested">Puedes escuchar primero al agente en Prueba web.</p>
+            <p v-if="activeNumber">{{activeNumber.number}} seguirá conectado al asistente de este espacio.</p>
+            <p v-else-if="quote">{{quote.number}} · {{soles(quote.monthlyCents)}} al mes · {{minute(quote.minutePen)}} por minuto.</p>
+            <p v-else>Selecciona un número para continuar.</p>
+            <p v-if="quote && !quote.includedInTrial && state.balancePenCents < quote.monthlyCents">Tu saldo disponible es {{soles(state.balancePenCents)}}. <button type="button" class="text-link" @click="tab='costos'">Ver saldo</button></p>
+            <label class="consent"><input v-model="consent" type="checkbox"/><span>{{activeNumber?'Confirmo actualizar el agente que atiende mi número.':quote?.includedInTrial?'Confirmo activar el número con la oferta de bienvenida. Su vigencia termina en la fecha indicada en Saldo.':'Confirmo activar el número elegido y aplicar el alquiler al saldo de mi espacio.'}}</span></label>
+            <button class="button primary" :disabled="!consent || !profile.voiceId || (!activeNumber&&!quote) || !!busy || (!!quote&&!quote.includedInTrial&&state.balancePenCents<quote.monthlyCents)" @click="run('activate',activate,'Tu configuración está publicada.')">{{activeNumber?'Publicar cambios':'Confirmar activación'}}</button>
+          </section>
+          <nav class="journey-controls" aria-label="Avanzar en la configuración">
+            <button v-if="step>1" class="button outline" @click="step--">Anterior</button>
+            <button v-if="step<steps.length" class="button primary" @click="step++">Continuar</button>
+          </nav>
+        </template>
+
+        <section v-if="tab==='actividad'" class="card form-card"><div class="card-heading"><h3>Historial del asistente</h3><button class="button outline small" :disabled="!!busy" @click="run('calls',refreshCalls)"><RefreshCw :size="14"/> Actualizar</button></div><div v-if="!calls.length" class="empty-state roomy"><span class="square-icon"><Clock3 :size="27"/></span><h3>Cada conversación cuenta.</h3><p>Publica tu asistente y realiza una llamada.<br/>Aquí verás el resultado de cada conversación.</p></div><div class="calls-list"><div v-for="c in calls" :key="c.id"><span class="call-icon"><Phone :size="17"/></span><div><b>{{c.summary}}</b><small>{{new Date(c.created*1000).toLocaleString('es-PE',{timeZone:'America/Lima'})}}</small></div><span>{{c.duration}} s</span><span class="status">{{c.status}}</span></div></div></section>
+<section v-if="tab==='actividad'" class="card form-card"><div class="card-heading"><h3>Tus próximas oportunidades</h3><span class="status">{{leads.length}} contactos</span></div><div v-if="!leads.length" class="empty-state roomy"><Users :size="30"/><h3>Las buenas conversaciones dejan huella.</h3><p>Los contactos capturados por tu asistente aparecerán aquí.</p></div><div v-for="l in leads" :key="l.id" class="received-call"><b>{{l.name}}</b><p>{{l.reason}}</p><small>{{l.contact}}</small></div></section>
+
+
+        <template v-if="tab==='costos' && state">
+          <div class="two-columns">
+            <section class="card form-card">
+              <h2>Tu saldo</h2>
+              <div class="cost-row"><b>Saldo recargado</b><span>{{soles(state.balancePenCents)}}</span></div>
+              <div class="cost-row"><b>Crédito promocional</b><span>{{soles(state.promotion?.remainingCents || 0)}}</span></div>
+              <p v-if="state.promotion?.remainingCents" class="micro">La oferta vence el {{new Date(state.promotion.expires*1000).toLocaleDateString('es-PE')}}. El número se libera al vencer la oferta.</p>
+              <div class="cost-row"><b>Tarifa por minuto</b><span>{{minute(state.rates.minutePen)}}</span></div>
+              <div v-if="activeNumber" class="cost-row"><b>Alquiler mensual</b><span>{{soles(activeNumber.monthlyCents)}}</span></div>
+              <p class="micro">{{state.rates.billingRule}}</p>
+              <button class="button outline small" :disabled="!!busy" @click="run('billing',loadBilling)">Actualizar saldo</button>
+            </section>
+            <section class="card form-card">
+              <h2>Recargar saldo</h2>
+              <p v-if="state.promotion?.remainingCents">Tienes crédito de bienvenida disponible.</p>
+              <p v-else-if="!billing">Consultando disponibilidad de recargas…</p>
+              <p v-else-if="billing.reason==='email_verification'">Verifica tu correo con OB Auth para recargar.</p>
+              <p v-else-if="!billing.available">VOZ debe completar la configuración de recargas.</p>
+              <form v-else @submit.prevent="run('checkout',checkout)">
+                <p>Haz un pago único desde S/ 20 en Mercado Pago.</p>
+                <p v-if="!billing.live">Entorno de prueba. Usa los datos de prueba de Mercado Pago.</p>
+                <label class="field"><span>Importe en soles</span><input v-model.number="amount" type="number" min="20" max="5000" step="1" required/></label>
+                <label class="consent"><input v-model="paymentConsent" type="checkbox"/><span>Confirmo continuar al pago de {{validAmount?soles(amount*100):'la recarga'}}.</span></label>
+                <button class="button primary" :disabled="!validAmount || !paymentConsent || !!busy">Continuar a Mercado Pago</button>
+              </form>
+            </section>
+          </div>
+          <section class="card form-card">
+            <h2>Recargas y movimientos</h2>
+            <p v-if="!billing?.orders.length && !billing?.entries.length">Todavía no hay movimientos.</p>
+            <article v-for="order in billing?.orders" :key="order.id" class="number-row">
+              <b>{{order.title}} · {{soles(order.priceCents)}}</b><span class="status">{{paymentStatus(order.status)}}</span>
+              <a v-if="order.checkoutUrl" class="button outline small" :href="order.checkoutUrl">Continuar pago</a>
+            </article>
+            <article v-for="entry in billing?.entries" :key="entry.id" class="number-row"><b>{{entry.description}}</b><span>{{soles(entry.amountCents)}}</span></article>
+          </section>
+        </template>
+
+        <section v-if="tab==='cuenta' && state" class="card form-card">
+          <h2>{{state.user.name}}</h2>
+          <p>{{identity?.email || state.user.email}}</p>
+          <p v-if="state.obAuth && state.user.emailVerified">Correo confirmado por OB Auth</p>
+          <p v-else-if="state.obAuth">Verifica tu correo en OB Auth y vuelve a iniciar sesión.</p>
+          <div class="inline-actions"><button class="button outline" :disabled="!!busy" @click="run('logout',logout)">Cerrar sesión</button><button class="button outline" @click="tab='avanzado'">Herramientas avanzadas</button></div>
+        </section>
+        <VozCommerce v-if="tab==='avanzado' && state"/>
+      </main>
+    </div>
+  </div>
 </template>
+<style scoped>
+.agent-steps{display:flex;gap:.55rem;flex-wrap:wrap;margin-bottom:1.25rem}
+.agent-steps [aria-current], [aria-pressed=true]{background:#e7efde;border-color:#66854e;color:#24472f}
+.inventory-form{margin:1rem 0;align-items:center}
+.inventory-form button{justify-self:start}
+.journey-controls{display:flex;justify-content:flex-end;gap:.75rem;margin-top:1.25rem}
+.panel-content>.card,.panel-content>.two-columns{margin-bottom:1rem}
+.number-row .inline-actions{flex-wrap:wrap}
+@media(max-width:750px){
+  .app-main{margin-left:0;width:100%;min-width:0}
+  .panel-content{padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
+  .sidebar{inset:auto 0 0;width:100%;height:auto;padding:.4rem max(.5rem,env(safe-area-inset-right)) calc(.4rem + env(safe-area-inset-bottom));display:block}
+  .sidebar>.wordmark,.sidebar>.workspace-switch{display:none}
+  .sidebar nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.25rem}
+  .sidebar nav button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.25rem;font-size:.73rem;line-height:1.2;padding:.5rem .25rem;width:100%;min-height:3rem}
+  .sidebar nav button span{display:inline}
+  .agent-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .agent-steps button{white-space:normal;text-align:center;line-height:1.25;min-height:2.65rem;padding:.45rem .3rem}
+  .number-row{flex-wrap:wrap}
+  .number-row>div:first-child{min-width:50%}
+}
+</style>

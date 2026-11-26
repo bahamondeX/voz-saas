@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import os
 import time
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlparse
@@ -31,10 +32,17 @@ def env():
     s.twilio_account_sid = "ACmain"
     s.twilio_auth_token = "test-secret-twilio"
     s.elevenlabs_voice_ids = "voice-approved"
+    s.elevenlabs_excluded_voice_ids = "someone-elses-voice"
     s.google_client_id = "google-test"
     s.google_client_secret = "google-secret"
     s.elevenlabs_webhook_secret = "hook-secret"
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    database = os.environ.get("TEST_VOZ_PLATFORM_DATABASE_URL")
+    if database:
+        assert urlparse(database).path == "/voz_platform_test", "Use the disposable platform test database."
+        engine = create_engine(database)
+        Base.metadata.drop_all(engine)
+    else:
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     factory = sessionmaker(engine, expire_on_commit=False)
 
@@ -123,11 +131,11 @@ def test_purchase_is_scoped_prepaid_and_idempotent(env):
     )
     respx.get("https://api.twilio.com/2010-04-01/Accounts/ACmain/AvailablePhoneNumbers/US/Local.json").mock(
         return_value=httpx.Response(
-            200, json={"available_phone_numbers": [{"phone_number": "+18382720000", "locality": "Test"}]}
+            200, json={"available_phone_numbers": [{"phone_number": "+18382720000", "locality": "Test", "capabilities": {"voice": True}}]}
         )
     )
     q = a.get("/api/v1/numbers/search").json()["numbers"][0]
-    assert q["monthlyCents"] == 315
+    assert q["monthlyCents"] == 1260
     assert (
         b.post(
             "/api/v1/numbers/buy", json={"quote": q["quote"], "confirm": True}, headers=headers(b)
@@ -173,7 +181,7 @@ def test_insufficient_balance_never_buys(env):
         return_value=httpx.Response(200, json=PRICE)
     )
     respx.get("https://api.twilio.com/2010-04-01/Accounts/ACmain/AvailablePhoneNumbers/US/Local.json").mock(
-        return_value=httpx.Response(200, json={"available_phone_numbers": [{"phone_number": "+18382720000"}]})
+        return_value=httpx.Response(200, json={"available_phone_numbers": [{"phone_number": "+18382720000", "capabilities": {"voice": True}}]})
     )
     q = a.get("/api/v1/numbers/search").json()["numbers"][0]["quote"]
     assert (
@@ -191,7 +199,7 @@ def test_uncertain_purchase_is_not_repeated(env):
         return_value=httpx.Response(200, json=PRICE)
     )
     respx.get("https://api.twilio.com/2010-04-01/Accounts/ACmain/AvailablePhoneNumbers/US/Local.json").mock(
-        return_value=httpx.Response(200, json={"available_phone_numbers": [{"phone_number": "+18382720000"}]})
+        return_value=httpx.Response(200, json={"available_phone_numbers": [{"phone_number": "+18382720000", "capabilities": {"voice": True}}]})
     )
     respx.post("https://api.twilio.com/2010-04-01/Accounts.json").mock(
         return_value=httpx.Response(200, json={"sid": "ACsub", "auth_token": "secret"})
@@ -267,7 +275,11 @@ def test_agent_provisioning_keeps_tool_credentials_server_side(env):
     wid = activate(env)
     with env() as db:
         db.get(Workspace, wid).agent_id = None
+        db.add(Connection(workspace_id=wid, provider="calendar", tokens="fixture", scopes="", expires=0))
         db.commit()
+    respx.get("https://api.elevenlabs.io/v1/voices/voice-approved").mock(
+        return_value=httpx.Response(200, json={"voice_id": "voice-approved"})
+    )
     secret = respx.post("https://api.elevenlabs.io/v1/convai/secrets").mock(
         return_value=httpx.Response(200, json={"secret_id": "secret-scoped"})
     )
@@ -453,6 +465,8 @@ def test_ob_auth_requires_proof_and_preserves_original_workspace(env):
         assert client.get("/api/v1/oauth/google/start").status_code == 404
         state = client.get("/api/v1/state").json()
         assert state["balanceCents"] == 1875 and state["agentReady"]
+        assert state["balancePenCents"] == 7500
+        assert state["user"]["emailVerified"] is True
         assert state["numbers"][0]["number"] == "+12025550123"
         assert next(c for c in state["connections"] if c["id"] == "gmail")["connected"]
         assert client.put("/api/v1/profile", json={"business": "VOZ"}, headers=write).status_code == 200
@@ -707,3 +721,292 @@ def test_uncertain_checkout_never_repeats_provider_creation(env):
     assert a.post("/api/v1/billing/checkout", json=body, headers=pay_headers(a)).status_code == 409
     assert route.call_count == 1
     assert a.get("/api/v1/state").json()["balanceCents"] == 0
+
+
+@respx.mock
+def test_inventory_pages_through_bounded_provider_sample(env):
+    a, b = account(), account("two@example.com")
+    price = respx.get("https://pricing.twilio.com/v1/PhoneNumbers/Countries/US").mock(
+        return_value=httpx.Response(200, json=PRICE)
+    )
+    numbers = [{"phone_number": f"+14155550{i:03}", "capabilities": {"voice": True}} for i in range(23)]
+    inventory = respx.get("https://api.twilio.com/2010-04-01/Accounts/ACmain/AvailablePhoneNumbers/US/Local.json").mock(
+        return_value=httpx.Response(200, json={"available_phone_numbers": numbers})
+    )
+    first = a.get("/api/v1/numbers/search", params={"area": "415"})
+    assert first.status_code == 200 and len(first.json()["numbers"]) == 20
+    cursor = first.json()["nextCursor"]
+    assert b.get("/api/v1/numbers/search", params={"area": "415", "cursor": cursor}).status_code == 400
+    second = a.get("/api/v1/numbers/search", params={"area": "415", "cursor": cursor}).json()
+    assert [item["number"] for item in second["numbers"]] == [item["phone_number"] for item in numbers[20:]]
+    assert second["nextCursor"] is None and inventory.call_count == 1 and price.call_count == 2
+
+
+@respx.mock
+def test_preview_is_separate_and_uses_the_selected_documents(env):
+    from voz.db import KnowledgeDocument
+
+    client = account()
+    wid = activate(env)
+    with env() as db:
+        db.add(KnowledgeDocument(workspace_id=wid, name="tarifas.md", markdown="La garantía es de 37 días."))
+        db.commit()
+    respx.get("https://api.elevenlabs.io/v1/voices/voice-approved").mock(
+        return_value=httpx.Response(200, json={"voice_id": "voice-approved", "category": "professional"})
+    )
+    knowledge = respx.post("https://api.elevenlabs.io/v1/convai/knowledge-base/text").mock(
+        return_value=httpx.Response(200, json={"id": "preview-doc"})
+    )
+    create = respx.post("https://api.elevenlabs.io/v1/convai/agents/create").mock(
+        return_value=httpx.Response(200, json={"agent_id": "temp-agent"})
+    )
+    respx.get("https://api.elevenlabs.io/v1/convai/conversation/token").mock(
+        return_value=httpx.Response(200, json={"token": "fixture-token"})
+    )
+    payload = {"voiceId": "voice-approved", "greeting": "Saludo de prueba"}
+    result = client.post("/api/v1/agent/preview", json=payload, headers=headers(client))
+    assert result.status_code == 200 and result.json()["conversationToken"] == "fixture-token"
+    provider_config = json.loads(create.calls.last.request.content)
+    assert provider_config["conversation_config"]["agent"]["first_message"] == payload["greeting"]
+    prompt = provider_config["conversation_config"]["agent"]["prompt"]
+    assert not prompt.get("tool_ids") and prompt["rag"]["enabled"]
+    assert prompt["knowledge_base"][0]["id"] == "preview-doc"
+    assert "37 días" in json.loads(knowledge.calls.last.request.content)["text"]
+    assert client.post("/api/v1/agent/preview", json=payload, headers=headers(client)).status_code == 409
+    with env() as db:
+        workspace = db.get(Workspace, wid)
+        assert workspace.agent_id == "agent-one" and workspace.balance_cents == 1000
+
+
+def test_document_roundtrip_xlsx_replacement_and_tenant_isolation(env):
+    from io import BytesIO
+    from openpyxl import Workbook
+
+    customer, other = account(), account("two@example.com")
+    book = Workbook()
+    book.active.title = "Tarifas"
+    book.active.append(["Servicio", "Precio PEN"])
+    book.active.append(["Mantenimiento", 37.5])
+    data = BytesIO()
+    book.save(data)
+    response = customer.post("/api/v1/documents", files={"file": ("tarifas.xlsx", data.getvalue())},
+                             headers=headers(customer))
+    assert response.status_code == 200, response.text
+    doc = response.json()
+    assert "37.5" in doc["markdown"] and "Hoja Tarifas" in doc["markdown"]
+    assert other.get("/api/v1/documents/" + doc["id"] + "/markdown").status_code == 404
+    assert customer.put("/api/v1/documents/" + doc["id"], files={"file": ("tarifas.txt", b"Tarifa nueva 99")},
+                        headers=headers(customer)).status_code == 200
+    assert "Tarifa nueva 99" in customer.get("/api/v1/documents/" + doc["id"] + "/markdown").text
+    assert customer.delete("/api/v1/documents/" + doc["id"], headers=headers(customer)).status_code == 200
+    assert customer.get("/api/v1/documents").json() == {"documents": []}
+
+
+def test_promotion_budget_and_identity_are_separate_from_paid_balance(env):
+    from voz.db import WelcomeCampaign, WelcomeGrant, WalletEntry
+
+    settings().welcome_campaign_id = "controlled-test"
+    settings().welcome_budget_cost_cents = 200
+    client = TestClient(app)
+    client.cookies.set("ob_fixture", "ob-new")
+    headers_ob = {"Origin": ORIGIN, "X-VOZ-Request": "1"}
+    with respx.mock as mocked:
+        ob_session(mocked)
+        assert client.post("/api/v1/auth/ob/register", json={}, headers=headers_ob).status_code == 201
+        assert client.post("/api/v1/auth/ob/register", json={}, headers=headers_ob).status_code == 201
+        info = client.get("/api/v1/state").json()
+        assert info["balancePenCents"] == 0 and info["promotion"]["grantedCents"] == 812
+    with env() as db:
+        assert len(list(db.scalars(select(WelcomeGrant)))) == 1
+        assert db.get(WelcomeCampaign, "controlled-test").allocated_cost_cents == 200
+        assert db.scalar(select(WalletEntry)).kind == "promotion"
+
+
+@respx.mock
+def test_variable_checkout_requires_confirmation(env):
+    from uuid import uuid4
+
+    a = account()
+    activate(env, credit=0)
+    payment_settings()
+    preference = mp_checkout_mock()
+    data = {"amountSoles": 23, "requestId": str(uuid4())}
+    assert a.post("/api/v1/billing/checkout", json=data, headers=pay_headers(a)).status_code == 422
+    result = a.post("/api/v1/billing/checkout", json={**data, "confirm": True}, headers=pay_headers(a))
+    assert result.status_code == 200, result.text
+    assert json.loads(preference.calls.last.request.content)["items"][0]["unit_price"] == 23
+    assert a.get("/api/v1/state").json()["balancePenCents"] == 0
+
+
+def test_app_catalog_has_40_distinct_entries_and_no_fake_actions(env):
+    client = account()
+    catalog = client.get("/api/v1/apps").json()["apps"]
+    assert len({app["id"] for app in catalog}) == 40
+    assert next(app for app in catalog if app["id"] == "notion")["configured"] is False
+    assert next(app for app in catalog if app["id"] == "mercado-pago-negocio")["connectUrl"] is None
+
+
+@respx.mock
+def test_notion_consent_pages_and_confirmed_write_are_isolated(env):
+    from uuid import uuid4
+
+    a, b = account(), account("two@example.com")
+    s = settings()
+    s.notion_client_id, s.notion_client_secret = "notion-fixture", "notion-secret"
+    start = a.get("/api/v1/apps/notion/start", follow_redirects=False)
+    assert start.status_code == 302
+    query = parse_qs(urlparse(start.headers["location"]).query)
+    assert query["redirect_uri"] == [ORIGIN + "/api/v1/apps/notion/callback"]
+    assert query["owner"] == ["user"]
+    token = respx.post("https://api.notion.com/v1/oauth/token").mock(
+        return_value=httpx.Response(200, json={"bot_id": "bot", "workspace_id": "n-w", "access_token": "access"})
+    )
+    callback = a.get("/api/v1/apps/notion/callback", params={"state": query["state"][0], "code": "fixture"},
+                     follow_redirects=False)
+    assert callback.status_code == 303 and token.call_count == 1
+    pid = str(uuid4())
+    path = "/api/v1/apps/notion/pages/" + pid
+    respx.get("https://api.notion.com/v1/pages/" + pid).mock(
+        return_value=httpx.Response(200, json={"id": pid, "object": "page", "properties": {
+            "title": {"type": "title", "title": [{"plain_text": "Comercial"}]},
+        }})
+    )
+    assert a.put(path, headers=headers(a)).status_code == 200
+    assert b.get(path + "/content").status_code == 404
+    append = respx.patch("https://api.notion.com/v1/blocks/" + pid + "/children").mock(
+        return_value=httpx.Response(200, json={})
+    )
+    body = {"requestId": str(uuid4()), "text": "Nota confirmada", "confirm": True}
+    assert a.post(path + "/notes", json={**body, "confirm": False}, headers=headers(a)).status_code == 400
+    assert a.post(path + "/notes", json=body, headers=headers(a)).status_code == 200
+    assert a.post(path + "/notes", json=body, headers=headers(a)).status_code == 200
+    assert append.call_count == 1
+
+
+@respx.mock
+def test_welcome_phone_uses_separate_seconds_and_only_releases_its_number(env):
+    import asyncio
+    import base64
+    from urllib.parse import parse_qs
+
+    from voz.db import WalletEntry, WelcomeCall, WelcomeGrant
+    from voz.welcome import grant_welcome
+    from voz.welcome_phone import reconcile_welcome
+
+    client = account()
+    wid = activate(env, credit=0)
+    s = settings()
+    s.welcome_phone_enabled = True
+    s.welcome_campaign_id = "welcome-pilot"
+    s.welcome_budget_cost_cents = 200
+    with env() as db:
+        workspace = db.get(Workspace, wid)
+        workspace.purchase_enabled = False
+        grant_welcome(db, workspace, s.ob_auth_domain, "eligible-subject")
+        db.commit()
+
+    base = "https://api.twilio.com/2010-04-01"
+    respx.get("https://pricing.twilio.com/v1/PhoneNumbers/Countries/US").mock(
+        return_value=httpx.Response(200, json=PRICE)
+    )
+    respx.get(base + "/Accounts/ACmain/AvailablePhoneNumbers/US/Local.json").mock(
+        return_value=httpx.Response(200, json={"available_phone_numbers": [
+            {"phone_number": "+14155550123", "capabilities": {"voice": True}},
+        ]})
+    )
+    respx.post(base + "/Accounts.json").mock(return_value=httpx.Response(
+        200, json={"sid": "ACsub", "auth_token": "fixture-sub-token"},
+    ))
+    carrier = respx.post(base + "/Accounts/ACsub/IncomingPhoneNumbers.json").mock(return_value=httpx.Response(
+        200, json={"sid": "PNpromo", "phone_number": "+14155550123"},
+    ))
+    q = client.get("/api/v1/numbers/search").json()["numbers"][0]
+    assert q["includedInTrial"] is True
+    result = client.post("/api/v1/numbers/buy", json={"quote": q["quote"], "confirm": True, "usePromotion": True},
+                         headers=headers(client))
+    assert result.status_code == 200, result.text
+    config = parse_qs(carrier.calls.last.request.content.decode())
+    assert config["VoiceUrl"] == [s.api_url + "/api/v1/hooks/twilio/welcome/inbound/" + wid]
+    assert client.get("/api/v1/state").json()["balancePenCents"] == 0
+    cid = "CA" + "1" * 32
+    path = "/api/v1/hooks/twilio/welcome/inbound/" + wid
+    form = {"AccountSid": "ACsub", "CallSid": cid, "To": "+14155550123", "From": "+14155550124"}
+
+    def twilio_signature(url):
+        signature_base = s.api_url + url + "".join(key + form[key] for key in sorted(form))
+        return base64.b64encode(hmac.new(b"fixture-sub-token", signature_base.encode(), hashlib.sha1).digest()).decode()
+
+    call_url = base + "/Accounts/ACsub/Calls/" + cid + ".json"
+    limit = respx.post(call_url).mock(return_value=httpx.Response(200, json={"sid": cid}))
+    register = respx.post("https://api.elevenlabs.io/v1/convai/twilio/register-call").mock(
+        return_value=httpx.Response(200, json="<Response><Connect /></Response>")
+    )
+    assert client.post(path, data=form).status_code == 403
+    assert "<Connect" in client.post(path, data=form, headers={"X-Twilio-Signature": twilio_signature(path)}).text
+    assert "<Connect" in client.post(path, data=form, headers={"X-Twilio-Signature": twilio_signature(path)}).text
+    assert limit.call_count == register.call_count == 1
+    assert parse_qs(limit.calls.last.request.content.decode()) == {"TimeLimit": ["180"]}
+    assert json.loads(register.calls.last.request.content)["agent_id"] == "agent-one"
+    assert client.get("/api/v1/state").json()["promotion"]["remainingSeconds"] == 0
+    assert client.get("/api/v1/billing").json()["reason"] == "promotion_available"
+    assert carrier.call_count == 1
+
+    respx.get(call_url).mock(return_value=httpx.Response(200, json={
+        "sid": cid, "account_sid": "ACsub", "status": "completed", "duration": "27", "phone_number_sid": "PNpromo",
+    }))
+    status = "/api/v1/hooks/twilio/welcome/status/" + wid
+    for _ in range(2):
+        assert client.post(status, data=form, headers={"X-Twilio-Signature": twilio_signature(status)}).status_code == 200
+    assert client.get("/api/v1/state").json()["promotion"]["remainingSeconds"] == 153
+    with env() as db:
+        assert db.get(WelcomeCall, cid).billed_seconds == 27
+        assert db.get(WalletEntry, "welcome-call:" + cid).seconds == 27
+        assert db.get(Workspace, wid).balance_cents == 0
+        grant = db.get(WelcomeGrant, wid)
+        grant.release_at = int(time.time()) - 1
+        db.add(Number(sid="PNpaid", number="+14155550125", workspace_id=wid, monthly_cents=165, status="active"))
+        db.commit()
+        release = respx.delete(base + "/Accounts/ACsub/IncomingPhoneNumbers/PNpromo.json").mock(
+            return_value=httpx.Response(204)
+        )
+        asyncio.run(reconcile_welcome(db))
+        assert release.call_count == 1
+        assert db.get(Number, "PNpaid").status == "active"
+        assert db.get(Number, "PNpromo").status == "trial-released"
+
+
+@respx.mock
+def test_metering_cross_checks_twilio_and_deduplicates_provider_sid(env):
+    import asyncio
+
+    from voz.db import CallCorrelation, NumberTariff
+    from voz.metering import charge_call
+    from voz.security import seal
+
+    a = account()
+    wid = activate(env)
+    settings().usage_billing_enabled = True
+    settings().usage_billing_start = 100
+    cid = "CA" + "c" * 32
+    with env() as db:
+        w = db.get(Workspace, wid)
+        w.twilio_sid, w.twilio_token = "ACsub", seal({"token": "fixture-token"})
+        db.add(Number(sid="PNone", number="+14155550123", workspace_id=wid, monthly_cents=165, status="active"))
+        db.flush()
+        db.add(NumberTariff(number_sid="PNone", country="US", minute_usd="0.1248"))
+        db.commit()
+        verified = respx.get(f"https://api.twilio.com/2010-04-01/Accounts/ACsub/Calls/{cid}.json").mock(
+            return_value=httpx.Response(200, json={
+                "account_sid": "ACsub", "sid": cid, "phone_number_sid": "PNone",
+                "status": "completed", "duration": "60", "direction": "inbound",
+            })
+        )
+        call = {"conversation_id": "conv-1", "metadata": {"phone_call": {
+            "type": "twilio", "call_sid": cid, "agent_number": "+14155550123",
+        }, "start_time_unix_secs": 200, "call_duration_secs": 65}}
+        for conversation in ("conv-1", "conv-1", "conv-duplicate"):
+            asyncio.run(charge_call(db, wid, {**call, "conversation_id": conversation}))
+            db.commit()
+        assert verified.call_count == 1
+        assert db.get(CallCorrelation, cid).billed_seconds == 60
+    assert a.get("/api/v1/state").json()["balanceCents"] == 987

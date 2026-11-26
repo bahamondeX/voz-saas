@@ -265,3 +265,103 @@ class CommerceUsage(Base):
     category: Mapped[str] = mapped_column(String(24), default="premium_action")
     units: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(20), default="reserved")
+
+
+class KnowledgeDocument(Base):
+    __tablename__ = "knowledge_documents"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    markdown: Mapped[str] = mapped_column(Text)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class NumberTariff(Base):
+    __tablename__ = "number_tariffs"
+    number_sid: Mapped[str] = mapped_column(ForeignKey("numbers.sid"), primary_key=True)
+    country: Mapped[str] = mapped_column(String(2))
+    minute_usd: Mapped[str] = mapped_column(String(30))
+
+
+class WalletEntry(Base):
+    __tablename__ = "wallet_entries"
+    id: Mapped[str] = mapped_column(String(180), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    description: Mapped[str] = mapped_column(String(240))
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    seconds: Mapped[int] = mapped_column(Integer, default=0)
+    rate: Mapped[str] = mapped_column(String(30), default="0")
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class NumberRenewal(Base):
+    __tablename__ = "number_renewals"
+    number_sid: Mapped[str] = mapped_column(ForeignKey("numbers.sid"), primary_key=True)
+    due: Mapped[int] = mapped_column(Integer)
+
+
+class WelcomeCampaign(Base):
+    __tablename__ = "welcome_campaigns"
+    id: Mapped[str] = mapped_column(String(60), primary_key=True)
+    allocated_cost_cents: Mapped[int] = mapped_column(Integer, default=0)
+    grant_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class WelcomeGrant(Base):
+    __tablename__ = "welcome_grants"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    identity_key: Mapped[str] = mapped_column(String(64), unique=True)
+    campaign_id: Mapped[str] = mapped_column(ForeignKey("welcome_campaigns.id"), index=True)
+    cost_cents: Mapped[int] = mapped_column(Integer)
+    credit_units: Mapped[int] = mapped_column(Integer)
+    remaining_seconds: Mapped[int] = mapped_column(Integer, default=180)
+    phone_quote_id: Mapped[str | None] = mapped_column(String(36))
+    phone_sid: Mapped[str | None] = mapped_column(ForeignKey("numbers.sid"), unique=True)
+    release_at: Mapped[int | None] = mapped_column(Integer)
+    released_at: Mapped[int | None] = mapped_column(Integer)
+    expires: Mapped[int] = mapped_column(Integer)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class AppResource(Base):
+    __tablename__ = "app_resources"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    app: Mapped[str] = mapped_column(String(40), primary_key=True)
+    resource_id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    label: Mapped[str] = mapped_column(String(240))
+
+
+class WelcomeCall(Base):
+    __tablename__ = "welcome_calls"
+    sid: Mapped[str] = mapped_column(String(40), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("welcome_grants.workspace_id"), index=True)
+    number_sid: Mapped[str] = mapped_column(ForeignKey("numbers.sid"))
+    status: Mapped[str] = mapped_column(String(20), default="reserved", index=True)
+    reserved_seconds: Mapped[int] = mapped_column(Integer)
+    billed_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    twiml: Mapped[str | None] = mapped_column(Text)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class CallCorrelation(Base):
+    __tablename__ = "call_correlations"
+    provider_sid: Mapped[str] = mapped_column(String(40), primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(String(120), unique=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    number_sid: Mapped[str] = mapped_column(ForeignKey("numbers.sid"))
+    billed_seconds: Mapped[int] = mapped_column(Integer)
+
+
+class CreditRenewal(Base):
+    __tablename__ = "credit_renewals"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    provider_id: Mapped[str | None] = mapped_column(String(120), unique=True)
+    sku: Mapped[str] = mapped_column(String(60))
+    price_cents: Mapped[int] = mapped_column(Integer)
+    credit_cents: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(30), default="creating")
+    checkout_url: Mapped[str | None] = mapped_column(Text)
+    consent_at: Mapped[int] = mapped_column(Integer)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))

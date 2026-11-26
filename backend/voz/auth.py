@@ -32,6 +32,7 @@ from .security import (
     unseal,
     workspace_for,
 )
+from .welcome import grant_welcome
 
 router = APIRouter(prefix="/api/v1")
 
@@ -112,6 +113,11 @@ def ob_account(request: Request, db: DB = Depends(get_db)):
     s = settings()
     return {
         "linked": identity is not None,
+        "emailVerified": profile.emailVerified,
+        "registrationEnabled": s.registration_enabled,
+        "legacyAccountExists": bool(profile.emailVerified and db.scalar(
+            select(User.id).where(User.email == profile.email.strip().lower())
+        )) if not identity else False,
         "googleMigration": bool(s.google_client_id and s.google_client_secret and s.encryption_key),
         "canRegister": s.registration_enabled and profile.emailVerified,
     }
@@ -136,8 +142,10 @@ def ob_link(body: Credentials, request: Request, db: DB = Depends(get_db)):
 def ob_register(body: NewAccount, request: Request, db: DB = Depends(get_db)):
     ob_browser_write(request)
     profile = require_ob_user(request)
-    if not settings().registration_enabled or not profile.emailVerified:
-        raise HTTPException(403, "El registro requiere autorización de VOZ y un correo verificado.")
+    if not settings().registration_enabled:
+        raise HTTPException(403, "El registro de VOZ está cerrado.")
+    if not profile.emailVerified:
+        raise HTTPException(403, "Verifica tu correo en OB Auth y vuelve a iniciar sesión.")
     existing = identity_for(db, profile.sub)
     if existing:
         return {"user": public_user(db.get(User, existing.user_id))}
@@ -156,7 +164,10 @@ def ob_register(body: NewAccount, request: Request, db: DB = Depends(get_db)):
         if existing:
             return {"user": public_user(db.get(User, existing.user_id))}
         raise HTTPException(409, "Ya existe una cuenta VOZ con ese correo. Vincúlala para continuar.") from exc
-    db.add(Workspace(owner_id=user.id))
+    workspace = Workspace(owner_id=user.id)
+    db.add(workspace)
+    db.flush()
+    grant_welcome(db, workspace, settings().ob_auth_domain, profile.sub)
     bind_identity(db, profile.sub, user)
     return {"user": public_user(user)}
 
@@ -224,7 +235,7 @@ def start_oauth(provider, request, db, config, user_id=None, ob_subject=None):
         )
     )
     db.commit()
-    callback = settings().app_url.rstrip("/") + f"/api/v1/oauth/{provider}/callback"
+    callback = settings().app_url.rstrip("/") + config.get("callback", f"/api/v1/oauth/{provider}/callback")
     params = {
         "client_id": config["client_id"],
         "redirect_uri": callback,
@@ -233,7 +244,11 @@ def start_oauth(provider, request, db, config, user_id=None, ob_subject=None):
         "state": state,
         "nonce": nonce,
     }
-    if provider != "hubspot":
+    if provider == "notion":
+        params.pop("scope")
+        params.pop("nonce")
+        params["owner"] = "user"
+    elif provider != "hubspot":
         params.update(code_challenge=pkce(verifier), code_challenge_method="S256")
     if provider in ("google", "google-link", "calendar", "gmail"):
         params.update(access_type="offline", prompt="consent")
@@ -248,7 +263,7 @@ def start_oauth(provider, request, db, config, user_id=None, ob_subject=None):
         httponly=True,
         secure=settings().secure,
         samesite="lax",
-        path="/api/v1/oauth/",
+        path=config.get("cookie_path", "/api/v1/oauth/"),
     )
     return response
 

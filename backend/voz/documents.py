@@ -1,6 +1,7 @@
 import asyncio
 import sys
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -20,16 +21,26 @@ def document_list(db, workspace_id):
 @router.get("/documents")
 def documents(user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
-    return {"documents": [{"id": d.id, "name": d.name, "characters": len(d.markdown), "created": d.created} for d in document_list(db, w.id)]}
+    return {"documents": [{"id": d.id, "name": d.name, "characters": len(d.markdown), "created": d.created, "status": "ready"} for d in document_list(db, w.id)]}
 
 
 @router.post("/documents")
-async def upload_document(file: UploadFile = File(...), user=Depends(current_user), db: DB = Depends(get_db)):
+async def upload_document(file: Annotated[UploadFile, File()], user=Depends(current_user), db: DB = Depends(get_db)):
+    return await save_document(file, user, db)
+
+
+@router.put("/documents/{doc_id}")
+async def replace_document(doc_id: str, file: Annotated[UploadFile, File()], user=Depends(current_user), db: DB = Depends(get_db)):
+    own_document(doc_id, db, user)
+    return await save_document(file, user, db, doc_id)
+
+
+async def save_document(file, user, db, doc_id=None):
     w = workspace_for(db, user)
     throttle(db, "documents:" + w.id, limit=10, seconds=300)
     name = Path((file.filename or "documento.txt").replace("\\", "/")).name[:150]
-    if Path(name).suffix.lower() not in (".pdf", ".docx", ".txt", ".md", ".csv", ".html", ".htm"):
-        raise HTTPException(400, "Usa PDF con texto, DOCX, TXT, Markdown, CSV o HTML.")
+    if Path(name).suffix.lower() not in (".pdf", ".docx", ".txt", ".md", ".csv", ".xlsx"):
+        raise HTTPException(400, "Usa PDF con texto, DOCX, TXT, Markdown, CSV o XLSX.")
     raw = await file.read(5_000_001)
     await file.close()
     if not raw or len(raw) > 5_000_000:
@@ -37,9 +48,12 @@ async def upload_document(file: UploadFile = File(...), user=Depends(current_use
     process = await asyncio.create_subprocess_exec(sys.executable, "-m", "voz.document_convert", name, cwd=str(Path(__file__).resolve().parent.parent), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
     try:
         output, _ = await asyncio.wait_for(process.communicate(raw), timeout=15)
-    except (TimeoutError, asyncio.CancelledError):
-        process.kill()
+    except (TimeoutError, asyncio.CancelledError) as exc:
+        if process.returncode is None:
+            process.kill()
         await process.wait()
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         raise HTTPException(422, "No se pudo procesar el archivo a tiempo. Divide el documento.")
     if process.returncode or len(output) > 260_000:
         raise HTTPException(422, "No se pudo extraer el texto. Usa un PDF sin contraseña y con texto seleccionable, DOCX o texto UTF-8; máximo 100 páginas y 60.000 caracteres.")
@@ -48,9 +62,14 @@ async def upload_document(file: UploadFile = File(...), user=Depends(current_use
     from .db import Workspace
     db.scalar(select(Workspace).where(Workspace.id == w.id).with_for_update())
     existing = document_list(db, w.id)
-    if len(existing) >= 10 or sum(len(d.markdown) for d in existing) + len(text) > 180000:
+    prior = next((d for d in existing if d.id == doc_id), None)
+    if doc_id and not prior:
+        raise HTTPException(404, "Documento no encontrado.")
+    others = [d for d in existing if d.id != doc_id]
+    if len(others) >= 10 or sum(len(d.markdown) for d in others) + len(text) > 180000:
         raise HTTPException(409, "Límite de 10 documentos o 180.000 caracteres. Elimina un documento antes de continuar.")
-    d = KnowledgeDocument(workspace_id=w.id, name=Path(name).stem + ".md", markdown=text)
+    d = prior or KnowledgeDocument(workspace_id=w.id)
+    d.name, d.markdown = Path(name).stem + ".md", text
     db.add(d)
     db.commit()
     return {"id": d.id, "name": d.name, "characters": len(text), "markdown": text}

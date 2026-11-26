@@ -99,6 +99,7 @@ def current_user(request: Request, db: DB = Depends(get_db)):
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             ob_browser_write(request)
         profile = require_ob_user(request)
+        request.state.ob_email_verified = profile.emailVerified
         identity = identity_for(db, profile.sub)
         user = db.get(User, identity.user_id) if identity else None
         if not user:
@@ -126,8 +127,10 @@ def workspace_for(db: DB, user: User):
     return workspace
 
 
-def throttle(db: DB, key: str, limit=10, seconds=900):
+def throttle(db: DB, key: str, limit=10, seconds=900, detail="Demasiados intentos. Espera unos minutos."):
     # DB-backed, shared between workers; avoids per-process rate-limit bypass.
+    if limit <= 0:
+        raise HTTPException(429, detail)
     key = digest(key)
     now = int(time.time())
     row = db.get(Throttle, key)
@@ -150,4 +153,4 @@ def throttle(db: DB, key: str, limit=10, seconds=900):
     ).scalar_one()
     db.commit()
     if count > limit:
-        raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
+        raise HTTPException(429, detail)

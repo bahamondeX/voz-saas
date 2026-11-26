@@ -1,5 +1,6 @@
 """Customer-facing VOZ tariffs. Legacy accounting units stay private and stable."""
 from decimal import Decimal
+
 from .metering import rates
 
 # Fixed commercial denomination; not a live currency exchange quote.

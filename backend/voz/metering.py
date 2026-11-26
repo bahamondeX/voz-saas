@@ -1,6 +1,7 @@
 """Server-side, idempotent wallet accounting. No client-provided duration or price."""
 
 import calendar
+import re
 import time
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal
@@ -9,7 +10,18 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from .config import settings
-from .db import Number, NumberRenewal, NumberTariff, WalletEntry, Workspace
+from .db import (
+    CallCorrelation,
+    Number,
+    NumberRenewal,
+    NumberTariff,
+    WalletEntry,
+    WelcomeCall,
+    WelcomeGrant,
+    Workspace,
+)
+from .providers import twilio
+from .security import unseal
 
 
 def retail_rate(telephony):
@@ -38,9 +50,15 @@ def rates():
     }
 
 
-def charge_call(db, workspace_id, data):
+async def charge_call(db, workspace_id, data):
     s = settings()
     metadata = data.get("metadata", {})
+    initiation = data.get("conversation_initiation_client_data") or {}
+    phone_call = metadata.get("phone_call") or {}
+    call_sid = (initiation.get("dynamic_variables") or {}).get("voz_call_sid") or phone_call.get("call_sid")
+    welcome = db.get(WelcomeCall, call_sid) if call_sid else None
+    if welcome and welcome.workspace_id == workspace_id:
+        return  # Twilio settles promotional calls in their own balance.
     start = metadata.get("start_time_unix_secs", data.get("start_time_unix_secs", 0))
     # No historical billing, no web previews; only completed telephone conversations.
     if (
@@ -48,7 +66,7 @@ def charge_call(db, workspace_id, data):
         or not s.usage_billing_start
         or not isinstance(start, (int, float))
         or start < s.usage_billing_start
-        or not metadata.get("phone_call")
+        or phone_call.get("type") != "twilio"
     ):
         return
     seconds = metadata.get("call_duration_secs", 0)
@@ -61,21 +79,35 @@ def charge_call(db, workspace_id, data):
         or not 0 <= seconds <= 86400
     ):
         return
-    rate = rates()["minuteUsd"]
-    called = metadata.get("phone_call", {})
-    called = called.get("agent_number") if isinstance(called, dict) else None
-    if called:
-        number = db.scalar(select(Number).where(Number.workspace_id == workspace_id, Number.number == called))
-        tariff = db.get(NumberTariff, number.sid) if number else None
-        if tariff:
-            rate = tariff.minute_usd
-    amount = int((Decimal(seconds) / 60 * Decimal(rate) * 100).to_integral_value(rounding=ROUND_CEILING))
     key = "call:" + cid
-    if db.get(WalletEntry, key):
+    if db.get(WalletEntry, key) or not isinstance(call_sid, str) or not re.fullmatch(r"CA[0-9a-fA-F]{32}", call_sid):
         return
+    if db.get(CallCorrelation, call_sid):
+        return
+    called = phone_call.get("agent_number")
+    number = db.scalar(select(Number).where(Number.workspace_id == workspace_id, Number.number == called))
+    workspace = db.get(Workspace, workspace_id)
+    if not number or not workspace.twilio_token or not workspace.twilio_sid:
+        return
+    if db.scalar(select(WelcomeGrant.workspace_id).where(WelcomeGrant.phone_sid == number.sid)):
+        return
+    twilio_call = await twilio(
+        f"Accounts/{workspace.twilio_sid}/Calls/{call_sid}.json", sid=workspace.twilio_sid,
+        token=unseal(workspace.twilio_token)["token"], timeout=6,
+    )
+    if (twilio_call.get("sid") != call_sid or twilio_call.get("account_sid") != workspace.twilio_sid
+            or twilio_call.get("status") != "completed" or twilio_call.get("phone_number_sid") != number.sid
+            or twilio_call.get("direction") != "inbound"):
+        return
+    seconds = min(seconds, max(0, int(twilio_call.get("duration") or 0)))
+    tariff = db.get(NumberTariff, number.sid)
+    rate = tariff.minute_usd if tariff else rates()["minuteUsd"]
+    amount = int((Decimal(seconds) / 60 * Decimal(rate) * 100).to_integral_value(rounding=ROUND_CEILING))
     try:
         # Savepoint makes a duplicate webhook safe without losing other changes in its transaction.
         with db.begin_nested():
+            db.add(CallCorrelation(provider_sid=call_sid, conversation_id=cid, workspace_id=workspace_id,
+                                   number_sid=number.sid, billed_seconds=seconds))
             db.add(
                 WalletEntry(
                     id=key,
@@ -107,7 +139,7 @@ def next_month(stamp):
 
 
 def renew_numbers(db):
-    for number in db.scalars(select(Number)):
+    for number in db.scalars(select(Number).where(~Number.sid.in_(select(WelcomeGrant.phone_sid).where(WelcomeGrant.phone_sid.is_not(None))))):
         renewal = db.get(NumberRenewal, number.sid)
         if not renewal:
             db.add(NumberRenewal(number_sid=number.sid, due=next_month(int(time.time()))))

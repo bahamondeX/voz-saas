@@ -11,7 +11,20 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
-from . import actions, auth, billing, commerce, commerce_voice, document_lab, ob_auth, workspaces
+from . import (
+    actions,
+    app_catalog,
+    auth,
+    billing,
+    commerce,
+    commerce_voice,
+    document_lab,
+    documents,
+    notion,
+    ob_auth,
+    welcome_phone,
+    workspaces,
+)
 from .config import settings
 from .db import Call, Lead, User, Workspace, get_db
 
@@ -49,6 +62,10 @@ app.include_router(billing.router)
 app.include_router(commerce.router)
 app.include_router(commerce_voice.router)
 app.include_router(document_lab.router)
+app.include_router(documents.router)
+app.include_router(notion.router)
+app.include_router(app_catalog.router)
+app.include_router(welcome_phone.router)
 
 
 @app.middleware("http")
@@ -57,15 +74,18 @@ async def security_headers(request: Request, call_next):
         settings().secure
         and request.url.path.startswith("/api/")
         and request.url.path not in ("/api/v1/hooks/elevenlabs", "/api/v1/hooks/mercadopago")
+        and not request.url.path.startswith(welcome_phone.PREFIX)
         and not hmac.compare_digest(request.headers.get("x-voz-proxy-secret", ""), settings().proxy_secret)
     ):
         return JSONResponse({"detail": "Acceso no autorizado."}, 403)
     # Bound memory for JSON and webhook requests even with chunked transfer encoding.
     if request.method in ("POST", "PUT", "PATCH"):
+        path = request.url.path
+        limit = 5_500_000 if path == "/api/v1/documents" or (path.startswith("/api/v1/documents/") and request.method == "PUT") else 256_000
         chunks, size = [], 0
         async for chunk in request.stream():
             size += len(chunk)
-            if size > 256_000:
+            if size > limit:
                 return JSONResponse({"detail": "El contenido supera el límite permitido."}, 413)
             chunks.append(chunk)
         request._body = b"".join(chunks)
@@ -120,7 +140,7 @@ async def webhook(request: Request, db: DB = Depends(get_db)):
         # Valid webhook for an agent outside this SaaS: acknowledge without retaining data.
         return {"ok": True}
     conversation_id = data.get("conversation_id")
-    if not isinstance(conversation_id, str) or len(conversation_id) > 120:
+    if not isinstance(conversation_id, str) or not conversation_id or len(conversation_id) > 120:
         raise HTTPException(400, "Conversación no válida.")
     summary = data.get("analysis", {}).get("transcript_summary") or "Conversación finalizada"
     db.add(
@@ -149,6 +169,10 @@ async def webhook(request: Request, db: DB = Depends(get_db)):
         db.commit()
     except IntegrityError:
         db.rollback()  # At-least-once delivery: no duplicate conversation or lead.
+    from .metering import charge_call
+
+    await charge_call(db, w.id, data)
+    db.commit()
     return {"ok": True}
 
 

@@ -10,10 +10,12 @@ from .config import settings
 from .db import SessionLocal, Workspace
 from .metering import charge_call, renew_numbers
 from .providers import eleven
+from .welcome_phone import reconcile_welcome
 
 
 async def run():
     with SessionLocal() as db:
+        await reconcile_welcome(db)
         if settings().usage_billing_enabled:
             for w in db.scalars(select(Workspace).where(Workspace.agent_id.is_not(None))):
                 try:
@@ -38,7 +40,7 @@ async def run():
                                 continue
                             data = await eleven("convai/conversations/" + c["conversation_id"])
                             if data.get("agent_id") == w.agent_id:
-                                charge_call(db, w.id, data)
+                                await charge_call(db, w.id, data)
                                 db.commit()
                         cursor = result.get("next_cursor")
                         if older or not result.get("has_more") or not cursor:

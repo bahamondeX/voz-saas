@@ -3,12 +3,18 @@ import { AudioLines, ArrowRight, ShieldCheck, ArrowLeft } from 'lucide-vue-next'
 import { createAuthClient, type AuthUser } from '@oscarbahamonde/auth/core';
 
 type PublicConfig = { obAuth: boolean; googleLogin: boolean; registration: boolean };
-type AccountStatus = { linked: boolean; googleMigration: boolean; canRegister: boolean };
+type AccountStatus = { linked: boolean; googleMigration: boolean; canRegister: boolean; emailVerified: boolean; registrationEnabled: boolean; legacyAccountExists: boolean };
 
 const auth = createAuthClient();
 const route = useRoute();
 const destination = computed(() => productDestination(route.query.vista));
-const loginReturn = computed(() => { const view = productView(route.query.vista); return view ? '/acceder?vista=' + view : '/acceder'; });
+const loginReturn = computed(() => {
+  const params = new URLSearchParams();
+  const view = productView(route.query.vista);
+  if (view) params.set('vista', view);
+  if (route.query.probar) params.set('probar', '1');
+  return params.size ? '/acceder?' + params : '/acceder';
+});
 const mode = ref<'login'|'register'>('login');
 const email = ref(''), password = ref(''), name = ref(''), busy = ref(false), error = ref('');
 const config = ref<PublicConfig>();
@@ -28,6 +34,7 @@ onMounted(async () => {
       return;
     }
     email.value = identity.value.email;
+    if (account.value.canRegister && !account.value.legacyAccountExists) mode.value = 'register';
     if (route.query.link === 'cancelled') error.value = 'Cancelaste la vinculación con Google.';
     if (route.query.link === 'unmatched') error.value = 'Esa cuenta de Google no está vinculada a una cuenta VOZ.';
   }
@@ -98,7 +105,8 @@ async function logout() {
       <button class="button primary full" :disabled="busy">{{busy?'Un momento…':mode==='register'?'Crear mi cuenta':config.obAuth?'Vincular mi cuenta':'Entrar a mi espacio'}} <ArrowRight :size="16"/></button>
     </form>
     <button v-if="config.obAuth ? account?.canRegister : config.registration" class="text-link auth-toggle" :disabled="busy" @click="mode=mode==='login'?'register':'login';error=''">{{mode==='login'?'¿Primera vez? Crea tu cuenta':'Ya tengo una cuenta'}}</button>
-    <p v-else class="micro auth-toggle">Piloto por invitación. Si necesitas acceso, contacta a VOZ.</p>
+    <p v-else-if="config.obAuth && account && !account.emailVerified" class="micro auth-toggle">Verifica tu correo en OB Auth para crear una cuenta VOZ. Después cierra sesión y vuelve a entrar.</p>
+    <p v-else-if="!config.registration" class="micro auth-toggle">El registro de nuevas cuentas está cerrado. Si ya tienes una cuenta, puedes vincularla.</p>
     </template>
     <button v-if="identity" class="text-link auth-toggle" :disabled="busy" @click="logout">Cerrar sesión</button>
     </template>

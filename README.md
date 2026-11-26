@@ -6,6 +6,8 @@
 
 **Tu negocio, siempre en línea.**
 
+La [guía de recuperación y operación](docs/recuperacion-voz.md) registra el recorrido de la candidata, las tarifas, las pruebas y el criterio de publicación. La [matriz de aplicaciones](docs/aplicaciones.md) indica qué permite cada integración y qué falta para usarla.
+
 ## Ficha técnica y presentación comercial
 
 **Asistentes de voz, documentos comerciales y herramientas conectadas en una plataforma para negocios de servicios.**

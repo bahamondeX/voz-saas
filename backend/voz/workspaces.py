@@ -1,9 +1,13 @@
 import hashlib
 import json
+import re
 import time
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import quote as urlquote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException
+from cryptography.fernet import InvalidToken
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
@@ -11,9 +15,26 @@ from sqlalchemy.orm import Session as DB
 
 from .auth import oauth_config
 from .config import settings
-from .db import Call, Connection, Lead, Number, Operation, ToolCredential, get_db, uid
-from .providers import agent_config, cents, eleven, twilio
-from .security import current_user, seal, unseal, workspace_for
+from .db import (
+    Call,
+    Connection,
+    Lead,
+    Number,
+    NumberRenewal,
+    NumberTariff,
+    Operation,
+    ToolCredential,
+    WalletEntry,
+    get_db,
+    uid,
+)
+from .documents import document_list
+from .metering import next_month, rates
+from .providers import agent_config, cents, eleven, remote, twilio
+from .retail import customer_cents, customer_rates, minute_pen
+from .security import current_user, seal, throttle, unseal, workspace_for
+from .welcome import current_grant, promotion_status, trial_applicable, trial_for_number
+from .welcome_phone import agent_audio, welcome_urls
 
 router = APIRouter(prefix="/api/v1")
 
@@ -33,6 +54,9 @@ class Profile(BaseModel):
         max_length=8000,
     )
     timezone: str = "America/Lima"
+    language: str = Field(default="es", pattern=r"^(es|en|pt)$")
+    hours: str = Field(default="", max_length=1000)
+    fallback: str = Field(default="Toma un mensaje para el equipo.", max_length=1000)
     voiceId: str = Field(default="", max_length=120)
 
     @field_validator("timezone")
@@ -49,8 +73,8 @@ def get_profile(workspace):
     return Profile.model_validate(json.loads(workspace.profile)).model_dump()
 
 
-def require_entitlement(workspace):
-    if not workspace.purchase_enabled:
+def require_entitlement(workspace, db):
+    if not workspace.purchase_enabled and not trial_applicable(current_grant(db, workspace.id)):
         raise HTTPException(
             403, "Tu espacio está pendiente de activación por VOZ. Puedes guardar la configuración."
         )
@@ -74,7 +98,7 @@ def op_start(db, workspace_id, kind, key, data=None):
 
 
 @router.get("/state")
-def state(user=Depends(current_user), db: DB = Depends(get_db)):
+def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request = None):
     w = workspace_for(db, user)
     connected = {c.provider for c in db.scalars(select(Connection).where(Connection.workspace_id == w.id))}
     integrations = []
@@ -99,7 +123,8 @@ def state(user=Depends(current_user), db: DB = Depends(get_db)):
             }
         )
     return {
-        "user": {"name": user.name, "email": user.email, "googleLinked": bool(user.google_sub)},
+        "user": {"name": user.name, "email": user.email, "googleLinked": bool(user.google_sub),
+                 "emailVerified": getattr(request.state, "ob_email_verified", user.email_verified) if request else user.email_verified},
         "obAuth": settings().ob_auth_enabled,
         "googleLoginReady": not settings().ob_auth_enabled and bool(
             settings().google_client_id and settings().google_client_secret and settings().encryption_key
@@ -111,54 +136,102 @@ def state(user=Depends(current_user), db: DB = Depends(get_db)):
         "platformReady": settings().providers_ready,
         "activated": w.purchase_enabled,
         "balanceCents": w.balance_cents,
+        "balancePenCents": customer_cents(w.balance_cents),
+        "promotion": promotion_status(db, w.id),
+        "rates": customer_rates(),
+        "telephonyActive": any(n.status == "active" for n in db.scalars(select(Number).where(Number.workspace_id == w.id))),
         "connections": integrations,
         "numbers": [
-            {"number": n.number, "status": n.status, "monthlyCents": n.monthly_cents}
+            {"number": n.number, "status": n.status, "monthlyCents": customer_cents(n.monthly_cents)}
             for n in db.scalars(select(Number).where(Number.workspace_id == w.id))
         ],
     }
 
 
 @router.put("/profile")
-def save_profile(body: Profile, user=Depends(current_user), db: DB = Depends(get_db)):
+async def save_profile(body: Profile, user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
-    if body.voiceId and body.voiceId not in settings().voice_ids:
-        raise HTTPException(400, "Elige una voz del catálogo de VOZ.")
+    if body.voiceId and (excluded_voice(body.voiceId) or body.voiceId != get_profile(w)["voiceId"]):
+        await validate_voice(body.voiceId)
     w.profile = body.model_dump_json()
     db.commit()
     return {"ok": True}
 
 
+def excluded_voice(voice_id):
+    return voice_id in {value.strip() for value in settings().elevenlabs_excluded_voice_ids.split(",")}
+
+
+def require_catalog_configuration():
+    s = settings()
+    if s.secure and not s.elevenlabs_excluded_voice_ids.strip():
+        raise HTTPException(503, "VOZ debe completar la configuración del catálogo de voces.")
+
+
+async def validate_voice(voice_id):
+    require_catalog_configuration()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", voice_id) or excluded_voice(voice_id):
+        raise HTTPException(400, "Elige una voz disponible en el catálogo de VOZ.")
+    voice = await eleven("voices/" + urlquote(voice_id, safe=""))
+    if voice.get("voice_id") != voice_id:
+        raise HTTPException(400, "Esa voz no está disponible en la cuenta de VOZ.")
+    return voice
+
+
 @router.get("/voices")
-async def voices(user=Depends(current_user)):
-    approved = settings().voice_ids
-    if not approved:
-        return {"voices": []}
-    data = await eleven("voices")
-    return {
-        "voices": [
-            {"id": v["voice_id"], "name": v["name"]}
-            for v in data.get("voices", [])
-            if v["voice_id"] in approved
-        ]
-    }
+async def voices(search: str = "", language: str = "", cursor: str = "", user=Depends(current_user)):
+    if len(search) > 120 or len(cursor) > 2000 or language not in ("", "es", "en", "pt"):
+        raise HTTPException(400, "Búsqueda de voces no válida.")
+    require_catalog_configuration()
+    key = settings().elevenlabs_api_key
+    if not key:
+        raise HTTPException(503, "Servicio de voces pendiente de configuración.")
+    query = {"page_size": 20, "include_total_count": "false"}
+    if search:
+        query["search"] = search
+    if cursor:
+        query["next_page_token"] = cursor
+    if language:
+        query["language"] = language
+    result = await remote("GET", "https://api.elevenlabs.io/v2/voices?" + urlencode(query), headers={"xi-api-key": key})
+    items = []
+    for voice in result.get("voices", []):
+        voice_id = voice["voice_id"]
+        if excluded_voice(voice_id):
+            continue
+        labels = voice.get("labels") or {}
+        languages = [{k: item.get(k) for k in ("language", "accent", "locale")}
+                     for item in voice.get("verified_languages") or [] if item.get("language")]
+        if not languages and labels.get("language"):
+            languages = [{"language": labels["language"], "accent": labels.get("accent")}]
+        items.append({"id": voice_id, "name": voice["name"], "languages": languages,
+                      "previewUrl": voice.get("preview_url")})
+    return {"voices": items, "nextCursor": result.get("next_page_token") if result.get("has_more") else None}
 
 
 @router.post("/agent/publish")
 async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
-    require_entitlement(w)
+    require_entitlement(w, db)
     profile = get_profile(w)
     if not profile["voiceId"]:
-        if not settings().voice_ids:
-            raise HTTPException(503, "VOZ debe habilitar al menos una voz para tu asistente.")
-        profile["voiceId"] = settings().voice_ids[0]
+        voice = next((v for v in settings().voice_ids if not excluded_voice(v)), "")
+        if not voice:
+            raise HTTPException(400, "Elige una voz antes de publicar el asistente.")
+        profile["voiceId"] = voice
+    await validate_voice(profile["voiceId"])
     from .actions import provision_tool
 
-    tool_id = await provision_tool(db, w)
+    tool_connection = db.scalar(select(Connection.provider).where(
+        Connection.workspace_id == w.id, Connection.provider.in_(("calendar", "gmail", "microsoft", "hubspot"))
+    ).limit(1))
+    tool_id = await provision_tool(db, w) if tool_connection else None
     from .commerce import pinned_tool
 
     config = agent_config(profile, w.knowledge_id, tool_id, pinned_tool(db, w))
+    grant = current_grant(db, w.id)
+    if trial_applicable(grant) and (grant.phone_sid or not w.purchase_enabled):
+        agent_audio(config)
     if w.agent_id:
         await eleven(f"convai/agents/{w.agent_id}", "PATCH", config)
     else:
@@ -167,93 +240,206 @@ async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db)):
         w.agent_id = result["agent_id"]
         op.status = "done"
         op.data = json.dumps({"agent_id": w.agent_id})
-    w.profile = json.dumps(profile)
     db.commit()
     return {"ok": True}
+
+
+@router.post("/agent/preview")
+async def preview_agent(body: Profile, user=Depends(current_user), db: DB = Depends(get_db)):
+    """Prepare a private, write-free conversation without updating the published agent."""
+    w = workspace_for(db, user)
+    s = settings()
+    if not body.voiceId:
+        raise HTTPException(400, "Elige una voz para conversar con el borrador.")
+    if not s.elevenlabs_api_key:
+        raise HTTPException(503, "VOZ debe configurar el proveedor de conversación.")
+    duration = min(90, max(15, s.preview_max_seconds))
+    slot_id = f"{w.id}:preview-agent"
+    existing = db.get(Operation, slot_id)
+    if existing and existing.expires > time.time():
+        raise HTTPException(409, "Hay una prueba reciente. Espera dos minutos e inténtalo de nuevo.")
+    await validate_voice(body.voiceId)
+    throttle(db, "preview-account:" + w.id, limit=s.preview_daily_workspace_limit, seconds=86400,
+             detail="Agotaste la cuota de conversación web de hoy. Aún puedes editar y oír muestras.")
+    throttle(db, "preview-platform", limit=s.preview_daily_platform_limit, seconds=86400,
+             detail="La cuota de conversación de VOZ se agotó hoy. Inténtalo mañana.")
+    lock = op_start(db, w.id, "preview-lock", "preview-lock")
+    try:
+        slot = db.get(Operation, slot_id, populate_existing=True)
+        if slot and slot.expires > time.time():
+            raise HTTPException(409, "Hay una prueba reciente. Espera dos minutos e inténtalo de nuevo.")
+        if slot and slot.status != "done":
+            raise HTTPException(409, "VOZ debe conciliar la creación del agente de prueba.")
+        stored = json.loads(slot.data) if slot else {}
+        docs = document_list(db, w.id)
+        knowledge = "\n\n".join(d.markdown for d in docs)
+        fingerprint = hashlib.sha256(knowledge.encode()).hexdigest()
+        knowledge_id = stored.get("knowledge_id") if stored.get("fingerprint") == fingerprint else None
+        if knowledge and not knowledge_id:
+            result = await eleven("convai/knowledge-base/text", "POST",
+                                  {"text": knowledge, "name": f"VOZ Preview {w.id} {fingerprint[:10]}"})
+            knowledge_id = result["id"]
+        config = agent_config(body.model_dump(), knowledge_id)
+        config["name"] = "VOZ Preview " + w.id
+        config["conversation_config"]["conversation"]["max_duration_seconds"] = duration
+        config["conversation_config"]["agent"]["prompt"]["prompt"] += (
+            "\nEsta es una prueba. Las acciones externas están desactivadas. "
+            "Explica qué harías en producción si se te pide una acción."
+        )
+        config["platform_settings"] = {
+            "auth": {"enable_auth": True},
+            "privacy": {"record_voice": False},
+            "call_limits": {"agent_concurrency_limit": 1, "daily_limit": s.preview_daily_workspace_limit},
+        }
+        if not slot:
+            slot = Operation(id=slot_id, workspace_id=w.id, kind="preview-agent")
+            db.add(slot)
+            db.commit()
+            result = await eleven("convai/agents/create", "POST", config)
+            agent_id = result["agent_id"]
+        else:
+            agent_id = stored["agent_id"]
+            await eleven(f"convai/agents/{agent_id}", "PATCH", config)
+        slot.status = "done"
+        slot.expires = int(time.time()) + duration + 30
+        slot.data = json.dumps({"agent_id": agent_id, "knowledge_id": knowledge_id, "fingerprint": fingerprint})
+        db.commit()
+        result = await eleven("convai/conversation/token?" + urlencode({"agent_id": agent_id}))
+        return {"conversationToken": result["token"], "maxSeconds": duration}
+    finally:
+        db.delete(lock)
+        db.commit()
 
 
 @router.post("/knowledge/publish")
 async def publish_knowledge(user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
-    require_entitlement(w)
+    require_entitlement(w, db)
     if not w.agent_id:
         raise HTTPException(409, "Publica primero el asistente.")
     p = get_profile(w)
-    if not p["services"].strip():
-        raise HTTPException(400, "Añade la información de tu negocio.")
+    docs = document_list(db, w.id)
+    content = "\n\n".join(filter(None, [p["services"].strip(), *(d.markdown for d in docs)]))
     # A workspace-specific lock prevents duplicate documents on uncertain provider failures.
-    key = "knowledge-" + hashlib.sha256(p["services"].encode()).hexdigest()[:32]
+    key = "knowledge-" + hashlib.sha256(content.encode()).hexdigest()[:32]
     previous = db.get(Operation, f"{w.id}:{key}")
-    if previous and previous.status == "done":
-        return {"ok": True}
     lock = op_start(db, w.id, "knowledge-lock", "knowledge-lock")
-    op = op_start(db, w.id, "knowledge", key)
-    result = await eleven(
-        "convai/knowledge-base/text", "POST", {"text": p["services"], "name": f"Servicios de {p['business']}"}
-    )
-    w.knowledge_id = result["id"]
-    db.commit()
-    tool = db.get(ToolCredential, w.id)
-    from .commerce import pinned_tool
+    try:
+        knowledge_id = None
+        if content:
+            if previous and previous.status == "done":
+                knowledge_id = json.loads(previous.data)["id"]
+            else:
+                op = op_start(db, w.id, "knowledge", key)
+                result = await eleven(
+                    "convai/knowledge-base/text", "POST", {"text": content, "name": f"Servicios de {p['business']}"}
+                )
+                knowledge_id = result["id"]
+                op.status, op.data = "done", json.dumps({"id": knowledge_id})
+                db.commit()
+        tool = db.get(ToolCredential, w.id)
+        from .commerce import pinned_tool
 
-    await eleven(
-        f"convai/agents/{w.agent_id}",
-        "PATCH",
-        agent_config(p, w.knowledge_id, tool.tool_id if tool else None, pinned_tool(db, w)),
-    )
-    op.status = "done"
-    db.delete(lock)
-    db.commit()
+        config = agent_config(p, knowledge_id, tool.tool_id if tool else None, pinned_tool(db, w))
+        grant = current_grant(db, w.id)
+        if trial_applicable(grant) and (grant.phone_sid or not w.purchase_enabled):
+            agent_audio(config)
+        await eleven(f"convai/agents/{w.agent_id}", "PATCH", config)
+        w.knowledge_id = knowledge_id
+    finally:
+        db.delete(lock)
+        db.commit()
     return {"ok": True}
 
 
 @router.get("/numbers/search")
-async def search_numbers(area: str = "", user=Depends(current_user), db: DB = Depends(get_db)):
+async def search_numbers(
+    area: str = "", country: str = "US", contains: str = "", cursor: str = Query("", max_length=3000),
+    user=Depends(current_user), db: DB = Depends(get_db),
+):
     w = workspace_for(db, user)
-    require_entitlement(w)
-    if area and (not area.isdigit() or len(area) != 3):
-        raise HTTPException(400, "El código de área debe tener tres dígitos.")
+    if not w.purchase_enabled and not settings().registration_enabled:
+        raise HTTPException(403, "El inventario está disponible para espacios habilitados.")
+    if country != "US" or (area and not re.fullmatch(r"[2-9][0-9]{2}", area)):
+        raise HTTPException(400, "Selecciona Estados Unidos y un código de área de tres dígitos.")
+    if contains and not re.fullmatch(r"[0-9]{2,10}", contains):
+        raise HTTPException(400, "Indica entre 2 y 10 dígitos para buscar por coincidencia.")
+    throttle(db, "inventory:" + w.id, limit=35, seconds=300)
     sid = settings().twilio_account_sid
-    inventory = await twilio(
-        f"Accounts/{sid}/AvailablePhoneNumbers/US/Local.json?VoiceEnabled=true&PageSize=6"
-        + (f"&AreaCode={area}" if area else "")
-    )
+    query = {"VoiceEnabled": "true", "PageSize": 100, "ExcludeAllAddressRequired": "true"}
+    if area:
+        query["AreaCode"] = area
+    if contains:
+        query["Contains"] = contains
+    scope = [w.id, country, area, contains]
+    page = {}
+    if cursor:
+        try:
+            page = unseal(cursor)
+            if page["scope"] != scope or page["expires"] <= time.time():
+                raise ValueError()
+        except (ValueError, TypeError, KeyError, InvalidToken):
+            raise HTTPException(400, "La búsqueda venció. Inicia otra búsqueda.") from None
+    snapshot_id = page.get("snapshot")
+    offset = page.get("offset", 0)
+    if snapshot_id:
+        snapshot = db.scalar(select(Operation).where(
+            Operation.id == snapshot_id, Operation.workspace_id == w.id,
+            Operation.kind == "phone-inventory", Operation.expires > time.time(),
+        ))
+        if not snapshot:
+            raise HTTPException(400, "La búsqueda venció. Inicia otra búsqueda.")
+        inventory = json.loads(snapshot.data)
+    else:
+        if page.get("token"):
+            query["PageToken"] = page["token"]
+        inventory = await twilio(f"Accounts/{sid}/AvailablePhoneNumbers/US/Local.json?" + urlencode(query))
+        snapshot_id = uid()
+        db.add(Operation(id=snapshot_id, workspace_id=w.id, kind="phone-inventory", status="cached",
+                         data=json.dumps(inventory), expires=int(time.time()) + 900))
+    provider_cents = await us_number_price()
+    monthly = provider_cents + cents(settings().phone_monthly_margin_usd)
+    minute = rates()["minuteUsd"]
+    expires = int(time.time()) + 900
+    included = trial_for_number(current_grant(db, w.id), provider_cents)
+    results = []
+    items = [item for item in inventory.get("available_phone_numbers", [])
+             if item.get("capabilities", {}).get("voice") and item.get("address_requirements") in (None, "none")]
+    for item in items[offset:offset + 20]:
+        quote = uid()
+        data = {"number": item["phone_number"], "providerCents": provider_cents, "monthlyCents": monthly,
+                "minuteUsd": minute, "locality": item.get("locality"), "promotion": included}
+        db.add(Operation(id=quote, workspace_id=w.id, kind="phone-quote", status="quoted",
+                         data=json.dumps(data), expires=expires))
+        results.append({"quote": quote, "number": data["number"], "monthlyCents": customer_cents(monthly),
+                        "minutePen": minute_pen(minute), "currency": "PEN", "locality": data["locality"],
+                        "expires": expires, "includedInTrial": included})
+    token = parse_qs(urlsplit(inventory.get("next_page_uri") or "").query).get("PageToken", [None])[0]
+    next_page = None
+    if offset + 20 < len(items):
+        next_page = {"snapshot": snapshot_id, "offset": offset + 20}
+    elif token:
+        next_page = {"token": token}
+    db.commit()
+    return {"numbers": results, "nextCursor": seal({"scope": scope, "expires": expires, **next_page})
+            if next_page else None}
+
+
+async def us_number_price():
     prices = await twilio("PhoneNumbers/Countries/US", pricing=True)
-    price = next((x for x in prices.get("phone_number_prices", []) if x["number_type"] == "local"), None)
+    price = next((x for x in prices.get("phone_number_prices", []) if x.get("number_type") == "local"), None)
     if not price or prices.get("price_unit", "").upper() != "USD":
-        raise HTTPException(503, "No pudimos verificar el precio del número en dólares.")
+        raise HTTPException(503, "No pudimos verificar el precio de alquiler.")
     provider_cents = cents(price["current_price"])
     if provider_cents <= 0:
-        raise HTTPException(503, "Precio de telefonía no válido.")
-    total = provider_cents + cents(settings().phone_monthly_margin_usd)
-    results = []
-    for item in inventory.get("available_phone_numbers", []):
-        quote = uid()
-        data = {
-            "number": item["phone_number"],
-            "providerCents": provider_cents,
-            "monthlyCents": total,
-            "currency": "USD",
-            "locality": item.get("locality"),
-        }
-        db.add(
-            Operation(
-                id=quote,
-                workspace_id=w.id,
-                kind="phone-quote",
-                status="quoted",
-                data=json.dumps(data),
-                expires=int(time.time()) + 300,
-            )
-        )
-        results.append({"quote": quote, **{k: v for k, v in data.items() if k != "providerCents"}})
-    db.commit()
-    return {"numbers": results}
+        raise HTTPException(503, "El proveedor devolvió un precio inválido.")
+    return provider_cents
 
 
 class Buy(BaseModel):
     quote: str = Field(max_length=36)
     confirm: bool = False
+    usePromotion: bool = False
 
 
 async def assign_number(db, w, number):
@@ -279,7 +465,7 @@ async def assign_number(db, w, number):
 @router.post("/numbers/buy")
 async def buy_number(body: Buy, user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
-    require_entitlement(w)
+    require_entitlement(w, db)
     if not body.confirm or not w.agent_id:
         raise HTTPException(400, "Publica el asistente y confirma el alquiler mensual.")
     quote = db.scalar(
@@ -298,35 +484,56 @@ async def buy_number(body: Buy, user=Depends(current_user), db: DB = Depends(get
     if quote.expires <= time.time():
         raise HTTPException(400, "La cotización venció. Busca nuevamente.")
     data = json.loads(quote.data)
-    number_count = db.scalar(select(func.count()).select_from(Number).where(Number.workspace_id == w.id))
+    number_count = db.scalar(select(func.count()).select_from(Number).where(Number.workspace_id == w.id, Number.status != "trial-released"))
     if number_count >= settings().max_numbers_per_workspace:
         raise HTTPException(409, "Alcanzaste el límite de números de tu espacio.")
-    # Compare current cost before spending the platform account's balance.
-    price = await twilio("PhoneNumbers/Countries/US", pricing=True)
-    current = next((p for p in price.get("phone_number_prices", []) if p["number_type"] == "local"), None)
-    if (
-        not current
-        or price.get("price_unit", "").upper() != "USD"
-        or cents(current["current_price"]) != data["providerCents"]
-    ):
+    if await us_number_price() != data["providerCents"]:
         raise HTTPException(409, "El alquiler cambió. Busca nuevamente para confirmar el precio actual.")
+    sid = settings().twilio_account_sid
+    params = urlencode({"Contains": data["number"][2:], "VoiceEnabled": "true",
+                        "ExcludeAllAddressRequired": "true", "PageSize": 10})
+    inventory = await twilio(f"Accounts/{sid}/AvailablePhoneNumbers/US/Local.json?" + params)
+    if not any(item["phone_number"] == data["number"] and item.get("capabilities", {}).get("voice")
+               and item.get("address_requirements") in (None, "none")
+               for item in inventory.get("available_phone_numbers", [])):
+        raise HTTPException(409, "El número ya no está disponible. Elige otro.")
     # One durable provisioning lock per workspace; DB uniqueness serializes concurrent quotes.
-    lock = op_start(db, w.id, "phone-lock", "phone-lock")
+    lock = op_start(db, w.id, "phone-lock", "phone-lock", {"quote": quote.id})
+    number_count = db.scalar(select(func.count()).select_from(Number).where(
+        Number.workspace_id == w.id, Number.status != "trial-released",
+    ))
+    if number_count >= settings().max_numbers_per_workspace:
+        db.delete(lock)
+        db.commit()
+        raise HTTPException(409, "Alcanzaste el límite de números de tu espacio.")
     changed = db.execute(
         update(Operation)
         .where(Operation.id == quote.id, Operation.status == "quoted")
         .values(status="purchasing")
     ).rowcount
-    reserved = db.execute(
-        update(type(w))
-        .where(type(w).id == w.id, type(w).balance_cents >= data["monthlyCents"])
-        .values(balance_cents=type(w).balance_cents - data["monthlyCents"])
-    ).rowcount
+    grant = current_grant(db, w.id, for_update=True) if body.usePromotion else None
+    promotional = bool(body.usePromotion and data.get("promotion")
+                       and trial_for_number(grant, data["providerCents"]))
+    if body.usePromotion:
+        reserved = int(promotional)
+        if promotional:
+            grant.phone_quote_id = quote.id
+    else:
+        reserved = db.execute(
+            update(type(w))
+            .where(type(w).id == w.id, type(w).balance_cents >= data["monthlyCents"])
+            .values(balance_cents=type(w).balance_cents - data["monthlyCents"])
+        ).rowcount
     if changed != 1 or reserved != 1:
         db.rollback()
         db.delete(lock)
         db.commit()
-        raise HTTPException(402, "Saldo insuficiente o compra en curso. Contacta a VOZ para activar saldo.")
+        if body.usePromotion:
+            raise HTTPException(409, "La oferta de bienvenida para este número ya no está disponible.")
+        raise HTTPException(402, "Saldo insuficiente o compra en curso. Actualiza el saldo.")
+    db.add(WalletEntry(id="reserve:" + quote.id, workspace_id=w.id,
+                       kind="promotion_reservation" if promotional else "reservation",
+                       description="Reserva para alquiler", amount_cents=-data["monthlyCents"]))
     db.commit()
     # Reserve before provisioning; leave uncertain operations locked for reconciliation.
     if not w.twilio_sid:
@@ -337,7 +544,8 @@ async def buy_number(body: Buy, user=Depends(current_user), db: DB = Depends(get
     result = await twilio(
         f"Accounts/{w.twilio_sid}/IncomingPhoneNumbers.json",
         "POST",
-        {"PhoneNumber": data["number"], "FriendlyName": f"VOZ:{w.id}:{quote.id}"},
+        {"PhoneNumber": data["number"], "FriendlyName": f"VOZ:{w.id}:{quote.id}",
+         **(welcome_urls(w.id) if promotional else {})},
     )
     number = Number(
         sid=result["sid"],
@@ -348,10 +556,23 @@ async def buy_number(body: Buy, user=Depends(current_user), db: DB = Depends(get
     )
     db.add(number)
     quote.status = "purchased"
+    db.add(NumberTariff(number_sid=number.sid, country="US", minute_usd=data.get("minuteUsd", rates()["minuteUsd"])))
+    if promotional:
+        grant.phone_sid = number.sid
+        grant.release_at = min(grant.expires, int(time.time()) + min(28, max(1, settings().welcome_phone_retention_days)) * 86400)
+        number.status = "active"
+    else:
+        db.add(NumberRenewal(number_sid=number.sid, due=next_month(int(time.time()))))
+    db.add(WalletEntry(id="settle:" + quote.id, workspace_id=w.id,
+                       kind="promotion_reservation_release" if promotional else "reservation_release",
+                       description="Aplicación de reserva al alquiler", amount_cents=number.monthly_cents))
+    db.add(WalletEntry(id="purchase:" + number.sid, workspace_id=w.id, kind="promotion_number" if promotional else "number",
+                       description="Primer mes de alquiler", amount_cents=-number.monthly_cents))
     db.commit()
-    await assign_number(db, w, number)
+    if not promotional:
+        await assign_number(db, w, number)
     quote.status = "done"
-    lock.status = "done"
+    db.delete(lock)
     db.commit()
     return {"ok": True, "message": "Número adquirido y asignado. Realiza una llamada para probarlo."}
 
