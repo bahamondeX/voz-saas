@@ -14,6 +14,11 @@ async function walk(root) {
   }
 }
 await walk(dir);
+// Ship the checked-in brochures directly from the repository root.
+for (const language of ['ES', 'EN']) {
+  const name = `VOZ-Technical-Datasheet-${language}.pdf`;
+  assets['/' + name] = { body: (await readFile(name)).toString('base64'), type: 'application/pdf' };
+}
 await mkdir('dist/server',{recursive:true});
 const runtime=await readFile('worker/index.js','utf8');
 await writeFile('dist/server/index.js','const assets='+JSON.stringify(assets)+';\n'+runtime);

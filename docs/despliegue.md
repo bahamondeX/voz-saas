@@ -33,6 +33,8 @@ No cambiar el frontend publicado hasta comprobar la API. El prototipo anterior e
 
 ## 3. Acceso de clientes
 
+Para habilitar OB Auth y vincular cuentas existentes, seguir [la activación y migración](ob-auth.md). Los comandos de alta y activación operan sobre la cuenta VOZ y su espacio.
+
 En el servidor:
 
 ```sh
@@ -58,9 +60,9 @@ https://voz.oscarbahamonde.com/api/v1/oauth/gmail/callback
 
 Microsoft usa `/api/v1/oauth/microsoft/callback`, HubSpot `/api/v1/oauth/hubspot/callback`.
 
-Google login: `openid email profile`. Calendar: eventos y disponibilidad. Gmail: solo envío. Microsoft: identidad, acceso sin conexión, envío y calendario. HubSpot: contactos. Revisar los requisitos de verificación de cada proveedor; usar usuarios de prueba mientras la aplicación esté en pruebas. No afirmar que el consentimiento está funcionando hasta probarlo con una cuenta real.
+Los callbacks `google` y `google-link` corresponden al modo de acceso anterior. Con OB Auth, usar el callback de vinculación `google-migration` indicado en [la guía de migración](ob-auth.md).
 
-Un cliente ya creado con contraseña debe entrar primero y usar «Vincular acceso con Google» en su panel; se evita vincular automáticamente solo porque coincida un correo.
+Calendar solicita eventos y disponibilidad. Gmail solicita envío. Microsoft solicita identidad, acceso sin conexión, envío y calendario. HubSpot solicita contactos. Estos permisos se conceden desde la cuenta VOZ autenticada. Usar cuentas de prueba para validar el consentimiento del proveedor.
 
 ## 5. ElevenLabs y prueba telefónica
 

@@ -20,6 +20,7 @@ services:
     environment:
       ENVIRONMENT: production
       DATABASE_URL: postgresql+psycopg://voz:${POSTGRES_PASSWORD}@db:5432/voz
+      OB_AUTH_NITRO_ORIGIN: http://auth:3000
     depends_on:
       db:
         condition: service_healthy
@@ -34,6 +35,23 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+  auth:
+    profiles: [ob-auth]
+    build: ../frontend
+    env_file:
+      - path: .env.ob-auth
+        required: false
+    environment:
+      NUXT_OB_AUTH_ENABLED: ${OB_AUTH_ENABLED:-false}
+      NUXT_OB_AUTH_DOMAIN: ${OB_AUTH_DOMAIN:-https://auth.oscarbahamonde.com}
+      NUXT_OB_AUTH_CLIENT_ID: ${OB_AUTH_CLIENT_ID:-}
+      NUXT_OB_AUTH_APP_ORIGIN: ${APP_URL:?Set APP_URL}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 160m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
   caddy:
     image: caddy:2.10.2-alpine
     environment:

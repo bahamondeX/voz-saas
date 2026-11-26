@@ -100,7 +100,8 @@ def state(user=Depends(current_user), db: DB = Depends(get_db)):
         )
     return {
         "user": {"name": user.name, "email": user.email, "googleLinked": bool(user.google_sub)},
-        "googleLoginReady": bool(
+        "obAuth": settings().ob_auth_enabled,
+        "googleLoginReady": not settings().ob_auth_enabled and bool(
             settings().google_client_id and settings().google_client_secret and settings().encryption_key
         ),
         "workspaceId": w.id,
@@ -155,7 +156,9 @@ async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db)):
     from .actions import provision_tool
 
     tool_id = await provision_tool(db, w)
-    config = agent_config(profile, w.knowledge_id, tool_id)
+    from .commerce import pinned_tool
+
+    config = agent_config(profile, w.knowledge_id, tool_id, pinned_tool(db, w))
     if w.agent_id:
         await eleven(f"convai/agents/{w.agent_id}", "PATCH", config)
     else:
@@ -191,10 +194,12 @@ async def publish_knowledge(user=Depends(current_user), db: DB = Depends(get_db)
     w.knowledge_id = result["id"]
     db.commit()
     tool = db.get(ToolCredential, w.id)
+    from .commerce import pinned_tool
+
     await eleven(
         f"convai/agents/{w.agent_id}",
         "PATCH",
-        agent_config(p, w.knowledge_id, tool.tool_id if tool else None),
+        agent_config(p, w.knowledge_id, tool.tool_id if tool else None, pinned_tool(db, w)),
     )
     op.status = "done"
     db.delete(lock)

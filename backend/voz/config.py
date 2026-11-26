@@ -11,8 +11,14 @@ class Settings(BaseSettings):
     api_url: str = "http://localhost:8000"
     encryption_key: str = ""  # Fernet key; required when tokens or subaccounts are persisted.
     session_hours: int = 24
+    ob_auth_enabled: bool = False
+    ob_auth_domain: str = "https://auth.oscarbahamonde.com"
+    ob_auth_client_id: str = ""
+    ob_auth_nitro_origin: str = "http://127.0.0.1:3000"
     google_client_id: str = ""
     google_client_secret: str = ""
+    microsoft_commerce_enabled: bool = False
+    microsoft_commerce_pilot_only: bool = True
     microsoft_client_id: str = ""
     microsoft_client_secret: str = ""
     hubspot_client_id: str = ""

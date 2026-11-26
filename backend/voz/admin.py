@@ -3,23 +3,53 @@
 import argparse
 import getpass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from .db import Base, SessionLocal, User, Workspace, engine
+from .db import (
+    Base,
+    CommerceJob,
+    CommercePolicy,
+    CommerceUsage,
+    ObAuthIdentity,
+    SessionLocal,
+    User,
+    Workspace,
+    engine,
+)
 from .security import passwords, workspace_for
 
 
 def main():
     parser = argparse.ArgumentParser(description="Administración de VOZ (ejecutar en el servidor)")
-    parser.add_argument("action", choices=["init-db", "create-user", "activate", "link-mcp"])
+    parser.add_argument("action", choices=["init-db", "migrate-ob-auth", "create-user", "activate", "link-mcp",
+        "migrate-commerce", "commerce-policy", "commerce-metrics", "commerce-resolve", "rollback-commerce"])
     parser.add_argument("--email")
     parser.add_argument("--name", default="Mi negocio")
     parser.add_argument("--credit-cents", type=int, default=0)
     parser.add_argument("--subject")
+    parser.add_argument("--daily-limit", type=int)
+    parser.add_argument("--premium-units", type=int)
+    parser.add_argument("--enabled", choices=["yes", "no"])
+    parser.add_argument("--confirm-delete", action="store_true")
+    parser.add_argument("--job")
+    parser.add_argument("--resolution", choices=["charged", "released"])
     args = parser.parse_args()
     if args.action == "init-db":
         Base.metadata.create_all(engine)
         print("Base de datos inicializada.")
+        return
+    if args.action == "migrate-ob-auth":
+        ObAuthIdentity.__table__.create(engine, checkfirst=True)
+        print("Tabla de identidades OB Auth lista.")
+        return
+    if args.action in {"migrate-commerce", "rollback-commerce"}:
+        from .commerce_migration import migrate, rollback
+        if args.action == "migrate-commerce":
+            migrate()
+        elif args.confirm_delete:
+            rollback()
+        else:
+            parser.error("El rollback elimina datos de la expansión. Usa --confirm-delete tras respaldarlos.")
         return
     if not args.email:
         parser.error("--email requerido")
@@ -46,6 +76,55 @@ def main():
             if not user or not args.subject:
                 parser.error("Usuario y subject requeridos")
             user.mcp_subject = args.subject
+        elif args.action in {"commerce-policy", "commerce-metrics", "commerce-resolve"}:
+            if not user:
+                parser.error("Usuario requerido")
+            from .commerce_queue import ACTIVE, locked_workspace, status
+            w = locked_workspace(db, workspace_for(db, user).id)
+            if args.action == "commerce-metrics":
+                rows = db.execute(select(
+                    CommerceJob.kind, CommerceJob.status, func.count(),
+                    func.avg(CommerceJob.finished - CommerceJob.created),
+                ).where(CommerceJob.workspace_id == w.id).group_by(CommerceJob.kind, CommerceJob.status))
+                for kind, state, count, seconds in rows:
+                    print(kind, state, count, round(seconds) if seconds is not None else "-")
+                return
+            if args.action == "commerce-resolve":
+                if not args.job or not args.resolution:
+                    parser.error("Indica --job y --resolution tras revisar el efecto con el proveedor.")
+                job = db.scalar(select(CommerceJob).where(
+                    CommerceJob.workspace_id == w.id, CommerceJob.id == args.job,
+                ).with_for_update())
+                if not job or job.status != "uncertain":
+                    parser.error("La ejecución del espacio debe estar en estado incierto.")
+                usage = db.get(CommerceUsage, job.id)
+                if usage and usage.status == "reserved" and args.resolution == "charged":
+                    usage.status = "charged"
+                job.effect = None
+                status(db, job, "reviewed", "revision_operador_" + args.resolution)
+                db.commit()
+                print("Ejecución conciliada por el operador.")
+                return
+            policy = db.get(CommercePolicy, w.id)
+            if not policy:
+                policy = CommercePolicy(workspace_id=w.id)
+                db.add(policy)
+            if args.daily_limit is not None:
+                if not 0 <= args.daily_limit <= 1000:
+                    parser.error("Límite diario fuera de rango")
+                policy.daily_limit = args.daily_limit
+            if args.premium_units is not None:
+                if args.premium_units < 0:
+                    parser.error("Tarifa inválida")
+                policy.premium_units = args.premium_units
+            if args.enabled:
+                policy.enabled = args.enabled == "yes"
+                if not policy.enabled:
+                    for job in db.scalars(select(CommerceJob).where(
+                        CommerceJob.workspace_id == w.id, CommerceJob.status.in_(ACTIVE),
+                        CommerceJob.status != "running",
+                    ).with_for_update()):
+                        status(db, job, "uncertain" if job.effect else "cancelled", "conector_desactivado")
         db.commit()
     print("Operación de administración completada.")
 

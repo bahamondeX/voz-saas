@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session as DB
 
 from .config import settings
 from .db import Session, Throttle, User, Workspace, get_db
+from .ob_auth import identity_for, require_ob_user
 
 passwords = PasswordHasher()
 DUMMY_HASH = passwords.hash(secrets.token_urlsafe(32))
@@ -79,6 +80,12 @@ def same_origin(request: Request):
         raise HTTPException(403, "Origen no autorizado.")
 
 
+def ob_browser_write(request: Request):
+    same_origin(request)
+    if request.headers.get("x-voz-request") != "1":
+        raise HTTPException(403, "Actualiza la página e inténtalo nuevamente.")
+
+
 def client_identity(request: Request):
     if settings().secure and secrets.compare_digest(
         request.headers.get("x-voz-proxy-secret", ""), settings().proxy_secret
@@ -88,6 +95,15 @@ def client_identity(request: Request):
 
 
 def current_user(request: Request, db: DB = Depends(get_db)):
+    if settings().ob_auth_enabled:
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            ob_browser_write(request)
+        profile = require_ob_user(request)
+        identity = identity_for(db, profile.sub)
+        user = db.get(User, identity.user_id) if identity else None
+        if not user:
+            raise HTTPException(401, "Vincula tu cuenta VOZ para continuar.")
+        return user
     token = request.cookies.get(cookie_name(), "")
     session = db.get(Session, digest(token)) if token else None
     if not session or session.expires <= time.time():

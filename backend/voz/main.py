@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
-from . import actions, auth, billing, workspaces
+from . import actions, auth, billing, commerce, commerce_voice, document_lab, ob_auth, workspaces
 from .config import settings
 from .db import Call, Lead, User, Workspace, get_db
 
@@ -19,6 +19,7 @@ from .db import Call, Lead, User, Workspace, get_db
 @asynccontextmanager
 async def lifespan(app):
     s = settings()
+    ob_auth.validate_config()
     if s.secure:
         from cryptography.fernet import Fernet
 
@@ -45,6 +46,9 @@ app.include_router(auth.router)
 app.include_router(workspaces.router)
 app.include_router(actions.router)
 app.include_router(billing.router)
+app.include_router(commerce.router)
+app.include_router(commerce_voice.router)
+app.include_router(document_lab.router)
 
 
 @app.middleware("http")
@@ -82,7 +86,8 @@ def health(db: DB = Depends(get_db)):
 def public_config():
     s = settings()
     return {
-        "googleLogin": bool(s.google_client_id and s.google_client_secret and s.encryption_key),
+        "obAuth": s.ob_auth_enabled,
+        "googleLogin": not s.ob_auth_enabled and bool(s.google_client_id and s.google_client_secret and s.encryption_key),
         "registration": s.registration_enabled,
     }
 

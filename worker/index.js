@@ -4,10 +4,11 @@ const headers={
   'Permissions-Policy':'camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
 };
+const authPaths=new Set(['/auth/login','/auth/callback','/auth/session','/auth/logout']);
 export default {
   async fetch(request, env) {
     const url=new URL(request.url);
-    if(url.pathname.startsWith('/api/v1/')) {
+    if(url.pathname.startsWith('/api/v1/') || authPaths.has(url.pathname)) {
       let target;
       try {
         target=new URL(env.VOZ_API_ORIGIN);
@@ -17,7 +18,7 @@ export default {
       }
       const upstream=new URL(url.pathname+url.search,target.origin);
       const h=new Headers(request.headers);
-      for(const key of ['host','authorization','cf-access-client-id','cf-access-client-secret','x-forwarded-for','x-real-ip']) h.delete(key);
+      for(const key of ['host','authorization','cf-access-client-id','cf-access-client-secret','x-forwarded-for','x-real-ip','x-voz-proxy-secret']) h.delete(key);
       // Stable client identity for the private API's rate limiter; not caller-supplied.
       h.set('X-VOZ-Client-IP',request.headers.get('CF-Connecting-IP')||'unknown');
       if(env.VOZ_PROXY_SECRET) h.set('X-VOZ-Proxy-Secret',env.VOZ_PROXY_SECRET);
@@ -26,6 +27,7 @@ export default {
         const rh=new Headers(response.headers);
         for(const [key,value] of Object.entries(headers)) rh.set(key,value);
         rh.set('Cache-Control','no-store');
+        rh.set('Referrer-Policy','no-referrer');
         return new Response(response.body,{status:response.status,headers:rh});
       } catch {
         return Response.json({detail:'El servicio no está disponible. Inténtalo en unos minutos.'},{status:502,headers:{...headers,'Cache-Control':'no-store'}});

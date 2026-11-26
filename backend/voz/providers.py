@@ -47,7 +47,7 @@ def cents(value):
     return int((Decimal(str(value)) * 100).quantize(Decimal(1)))
 
 
-def agent_config(profile, knowledge_id=None, tool_id=None):
+def agent_config(profile, knowledge_id=None, tool_id=None, commerce_tools=()):
     prompt = (
         f"Eres {profile['assistant']}, asistente virtual con IA de {profile['business']}. "
         "Identifícate como asistente virtual y nunca afirmes ser una persona real. "
@@ -63,8 +63,13 @@ def agent_config(profile, knowledge_id=None, tool_id=None):
         "Nunca digas que una solicitud pendiente ya se envió o quedó agendada. Confirma los datos con quien llama."
     )
     agent_prompt = {"prompt": prompt}
-    if tool_id:
-        agent_prompt["tool_ids"] = [tool_id]
+    if commerce_tools:
+        agent_prompt["prompt"] += (
+            " Usa sólo las herramientas comerciales disponibles. Confirma los datos con quien llama. "
+            " Si una herramienta devuelve un trabajo en cola o pendiente, conserva su job_id. Usa voz_consultar_solicitud para comprobar su estado sin repetir la acción. Si requiere aprobación, explica que el propietario debe revisarla. No confirmes envío, reserva o cancelación mientras no figure completado."
+        )
+    if tool_id or commerce_tools:
+        agent_prompt["tool_ids"] = ([tool_id] if tool_id else []) + list(commerce_tools)
     if knowledge_id:
         agent_prompt["knowledge_base"] = [
             {"type": "text", "id": knowledge_id, "name": "Información del negocio", "usage_mode": "auto"}

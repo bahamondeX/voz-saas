@@ -1,18 +1,25 @@
 import { navigateTo } from '#imports';
-export async function api<T = any>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function apiResponse(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<Response> {
   const csrf = document.cookie.split('; ').find(v => v.startsWith('voz_csrf='))?.slice(9) || '';
+  const multipart = options.body instanceof FormData;
   const response = await fetch('/api/v1/' + path, {
     method: options.method || (options.body === undefined ? 'GET' : 'POST'),
     credentials: 'same-origin',
-    headers: { ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }), 'X-CSRF-Token': decodeURIComponent(csrf) },
-    ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    signal: options.signal,
+    headers: { ...(options.body === undefined || multipart ? {} : { 'Content-Type': 'application/json' }), 'X-CSRF-Token': decodeURIComponent(csrf), 'X-VOZ-Request': '1' },
+    body: multipart ? options.body as FormData : JSON.stringify(options.body),
   });
-  const data: any = await response.json().catch(() => ({ detail: 'El servicio no está disponible. Inténtalo en unos minutos.' }));
   if (!response.ok) {
-    if (response.status === 401 && path !== 'auth/login') {
+    const data = await response.json().catch(() => ({ detail: 'El servicio no está disponible. Inténtalo en unos minutos.' }));
+    if (response.status === 401 && !path.startsWith('auth/')) {
       await navigateTo('/acceder');
     }
-    throw new Error(typeof data.detail === 'string' ? data.detail : 'Revisa los datos del formulario.');
+    throw new Error(typeof data?.detail === 'string' ? data.detail : 'Revisa los datos del formulario.');
   }
-  return data as T;
+  return response;
+}
+
+export async function api<T = any>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+  const response = await apiResponse(path, options);
+  return response.json().catch(() => ({ detail: 'El servicio no está disponible. Inténtalo en unos minutos.' }));
 }

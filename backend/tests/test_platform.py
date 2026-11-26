@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import time
+from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlparse
 import pytest
 import respx
@@ -12,7 +13,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from voz.config import settings
-from voz.db import Base, User, Workspace, Number, Operation, Call, Lead, get_db
+from voz.db import Base, User, Workspace, Number, Operation, Call, Lead, Connection, ObAuthIdentity, get_db
 from voz.main import app
 from voz.security import passwords
 
@@ -394,6 +395,138 @@ def test_google_link_requires_session_and_verified_claims(env, monkeypatch):
     assert a.get("/api/v1/state").json()["user"]["googleLinked"] is True
     assert a.get(callback, follow_redirects=False).status_code == 400
     assert account("two@example.com").get("/api/v1/state").json()["user"]["googleLinked"] is False
+
+
+def ob_session(mocked):
+    s = settings()
+    s.ob_auth_enabled = True
+    s.ob_auth_client_id = "voz-test"
+    session = mocked.get(s.ob_auth_nitro_origin + "/auth/session")
+
+    def respond(request):
+        cookie = SimpleCookie(request.headers["cookie"]).get("ob_fixture")
+        subject = cookie.value if cookie else "revoked"
+        data = None if subject == "revoked" else {
+            "user": {
+                "sub": subject, "email": "one@example.com", "emailVerified": True,
+                "provider": "Google", "mfa": False,
+            },
+            "expiresAt": int(time.time()) + (-60 if subject == "expired" else 60),
+        }
+        issuer = "https://another.example" if subject == "foreign" else s.ob_auth_domain
+        return httpx.Response(200, json={"issuer": issuer, "clientId": s.ob_auth_client_id, "session": data})
+
+    session.mock(side_effect=respond)
+    return session
+
+
+def test_ob_auth_requires_proof_and_preserves_original_workspace(env):
+    client = account()
+    account("two@example.com")
+    workspace_id = activate(env, credit=1875)
+    from voz.security import seal
+
+    with env() as db:
+        workspace = db.get(Workspace, workspace_id)
+        owner_id = workspace.owner_id
+        db.add(Number(sid="test-sid", workspace_id=workspace_id, number="+12025550123", monthly_cents=333))
+        db.add(Connection(workspace_id=workspace_id, provider="gmail", tokens=seal({"refresh_token": "test"}),
+                          scopes="https://www.googleapis.com/auth/gmail.send", expires=0))
+        db.commit()
+
+    write = {"Origin": ORIGIN, "X-VOZ-Request": "1"}
+    link = "/api/v1/auth/ob/link"
+    credentials = {"email": "one@example.com", "password": PASSWORD}
+    with respx.mock as mocked:
+        portal = ob_session(mocked)
+        assert client.get("/api/v1/state", headers={"X-Ob-Subject": "ob-one"}).status_code == 401
+        assert client.post("/api/v1/auth/login", json=credentials, headers=write).status_code == 404
+        client.cookies.set("ob_fixture", "ob-one")
+        assert client.get("/api/v1/auth/ob/account").json()["linked"] is False
+        assert client.get("/api/v1/state").status_code == 401
+        assert client.post("/api/v1/auth/ob/register", json={}, headers=write).status_code == 409
+        assert client.post(link, json=credentials, headers={"Origin": ORIGIN}).status_code == 403
+        assert client.post(link, json={**credentials, "password": "wrong-password"}, headers=write).status_code == 401
+        assert client.post(link, json=credentials, headers=write).json()["user"]["id"] == owner_id
+        assert client.post(link, json=credentials, headers=write).status_code == 200
+        assert client.post(link, json={**credentials, "email": "two@example.com"}, headers=write).status_code == 409
+        assert client.get("/api/v1/oauth/google/start").status_code == 404
+        state = client.get("/api/v1/state").json()
+        assert state["balanceCents"] == 1875 and state["agentReady"]
+        assert state["numbers"][0]["number"] == "+12025550123"
+        assert next(c for c in state["connections"] if c["id"] == "gmail")["connected"]
+        assert client.put("/api/v1/profile", json={"business": "VOZ"}, headers=write).status_code == 200
+        assert client.put("/api/v1/profile", json={}, headers={**write, "Origin": "https://other.test"}).status_code == 403
+        start = client.get("/api/v1/oauth/calendar/start", follow_redirects=False)
+        assert start.status_code == 302 and "calendar.events" in start.headers["location"]
+        for credential, status in (("ob-two", 401), ("revoked", 401), ("expired", 401), ("foreign", 503)):
+            client.cookies.set("ob_fixture", credential)
+            assert client.get("/api/v1/state").status_code == status
+        client.cookies.set("ob_fixture", "ob-two")
+        assert client.post(link, json=credentials, headers=write).status_code == 409
+        portal.mock(side_effect=httpx.ReadTimeout("Nitro unavailable"))
+        assert client.get("/api/v1/state").status_code == 503
+    with env() as db:
+        assert db.scalar(select(ObAuthIdentity)).user_id == owner_id
+        assert db.get(Workspace, workspace_id).agent_id == "agent-one"
+
+
+def test_ob_auth_google_proof_requires_original_subject_and_same_ob_identity(env, monkeypatch):
+    from types import SimpleNamespace
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from voz.db import OAuthState
+    from voz.security import digest
+
+    account()
+    with env() as db:
+        user = db.scalar(select(User))
+        user.password_hash = None
+        user.google_sub = "original-google-sub"
+        owner_id = user.id
+        db.commit()
+    private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(jwt.PyJWKClient, "get_signing_key_from_jwt",
+                        lambda *_: SimpleNamespace(key=private.public_key()))
+    client = TestClient(app)
+    write = {"Origin": ORIGIN, "X-VOZ-Request": "1"}
+    path = "/api/v1/oauth/google-migration"
+    client.cookies.set("ob_fixture", "ob-one")
+    with respx.mock as mocked:
+        ob_session(mocked)
+        exchange = mocked.post("https://oauth2.googleapis.com/token")
+        for google_sub, current_ob_sub, expected in (
+            ("original-google-sub", "other-ob-sub", 403),
+            ("different-google-sub", "ob-one", 302),
+            ("original-google-sub", "ob-one", 302),
+        ):
+            start = client.post(path + "/start", headers=write)
+            params = parse_qs(urlparse(start.json()["url"]).query)
+            assert params["scope"] == ["openid email"] and "access_type" not in params
+            state = params["state"][0]
+            with env() as db:
+                nonce = db.get(OAuthState, digest(state)).nonce
+            now = int(time.time())
+            token = jwt.encode({
+                "sub": google_sub, "email": "one@example.com", "email_verified": True,
+                "nonce": nonce, "aud": "google-test", "iss": "https://accounts.google.com",
+                "iat": now, "exp": now + 300,
+            }, private, algorithm="RS256")
+            exchange.respond(json={"id_token": token})
+            client.cookies.set("ob_fixture", current_ob_sub)
+            callback = path + "/callback?state=" + state + "&code=test-code"
+            result = client.get(callback, follow_redirects=False)
+            assert result.status_code == expected
+            client.cookies.set("ob_fixture", "ob-one")
+            if google_sub != "original-google-sub":
+                assert result.headers["location"].endswith("/acceder?link=unmatched")
+                assert client.get("/api/v1/state").status_code == 401
+            elif expected == 302:
+                assert result.headers["location"].endswith("/panel")
+                assert client.get("/api/v1/auth/me").json()["user"]["id"] == owner_id
+            assert client.get(callback, follow_redirects=False).status_code == 400
+        assert exchange.call_count == 2
 
 
 def payment_settings():

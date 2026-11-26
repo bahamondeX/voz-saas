@@ -1,0 +1,2 @@
+# Post-call usage and monthly number rentals. flock prevents overlapping runs.
+* * * * * root /usr/bin/flock -n /run/voz-metering.lock /bin/sh -c 'cd /opt/voz/deploy && /usr/bin/docker compose exec -T api /app/.venv/bin/python -m voz.jobs' >> /var/log/voz-metering.log 2>&1

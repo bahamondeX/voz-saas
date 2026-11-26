@@ -1,16 +1,32 @@
 import { defineNuxtConfig } from 'nuxt/config';
+import process from 'node:process';
 export default defineNuxtConfig({
   compatibilityDate: '2026-11-12',
   ssr: false,
   devtools: { enabled: false },
   css: ['~/assets/main.css'],
+  runtimeConfig: {
+    obAuthEnabled: false,
+    obAuth: {
+      domain: 'https://auth.oscarbahamonde.com',
+      clientId: '',
+      clientSecret: '',
+      appOrigin: 'http://localhost:3000',
+      sessionKey: '',
+    },
+  },
   app: { head: {
     htmlAttrs: { lang: 'es' },
     title: 'VOZ · Tu negocio, siempre en línea',
     meta: [{ name: 'description', content: 'Tu asistente de voz, tus números y las herramientas de tu negocio en un solo lugar.' }],
-    link: [{ rel: 'icon', href: '/favicon.svg' }],
+    link: [
+      { rel: 'icon', type: 'image/svg+xml', sizes: 'any', href: '/favicon-voz.svg' },
+      { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/favicon-32x32.png' },
+      { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' },
+      { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
+    ],
   } },
-  nitro: { prerender: { routes: ['/', '/panel', '/acceder'] } },
+  nitro: { prerender: { routes: ['/', '/panel', '/acceder', '/guia'] } },
   routeRules: process.env.NODE_ENV === 'production' ? {} : {
     '/api/**': { proxy: 'http://127.0.0.1:8000/api/**' },
   },

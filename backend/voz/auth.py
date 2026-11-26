@@ -5,20 +5,24 @@ from urllib.parse import urlencode
 import httpx
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, EmailStr, Field
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel, EmailStr, Field, TypeAdapter, ValidationError
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
+from starlette.concurrency import run_in_threadpool
 
+from . import microsoft
 from .config import settings
-from .db import Connection, OAuthState, Session, User, Workspace, get_db
+from .db import CommercePolicy, Connection, MicrosoftAccount, OAuthState, Session, User, Workspace, get_db
+from .ob_auth import bind_identity, identity_for, require_ob_user
 from .security import (
     check_password,
     client_identity,
     cookie_name,
     current_user,
     digest,
+    ob_browser_write,
     passwords,
     pkce,
     same_origin,
@@ -38,8 +42,17 @@ class Credentials(BaseModel):
     name: str = Field(default="Mi negocio", min_length=1, max_length=120)
 
 
+class NewAccount(BaseModel):
+    name: str = Field(default="Mi negocio", min_length=1, max_length=120)
+
+
 def public_user(user):
     return {"id": user.id, "name": user.name, "email": user.email}
+
+
+def require_legacy_auth():
+    if settings().ob_auth_enabled:
+        raise HTTPException(404, "Usa OB Auth para acceder a VOZ.")
 
 
 @router.get("/auth/me")
@@ -49,6 +62,7 @@ def me(user=Depends(current_user)):
 
 @router.post("/auth/register", status_code=201)
 def register(body: Credentials, request: Request, response: Response, db: DB = Depends(get_db)):
+    require_legacy_auth()
     same_origin(request)
     if not settings().registration_enabled:
         raise HTTPException(403, "El registro está cerrado durante el piloto. Solicita una invitación a VOZ.")
@@ -70,6 +84,7 @@ def register(body: Credentials, request: Request, response: Response, db: DB = D
 
 @router.post("/auth/login")
 def login(body: Credentials, request: Request, response: Response, db: DB = Depends(get_db)):
+    require_legacy_auth()
     same_origin(request)
     throttle(db, "login-ip:" + client_identity(request), 50)
     throttle(db, "login-email:" + str(body.email).lower(), 10)
@@ -81,7 +96,7 @@ def login(body: Credentials, request: Request, response: Response, db: DB = Depe
     return {"user": public_user(user)}
 
 
-@router.post("/auth/logout")
+@router.post("/auth/logout", dependencies=[Depends(require_legacy_auth)])
 def logout(request: Request, response: Response, user=Depends(current_user), db: DB = Depends(get_db)):
     db.execute(delete(Session).where(Session.token_hash == digest(request.cookies.get(cookie_name(), ""))))
     db.commit()
@@ -90,8 +105,68 @@ def logout(request: Request, response: Response, user=Depends(current_user), db:
     return {"ok": True}
 
 
+@router.get("/auth/ob/account")
+def ob_account(request: Request, db: DB = Depends(get_db)):
+    profile = require_ob_user(request)
+    identity = identity_for(db, profile.sub)
+    s = settings()
+    return {
+        "linked": identity is not None,
+        "googleMigration": bool(s.google_client_id and s.google_client_secret and s.encryption_key),
+        "canRegister": s.registration_enabled and profile.emailVerified,
+    }
+
+
+@router.post("/auth/ob/link")
+def ob_link(body: Credentials, request: Request, db: DB = Depends(get_db)):
+    ob_browser_write(request)
+    profile = require_ob_user(request)
+    email = str(body.email).lower()
+    throttle(db, "ob-link-ip:" + client_identity(request), 30)
+    throttle(db, "ob-link-email:" + email, 10)
+    user = db.scalar(select(User).where(User.email == email))
+    valid = check_password(body.password, user.password_hash if user else None)
+    if not user or not valid:
+        raise HTTPException(401, "Correo o contraseña de VOZ incorrectos.")
+    bind_identity(db, profile.sub, user)
+    return {"user": public_user(user)}
+
+
+@router.post("/auth/ob/register", status_code=201)
+def ob_register(body: NewAccount, request: Request, db: DB = Depends(get_db)):
+    ob_browser_write(request)
+    profile = require_ob_user(request)
+    if not settings().registration_enabled or not profile.emailVerified:
+        raise HTTPException(403, "El registro requiere autorización de VOZ y un correo verificado.")
+    existing = identity_for(db, profile.sub)
+    if existing:
+        return {"user": public_user(db.get(User, existing.user_id))}
+    try:
+        email = str(TypeAdapter(EmailStr).validate_python(profile.email)).lower()
+    except ValidationError as exc:
+        raise HTTPException(422, "OB Auth no devolvió un correo válido.") from exc
+    throttle(db, "ob-register:" + client_identity(request), 5, 3600)
+    user = User(email=email, name=body.name.strip() or "Mi negocio", email_verified=True)
+    try:
+        db.add(user)
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        existing = identity_for(db, profile.sub)
+        if existing:
+            return {"user": public_user(db.get(User, existing.user_id))}
+        raise HTTPException(409, "Ya existe una cuenta VOZ con ese correo. Vincúlala para continuar.") from exc
+    db.add(Workspace(owner_id=user.id))
+    bind_identity(db, profile.sub, user)
+    return {"user": public_user(user)}
+
+
 def oauth_config(provider):
     s = settings()
+    if provider in ("google", "google-link"):
+        require_legacy_auth()
+    if provider == "google-migration" and not s.ob_auth_enabled:
+        raise HTTPException(404, "Conector no disponible.")
     google = {
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
         "token": "https://oauth2.googleapis.com/token",
@@ -102,6 +177,7 @@ def oauth_config(provider):
     configs = {
         "google": google,
         "google-link": google,
+        "google-migration": {**google, "scope": "openid email"},
         "calendar": {
             **google,
             "scope": "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy",
@@ -130,19 +206,19 @@ def oauth_config(provider):
     return config
 
 
-@router.get("/oauth/{provider}/start")
-def oauth_start(provider: str, request: Request, db: DB = Depends(get_db)):
-    config = oauth_config(provider)
-    user = None if provider == "google" else current_user(request, db)
+def start_oauth(provider, request, db, config, user_id=None, ob_subject=None):
     throttle(db, "oauth:" + client_identity(request), 30)
     state, browser, verifier, nonce = (secrets.token_urlsafe(32) for _ in range(4))
+    flow = {"value": verifier}
+    if ob_subject is not None:
+        flow.update(obSubject=ob_subject, obIssuer=settings().ob_auth_domain)
     db.add(
         OAuthState(
             state_hash=digest(state),
             browser_hash=digest(browser),
             provider=provider,
-            user_id=user.id if user else None,
-            verifier=seal({"value": verifier}),
+            user_id=user_id,
+            verifier=seal(flow),
             nonce=nonce,
             expires=int(time.time()) + 600,
         )
@@ -161,7 +237,10 @@ def oauth_start(provider: str, request: Request, db: DB = Depends(get_db)):
         params.update(code_challenge=pkce(verifier), code_challenge_method="S256")
     if provider in ("google", "google-link", "calendar", "gmail"):
         params.update(access_type="offline", prompt="consent")
-    response = RedirectResponse(config["authorize"] + "?" + urlencode(params), 302)
+    if provider == "google-migration":
+        params.update(prompt="select_account")
+    url = config["authorize"] + "?" + urlencode(params)
+    response = JSONResponse({"url": url}) if ob_subject is not None else RedirectResponse(url, 302)
     response.set_cookie(
         "voz_oauth",
         browser,
@@ -171,6 +250,160 @@ def oauth_start(provider: str, request: Request, db: DB = Depends(get_db)):
         samesite="lax",
         path="/api/v1/oauth/",
     )
+    return response
+
+
+@router.post("/oauth/google-migration/start")
+def google_migration_start(request: Request, db: DB = Depends(get_db)):
+    ob_browser_write(request)
+    profile = require_ob_user(request)
+    config = oauth_config("google-migration")
+    return start_oauth("google-migration", request, db, config, ob_subject=profile.sub)
+
+
+@router.get("/oauth/{provider}/start")
+def oauth_start(provider: str, request: Request, db: DB = Depends(get_db)):
+    if provider == "google-migration":
+        raise HTTPException(405, "Usa el flujo de vinculación de VOZ.")
+    config = oauth_config(provider)
+    user = None if provider == "google" else current_user(request, db)
+    return start_oauth(provider, request, db, config, user_id=user.id if user else None)
+
+
+def consume_state(db, provider, state, request):
+    row = db.execute(
+        delete(OAuthState).where(
+            OAuthState.state_hash == digest(state),
+            OAuthState.provider == provider,
+            OAuthState.expires > int(time.time()),
+            OAuthState.browser_hash == digest(request.cookies.get("voz_oauth", "")),
+        ).returning(
+            OAuthState.user_id, OAuthState.verifier, OAuthState.nonce
+        )
+    ).one_or_none()
+    db.commit()
+    if row is None:
+        raise HTTPException(400, "La autorización venció o no corresponde a este navegador.")
+    return row
+
+
+class MicrosoftConsent(BaseModel):
+    capabilities: set[str] = Field(default_factory=set, max_length=6)
+    account_id: str | None = Field(default=None, max_length=36)
+
+
+@router.post("/oauth/microsoft-tools/start")
+def microsoft_start(
+    body: MicrosoftConsent, request: Request, user=Depends(current_user), db: DB = Depends(get_db)
+):
+    if not microsoft.enabled():
+        raise HTTPException(503, "VOZ debe habilitar Microsoft para las herramientas comerciales.")
+    if body.capabilities - microsoft.CAPABILITIES.keys():
+        raise HTTPException(422, "Capacidad de Microsoft no válida.")
+    workspace = workspace_for(db, user)
+    policy = db.get(CommercePolicy, workspace.id)
+    if not microsoft.workspace_enabled(policy):
+        raise HTTPException(403, "Las herramientas comerciales están desactivadas.")
+    existing = (
+        microsoft.get_account(db, workspace.id, body.account_id) if body.account_id else None
+    )
+    if body.capabilities and not existing:
+        raise HTTPException(409, "Vincula la identidad Microsoft antes de solicitar permisos.")
+    throttle(db, "microsoft-oauth:" + user.id, 20)
+    state, browser, verifier, nonce = (secrets.token_urlsafe(32) for _ in range(4))
+    scopes = set(microsoft.IDENTITY)
+    if existing:
+        granted = microsoft.normalize(existing.scopes.split())
+        scopes.update(
+            scope for capability in microsoft.CAPABILITIES.values() for scope in capability
+            if scope.lower() in granted
+        )
+    for capability in body.capabilities:
+        scopes.update(microsoft.CAPABILITIES[capability])
+    authority = microsoft.authority(existing.tenant_id) if existing else "common"
+    db.add(OAuthState(
+        state_hash=digest(state), browser_hash=digest(browser), provider="microsoft-tools",
+        user_id=user.id, nonce=nonce, expires=int(time.time()) + 600,
+        verifier=seal({
+            "value": verifier, "account": existing.id if existing else None,
+            "authority": authority, "scopes": sorted(scopes),
+        }),
+    ))
+    db.commit()
+    callback = settings().app_url.rstrip("/") + "/api/v1/oauth/microsoft-tools/callback"
+    url = f"{microsoft.LOGIN}/{authority}/oauth2/v2.0/authorize?" + urlencode({
+        "client_id": settings().microsoft_client_id,
+        "response_type": "code", "redirect_uri": callback, "state": state, "nonce": nonce,
+        "code_challenge": pkce(verifier), "code_challenge_method": "S256",
+        "scope": " ".join(sorted(scopes)), "prompt": "select_account",
+    })
+    response = JSONResponse({"url": url})
+    response.set_cookie(
+        "voz_oauth", browser, max_age=600, httponly=True, secure=settings().secure,
+        samesite="lax", path="/api/v1/oauth/",
+    )
+    return response
+
+
+@router.get("/oauth/microsoft-tools/callback")
+async def microsoft_callback(
+    request: Request, state: str = "", code: str = "", error: str = "", db: DB = Depends(get_db),
+):
+    record = consume_state(db, "microsoft-tools", state, request)
+    user = await run_in_threadpool(current_user, request, db)
+    if user.id != record.user_id or not microsoft.enabled():
+        raise HTTPException(403, "La sesión o la autorización cambió.")
+    workspace = workspace_for(db, user)
+    policy = db.get(CommercePolicy, workspace.id)
+    if not microsoft.workspace_enabled(policy):
+        raise HTTPException(403, "Las herramientas comerciales están desactivadas.")
+    redirect = "/panel?microsoft="
+    if error or not code:
+        status = "denegado" if error == "access_denied" else "consentimiento"
+    else:
+        flow = unseal(record.verifier)
+        try:
+            tokens = await microsoft.exchange(flow["authority"], {
+                "grant_type": "authorization_code", "code": code,
+                "code_verifier": flow["value"],
+                "redirect_uri": settings().app_url.rstrip("/") + "/api/v1/oauth/microsoft-tools/callback",
+            })
+        except microsoft.GraphError as exc:
+            raise HTTPException(400, "Microsoft no completó el consentimiento.") from exc
+        tenant, oid, label = await microsoft.identity(tokens.get("id_token", ""), record.nonce)
+        target = db.scalar(select(MicrosoftAccount).where(
+            MicrosoftAccount.workspace_id == workspace.id,
+            MicrosoftAccount.tenant_id == tenant,
+            MicrosoftAccount.object_id == oid,
+        ).with_for_update())
+        if flow["account"] and (not target or target.id != flow["account"]):
+            raise HTTPException(409, "Elige la cuenta y organización que deseas volver a autorizar.")
+        if not target:
+            target = MicrosoftAccount(workspace_id=workspace.id, owner_id=user.id, tenant_id=tenant, object_id=oid)
+            db.add(target)
+        if not tokens.get("refresh_token") and not target.tokens:
+            raise HTTPException(400, "Microsoft no concedió renovación. Revisa el consentimiento.")
+        if not flow["account"] and target.tokens:
+            # Connecting a second account must not erase existing grants on reselecting the first.
+            status = "existente"
+        else:
+            previous = unseal(target.tokens) if target.tokens else {}
+            target.tokens = seal({
+                "access_token": tokens["access_token"],
+                "refresh_token": tokens.get("refresh_token") or previous.get("refresh_token"),
+            })
+            target.expires = int(time.time()) + int(tokens.get("expires_in", 3600))
+            granted = microsoft.normalize(tokens.get("scope", "").split())
+            target.scopes = " ".join(sorted(granted & microsoft.normalize(flow["scopes"])))
+            target.label, target.status = label, "connected"
+            try:
+                db.commit()
+            except IntegrityError as exc:
+                db.rollback()
+                raise HTTPException(409, "Esta cuenta ya se vinculó. Actualiza el panel.") from exc
+            status = "conectado"
+    response = RedirectResponse(settings().app_url.rstrip("/") + redirect + status, 302)
+    response.delete_cookie("voz_oauth", path="/api/v1/oauth/")
     return response
 
 
@@ -184,21 +417,19 @@ async def oauth_callback(
     db: DB = Depends(get_db),
 ):
     config = oauth_config(provider)
-    record = db.get(OAuthState, digest(state))
-    if (
-        not record
-        or record.provider != provider
-        or record.expires <= time.time()
-        or not secrets.compare_digest(record.browser_hash, digest(request.cookies.get("voz_oauth", "")))
-    ):
-        raise HTTPException(400, "La autorización venció o no corresponde a este navegador.")
-    # Consume state before any network exchange: callback replay cannot reuse an authorization.
-    db.delete(record)
-    db.commit()
+    record = consume_state(db, provider, state, request)
+    migration = provider == "google-migration"
+    profile = await run_in_threadpool(require_ob_user, request) if migration else None
+    flow = unseal(record.verifier)
+    if profile and (profile.sub, settings().ob_auth_domain) != (flow.get("obSubject"), flow.get("obIssuer")):
+        raise HTTPException(403, "La identidad de OB Auth cambió durante la vinculación.")
     if error or not code:
-        return RedirectResponse(settings().app_url + "/panel?oauth=cancelled", 302)
+        path = "/acceder?link=cancelled" if migration else "/panel?oauth=cancelled"
+        response = RedirectResponse(settings().app_url.rstrip("/") + path, 302)
+        response.delete_cookie("voz_oauth", path="/api/v1/oauth/")
+        return response
     if record.user_id:
-        user = current_user(request, db)
+        user = await run_in_threadpool(current_user, request, db)
         if user.id != record.user_id:
             raise HTTPException(403, "La sesión cambió durante la autorización.")
     async with httpx.AsyncClient(timeout=20) as client:
@@ -210,12 +441,12 @@ async def oauth_callback(
             "client_secret": config["client_secret"],
         }
         if provider != "hubspot":
-            payload["code_verifier"] = unseal(record.verifier)["value"]
+            payload["code_verifier"] = flow["value"]
         result = await client.post(config["token"], data=payload)
     if result.status_code != 200:
         raise HTTPException(400, "El proveedor no completó la autorización. Inténtalo de nuevo.")
     tokens = result.json()
-    if provider in ("google", "google-link"):
+    if provider in ("google", "google-link", "google-migration"):
         try:
             jwks = jwt.PyJWKClient("https://www.googleapis.com/oauth2/v3/certs")
             key = jwks.get_signing_key_from_jwt(tokens["id_token"]).key
@@ -227,7 +458,7 @@ async def oauth_callback(
                 issuer="https://accounts.google.com",
                 options={"require": ["exp", "iat", "sub", "aud", "iss", "nonce"]},
             )
-            if claims["nonce"] != record.nonce or claims.get("email_verified") is not True:
+            if claims["nonce"] != record.nonce or claims.get("email_verified") is not True or not claims["sub"]:
                 raise ValueError("invalid claims")
         except (jwt.PyJWTError, ValueError, KeyError):
             raise HTTPException(401, "Google no confirmó tu identidad.")
@@ -245,6 +476,14 @@ async def oauth_callback(
             response.delete_cookie("voz_oauth", path="/api/v1/oauth/")
             return response
         user = db.scalar(select(User).where(User.google_sub == claims["sub"]))
+        if profile:
+            if not user:
+                response = RedirectResponse(settings().app_url.rstrip("/") + "/acceder?link=unmatched", 302)
+            else:
+                bind_identity(db, profile.sub, user)
+                response = RedirectResponse(settings().app_url.rstrip("/") + "/panel", 302)
+            response.delete_cookie("voz_oauth", path="/api/v1/oauth/")
+            return response
         if not user:
             existing = db.scalar(select(User).where(User.email == claims["email"].lower()))
             if existing:

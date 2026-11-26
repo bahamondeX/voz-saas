@@ -55,3 +55,6 @@ __pycache__/
 *.db-shm
 *.db-wal
 !**/.env.example
+
+# Nuxt-generated public output symlink
+/frontend/dist

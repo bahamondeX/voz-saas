@@ -1,0 +1,607 @@
+"""Commercial acceptance with simulated Microsoft and ElevenLabs endpoints.
+
+Set TEST_COMMERCE_DATABASE_URL to also run the durable scenario in isolated PostgreSQL schemas.
+"""
+import asyncio
+import json
+import os
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+from io import BytesIO
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+import httpx
+import pytest
+import respx
+from cryptography.fernet import Fernet
+from docx import Document
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from pypdf import PdfReader, PdfWriter
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from test_platform import account, activate, headers
+from voz import microsoft
+from voz.commerce_actions import LIMA, MARKERS
+from voz.commerce_worker import tick
+from voz.config import settings
+from voz.db import (
+    Base, CommerceJob, CommercePolicy, CommerceUsage, MicrosoftAccount, ToolCredential, Workspace, get_db,
+)
+from voz.main import app
+from voz.security import digest, pkce, seal
+
+API = "/api/v1/commerce"
+GRAPH = microsoft.GRAPH
+TOKEN = microsoft.LOGIN + "/common/oauth2/v2.0/token"
+TENANT = "f030dcb3-dece-4e95-8f5b-9d802744455e"
+OID = "012813c1-1b9e-4a56-bf03-b8801bf13921"
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.skipif(
+    not os.getenv("TEST_COMMERCE_DATABASE_URL"), reason="TEST_COMMERCE_DATABASE_URL no configurada",
+))])
+def dbfx(request, monkeypatch):
+    postgres = request.param == "postgres"
+    schema = "commerce_test_" + uuid4().hex
+    admin = None
+    if postgres:
+        url = os.environ["TEST_COMMERCE_DATABASE_URL"]
+        admin = create_engine(url)
+        with admin.begin() as conn:
+            conn.execute(text(f"CREATE SCHEMA {schema}"))
+        engine = create_engine(url, connect_args={"options": f"-c search_path={schema}"})
+        separator = "&" if "?" in url else "?"
+        pg_url = url.replace("postgresql+psycopg://", "postgresql://") + separator + "options=-csearch_path%3D" + schema
+    else:
+        engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        pg_url = None
+    conf = settings()
+    for key, value in {
+        "registration_enabled": True, "encryption_key": Fernet.generate_key().decode(),
+        "microsoft_commerce_enabled": True, "microsoft_commerce_pilot_only": False,
+        "microsoft_client_id": "client-for-tests",
+        "microsoft_client_secret": "secret-for-tests", "elevenlabs_api_key": "eleven-for-tests",
+    }.items():
+        monkeypatch.setattr(conf, key, value)
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(engine, expire_on_commit=False)
+
+    def dependency():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = dependency
+    try:
+        yield factory, pg_url
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+        if admin:
+            with admin.begin() as conn:
+                conn.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+            admin.dispose()
+
+
+@asynccontextmanager
+async def saver_for(dbfx):
+    if dbfx[1]:
+        async with AsyncPostgresSaver.from_conn_string(dbfx[1]) as saver:
+            await saver.setup()
+            yield saver
+    else:
+        yield InMemorySaver()
+
+
+def template():
+    document = Document()
+    document.add_heading("Cotización", 0)
+    for marker in MARKERS:
+        document.add_paragraph("{{" + marker + "}}")
+    file = BytesIO()
+    document.save(file)
+    return file.getvalue()
+
+
+def issue_account(factory, workspace, *, expires=None):
+    with factory() as db:
+        work = db.get(Workspace, workspace)
+        conn = MicrosoftAccount(
+            workspace_id=workspace, owner_id=work.owner_id, tenant_id=TENANT, object_id=OID,
+            label="comercial@example.com",
+            tokens=seal({"access_token": "access-test", "refresh_token": "refresh-test"}),
+            scopes="Files.ReadWrite Mail.Send Mail.Read Calendars.ReadWrite Contacts.ReadWrite",
+            expires=expires or int(time.time()) + 3600,
+        )
+        db.add(conn)
+        db.commit()
+        return conn.id
+
+
+def cfg(conn):
+    return {
+        "title": "Cotización comercial", "account_id": conn,
+        "template": {"drive": "d", "item": "template"}, "folder": {"drive": "d", "item": "target"},
+        "prices": {"drive": "d", "item": "prices", "table": "products", "sku": "SKU", "price": "PEN",
+                   "stock": "Stock", "updated": "Fecha"},
+        "leads": {"drive": "d", "item": "prospects", "table": "follow", "key": "Ref", "name": "Nombre",
+                  "email": "Correo", "reason": "Motivo"},
+        "agenda": {"calendar": "calendar", "min_notice_hours": 0, "weekdays": list(range(7))},
+        "contacts": "write",
+        "tax_bps": 1800, "tax_mode": "added",
+    }
+
+
+def setup(dbfx, *, expires=None):
+    client = account()
+    workspace = activate(dbfx[0])
+    conn = issue_account(dbfx[0], workspace, expires=expires)
+    response = client.post(API + "/recipes", json=cfg(conn), headers=headers(client))
+    assert response.status_code == 201, response.text
+    return client, workspace, response.json()["id"], conn
+
+
+def submit(client, recipe, data, *, test=False, request_id=None):
+    response = client.post(API + "/jobs", headers=headers(client), json={
+        "recipe_id": recipe, "request_id": str(request_id or uuid4()), "action": data, "test": test,
+    })
+    assert response.status_code == 202, response.text
+    return response.json()
+
+
+def get(client, job):
+    return client.get(f"{API}/jobs/{job}").json()
+
+
+def decide(client, job, decision):
+    return client.post(f"{API}/jobs/{job}/decision", json={"decision": decision}, headers=headers(client))
+
+
+def graph_files(router):
+    raw = template()
+    router.get(GRAPH + "/drives/d/items/template/content").mock(return_value=httpx.Response(200, content=raw))
+    router.get(GRAPH + "/drives/d/items/target").respond(json={"id": "target", "folder": {"childCount": 0}})
+    prices = router.get(GRAPH + "/drives/d/items/prices/workbook/tables/products/range")
+    prices.respond(json={"values": [["SKU", "PEN", "Stock", "Fecha"], ["SERV-1", "100.00", 7, "2026-11-24"]]})
+    leads = router.get(GRAPH + "/drives/d/items/prospects/workbook/tables/follow/range")
+    leads.respond(json={"values": [["Ref", "Nombre", "Correo", "Motivo"]]})
+    router.get(GRAPH + "/me/calendars/calendar").respond(json={"id": "calendar", "canEdit": True})
+    router.get(GRAPH + "/me/contacts").respond(json={"value": []})
+    router.get(GRAPH + "/me/mailFolders/sentitems").respond(json={"id": "sentitems"})
+    return prices, leads
+
+
+QUOTE = {"kind": "quote", "name": "Cliente de prueba", "email": "test@example.com",
+         "lines": [{"sku": "SERV-1", "quantity": 2}]}
+def sample_pdf():
+    writer = PdfWriter()
+    writer.add_blank_page(595, 842)
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+PDF = sample_pdf()
+
+
+def overdue(factory, job_id):
+    with factory() as db:
+        job = db.get(CommerceJob, job_id)
+        job.next_at = 0
+        job.lease_until = 0
+        db.commit()
+
+
+def make_published(factory, recipe, workspace, *, units=0, disabled=False):
+    from voz.db import CommerceRecipe
+    with factory() as db:
+        row = db.get(CommerceRecipe, recipe)
+        row.status = "published"
+        row.template_hash = None
+        db.add(CommercePolicy(workspace_id=workspace, agent_id="agent-one", published_id=recipe,
+                              enabled=not disabled, premium_units=units))
+        db.add(ToolCredential(workspace_id=workspace, token_hash=digest("voice-test"), token=seal({"value": "voice-test"})))
+        db.commit()
+
+
+def test_durable_quote_approval_isolation_and_uncertain_send(dbfx):
+    factory, _ = dbfx
+    client, workspace, recipe, conn = setup(dbfx)
+    other = account("two@example.com")
+    foreign = other.post(API + "/recipes", json=cfg(conn), headers=headers(other))
+    assert foreign.status_code == 404
+    with respx.mock(assert_all_called=False) as mocked:
+        _, lead_read = graph_files(mocked)
+        uploaded = {}
+        published = str(uuid4())
+
+        def store(request):
+            ext = "pdf" if ".pdf" in request.url.path else "docx"
+            uploaded[ext] = request.content
+            return httpx.Response(201, json={"id": ext, "webUrl": f"https://voz.sharepoint.com/{ext}"})
+
+        upload = mocked.put(url__regex=rf"{GRAPH}/drives/d/items/target:/VOZ-.*:/content").mock(side_effect=store)
+
+        def download(request):
+            if request.url.params.get("format") == "pdf":
+                return httpx.Response(302, headers={"Location": "https://voz.sharepoint.com/temporary"})
+            return httpx.Response(200, content=uploaded["docx"])
+
+        mocked.get(GRAPH + "/drives/d/items/docx/content").mock(side_effect=download)
+        get_pdf = mocked.get("https://voz.sharepoint.com/temporary").respond(content=PDF)
+        send = mocked.post(GRAPH + "/me/sendMail").mock(side_effect=httpx.ReadTimeout("answer lost"))
+        sent = mocked.get(GRAPH + "/me/mailFolders/sentitems/messages")
+        sent.respond(json={"value": []})
+        append = mocked.post(GRAPH + "/drives/d/items/prospects/workbook/tables/follow/rows/add")
+        append.respond(201, json={"index": 0})
+
+        async def scenario():
+            async with saver_for(dbfx) as saver:
+                preview = submit(client, recipe, QUOTE, test=True)
+                assert await tick(saver, factory)
+                result = get(client, preview["id"])
+                assert result["status"] == "done", result
+                assert result["has_docx"] and not result["has_pdf"]
+                assert upload.call_count == 0
+                assert other.get(f'{API}/jobs/{preview["id"]}/document?format=docx').status_code == 404
+                raw = client.get(f'{API}/jobs/{preview["id"]}/document?format=docx').content
+                doc = Document(BytesIO(raw))
+                assert doc.paragraphs[0].text == "Cotización"
+                assert any(p.text == "PEN 236.00" for p in doc.paragraphs)
+                response = client.post(f"{API}/recipes/{recipe}/publish", json={}, headers=headers(client))
+                assert response.status_code == 200, response.text
+                make_published(factory, recipe, workspace, units=10)
+                job_id = submit(client, recipe, QUOTE, request_id=published)["id"]
+                assert submit(client, recipe, QUOTE, request_id=published)["id"] == job_id
+                assert await tick(saver, factory)
+                result = get(client, job_id)
+                assert result["status"] == "approval", result
+                assert upload.call_count == 2 and get_pdf.call_count == 1
+                assert "authorization" not in get_pdf.calls.last.request.headers
+                assert send.call_count == 0
+                assert decide(other, job_id, "approve").status_code == 404
+                assert decide(client, job_id, "approve").status_code == 200
+                assert decide(client, job_id, "approve").status_code == 409
+                # Lose the response after the outbound call, then simulate expiry of the worker lease.
+                assert await tick(saver, factory)
+                assert get(client, job_id)["status"] == "retry"
+                request = json.loads(send.calls.last.request.content)
+                assert len(request["message"]["attachments"]) == 2
+                assert request["message"]["toRecipients"][0]["emailAddress"]["address"] == "test@example.com"
+                assert send.call_count == 1
+                sent.respond(json={"value": [{
+                    "id": "sent", "internetMessageHeaders": [{"name": "X-VOZ-Action", "value": job_id}],
+                    "toRecipients": [{"emailAddress": {"address": "test@example.com"}}],
+                }]})
+                with factory() as db:
+                    job = db.get(CommerceJob, job_id)
+                    job.status, job.lease, job.lease_until = "running", "dead-worker", 1
+                    db.commit()
+                if not dbfx[1]:
+                    assert await tick(saver, factory)
+                else:
+                    async with saver_for(dbfx) as reopened:
+                        assert await tick(reopened, factory)
+                result = get(client, job_id)
+                assert result["status"] == "done", result
+                assert result["result"]["excel"]["reference"] == job_id and send.call_count == 1
+                assert append.call_count == 1 and lead_read.call_count >= 1
+                downloaded = client.get(f"{API}/jobs/{job_id}/document?format=pdf").content
+                assert downloaded == PDF and len(PdfReader(BytesIO(downloaded)).pages) == 1
+                assert get(other, job_id)["detail"] == "Ejecución no encontrada."
+                direct_mail = submit(client, recipe, {
+                    "kind": "mail", "document_job": job_id, "email": "test@example.com",
+                    "subject": "Seguimiento", "message": "Adjuntamos el PDF.", "formats": ["pdf"],
+                })
+                assert direct_mail["status"] == "approval" and send.call_count == 1
+                assert decide(client, direct_mail["id"], "approve").status_code == 200
+                send.respond(202)
+                sent.respond(json={"value": [{
+                    "id": "standalone", "internetMessageHeaders": [{"name": "X-VOZ-Action", "value": direct_mail["id"]}],
+                    "toRecipients": [{"emailAddress": {"address": "test@example.com"}}],
+                }]})
+                assert await tick(saver, factory)
+                assert get(client, direct_mail["id"])["status"] == "done"
+                assert send.call_count == 2
+                outgoing = json.loads(send.calls.last.request.content)["message"]
+                assert len(outgoing["attachments"]) == 1 and outgoing["attachments"][0]["name"].endswith(".pdf")
+                with factory() as db:
+                    assert db.get(CommerceUsage, job_id).status == "charged"
+                    assert db.get(Workspace, workspace).balance_cents == 980
+
+        asyncio.run(scenario())
+
+
+def test_microsoft_pkce_state_denial_and_bound_account(dbfx, monkeypatch):
+    client = account()
+    path = "/api/v1/oauth/microsoft-tools"
+    first = client.post(path + "/start", json={}, headers=headers(client))
+    args = parse_qs(urlsplit(first.json()["url"]).query)
+    assert args["code_challenge_method"] == ["S256"]
+    assert set(args["scope"][0].split()) == microsoft.IDENTITY
+    state = args["state"][0]
+    denied = client.get(path + "/callback", params={"state": state, "error": "access_denied"}, follow_redirects=False)
+    assert denied.status_code == 302 and denied.headers["location"].endswith("denegado")
+    replay = client.get(path + "/callback", params={"state": state, "code": "code"}, follow_redirects=False)
+    assert replay.status_code == 400
+
+    async def oidc(token, nonce):
+        assert token == "oidc" and nonce
+        return TENANT, OID, "comercial@example.com"
+
+    monkeypatch.setattr(microsoft, "identity", oidc)
+    with respx.mock(assert_all_called=False) as mocked:
+        token = mocked.post(TOKEN).respond(json={"access_token": "access", "refresh_token": "refresh", "id_token": "oidc", "scope": "openid Mail.Send Mail.Read"})
+        start = client.post(path + "/start", json={}, headers=headers(client))
+        args = parse_qs(urlsplit(start.json()["url"]).query)
+        callback = client.get(path + "/callback", params={"state": args["state"][0], "code": "auth-code"}, follow_redirects=False)
+        assert callback.status_code == 302 and callback.headers["location"].endswith("conectado")
+        submitted = parse_qs(token.calls.last.request.content.decode())
+        assert pkce(submitted["code_verifier"][0]) == args["code_challenge"][0]
+        row = client.get(API).json()["accounts"][0]
+        assert row["capabilities"] == []
+        assert "tokens" not in row
+        extra = client.post(path + "/start", json={"account_id": row["id"], "capabilities": ["files"]}, headers=headers(client))
+        granted = parse_qs(urlsplit(extra.json()["url"]).query)
+        assert set(granted["scope"][0].split()) == microsoft.IDENTITY | {"Files.ReadWrite"}
+        other = account("two@example.com")
+        assert other.post(path + "/start", json={"account_id": row["id"], "capabilities": ["files"]}, headers=headers(other)).status_code == 404
+
+
+def test_429_token_recovery_and_revoke_releases_reservation(dbfx):
+    factory, _ = dbfx
+    client, workspace, recipe, conn = setup(dbfx, expires=1)
+    make_published(factory, recipe, workspace, units=10)
+    with respx.mock(assert_all_called=False) as mocked:
+        refresh = mocked.post(microsoft.LOGIN + f"/{TENANT}/oauth2/v2.0/token")
+        refresh.respond(400, json={"error": "invalid_grant"})
+        prices, _ = graph_files(mocked)
+        prices.side_effect = [httpx.Response(429, headers={"Retry-After": "1"}),
+                              httpx.Response(200, json={"values": [["SKU", "PEN"], ["SERV-1", 100]]})]
+
+        async def scenario():
+            async with saver_for(dbfx) as saver:
+                job = submit(client, recipe, QUOTE)
+                assert await tick(saver, factory)
+                assert get(client, job["id"])["status"] == "connection"
+                with factory() as db:
+                    row = db.get(MicrosoftAccount, conn)
+                    assert not row.tokens
+                    row.tokens = seal({"access_token": "reconnected", "refresh_token": "new"})
+                    row.status, row.expires = "connected", int(time.time()) + 1000
+                    db.commit()
+                assert decide(client, job["id"], "resume").status_code == 200
+                assert await tick(saver, factory)
+                assert get(client, job["id"])["status"] == "retry"
+                response = client.delete(f"{API}/accounts/{conn}", headers=headers(client))
+                assert response.status_code == 200
+                assert get(client, job["id"])["status"] == "cancelled"
+                with factory() as db:
+                    assert db.get(MicrosoftAccount, conn).tokens is None
+                    assert db.get(Workspace, workspace).balance_cents == 1000
+                    assert db.get(CommerceUsage, job["id"]).status == "released"
+
+        asyncio.run(scenario())
+
+
+def test_calendar_approval_overlap_and_call_scope(dbfx):
+    factory, _ = dbfx
+    client, workspace, recipe, _ = setup(dbfx)
+    make_published(factory, recipe, workspace)
+    comp = account("two@example.com")
+    foreign = activate(factory, "two@example.com")
+    with factory() as db:
+        db.add(ToolCredential(workspace_id=foreign, token_hash=digest("two-key"), token=seal({"value": "two-key"})))
+        db.commit()
+    call = {key: value for key, value in QUOTE.items() if key != "kind"}
+    call |= {"agent_id": "agent-one", "conversation_id": "conv_test_01"}
+    url = f"/agent-tools/{workspace}/commercial/quote"
+    assert client.post(url, json=call, headers={"X-VOZ-Tool-Key": "two-key"}).status_code == 401
+    assert comp.post(url, json={**call, "agent_id": "agent-two"}, headers={"X-VOZ-Tool-Key": "voice-test"}).status_code == 403
+    with factory() as db:
+        work = db.get(Workspace, workspace)
+        work.balance_cents = 0
+        db.commit()
+    assert client.post(url, json=call, headers={"X-VOZ-Tool-Key": "voice-test"}).status_code == 402
+
+    tomorrow = (datetime.now(LIMA) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+    body = {"kind": "meeting_create", "email": "test@example.com", "title": "Cita de prueba",
+            "start": tomorrow.isoformat(), "end": (tomorrow + timedelta(minutes=30)).isoformat()}
+    with respx.mock(assert_all_called=False) as mocked:
+        events = mocked.get(GRAPH + "/me/calendars/calendar/calendarView")
+        add = mocked.post(GRAPH + "/me/calendars/calendar/events").respond(201, json={"id": "made"})
+        events.side_effect = [httpx.Response(200, json={"value": []}),
+                              httpx.Response(200, json={"value": [{"id": "made", "showAs": "busy"}]})]
+
+        async def scenario():
+            async with saver_for(dbfx) as saver:
+                one = submit(client, recipe, body)
+                two = submit(client, recipe, body)
+                assert one["status"] == two["status"] == "approval" and add.call_count == 0
+                assert decide(client, one["id"], "approve").status_code == 200
+                assert decide(client, two["id"], "approve").status_code == 200
+                if dbfx[1]:
+                    await asyncio.gather(tick(saver, factory), tick(saver, factory))
+                else:
+                    await tick(saver, factory)
+                    await tick(saver, factory)
+                rows = [get(client, item["id"]) for item in (one, two)]
+                for row in rows:
+                    if row["status"] == "retry":
+                        overdue(factory, row["id"])
+                        await tick(saver, factory)
+                rows = [get(client, item["id"]) for item in (one, two)]
+                assert {row["status"] for row in rows} == {"done", "failed"}, rows
+                assert add.call_count == 1
+                assert next(row for row in rows if row["status"] == "failed")["error"] == "horario_ocupado"
+
+        asyncio.run(scenario())
+
+
+def test_entra_oidc_requires_signature_issuer_audience_nonce(monkeypatch):
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from fastapi import HTTPException
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    wrong_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key())) | {
+        "kid": "test-key", "issuer": microsoft.LOGIN + "/{tenantid}/v2.0",
+    }
+    monkeypatch.setattr(settings(), "microsoft_client_id", "test-client")
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", lambda _: {"keys": [jwk]})
+    microsoft.signing_keys.cache_clear()
+    try:
+        stamp = int(time.time())
+        claims = {
+            "tid": TENANT, "oid": OID, "aud": "test-client", "sub": "sub",
+            "iss": f"{microsoft.LOGIN}/{TENANT}/v2.0",
+            "nonce": "expected", "exp": stamp + 60, "iat": stamp, "nbf": stamp,
+        }
+
+        def signed(changes=None, signing_key=key):
+            return jwt.encode(claims | (changes or {}), signing_key, algorithm="RS256", headers={"kid": "test-key"})
+
+        assert asyncio.run(microsoft.identity(signed(), "expected"))[:2] == (TENANT, OID)
+        cases = [
+            signed({"iss": "https://other.example/"}), signed({"aud": "wrong"}),
+            signed({"nonce": "wrong"}), signed(signing_key=wrong_key), signed({"exp": stamp - 1}),
+        ]
+        for invalid in cases:
+            with pytest.raises(HTTPException, match="Microsoft no confirmó"):
+                asyncio.run(microsoft.identity(invalid, "expected"))
+    finally:
+        microsoft.signing_keys.cache_clear()
+
+
+def test_voice_activation_and_scoped_retry(dbfx):
+    factory, _ = dbfx
+    client, workspace, recipe, _ = setup(dbfx)
+    make_published(factory, recipe, workspace)
+    with factory() as db:
+        credential = db.get(ToolCredential, workspace)
+        credential.tool_id = "legacy-tool"
+        credential.secret_id = "secret-reference"
+        db.commit()
+
+    with respx.mock() as mock:
+        create_tool = mock.post("https://api.elevenlabs.io/v1/convai/tools").mock(side_effect=[httpx.Response(200, json={"id": "typed-quote"}), httpx.Response(200, json={"id": "typed-status"})])
+        patch = mock.patch("https://api.elevenlabs.io/v1/convai/agents/agent-one").respond(json={})
+        response = client.post(f"{API}/recipes/{recipe}/activate", json={}, headers=headers(client))
+        assert response.status_code == 200, response.text
+        config = json.loads(create_tool.calls.last.request.content)["tool_config"]
+        assert config["api_schema"]["request_headers"] == {"X-VOZ-Tool-Key": {"secret_id": "secret-reference"}}
+        properties = config["api_schema"]["request_body_schema"]["properties"]
+        assert properties["agent_id"]["dynamic_variable"] == "system__current_agent_id"
+        assert properties["conversation_id"]["dynamic_variable"] == "system__conversation_id"
+        assert json.loads(patch.calls.last.request.content)["conversation_config"]["agent"]["prompt"]["tool_ids"] == [
+            "legacy-tool", "typed-quote", "typed-status",
+        ]
+
+    body = {k: v for k, v in QUOTE.items() if k != "kind"}
+    body |= {"agent_id": "agent-one", "conversation_id": "conv_test_activation"}
+    route = f"/agent-tools/{workspace}/commercial/quote"
+    credential = {"X-VOZ-Tool-Key": "voice-test"}
+    first = client.post(route, json=body, headers=credential)
+    again = client.post(route, json=body, headers=credential)
+    assert first.status_code == again.status_code == 202
+    assert first.json()["job_id"] == again.json()["job_id"]
+    with factory() as db:
+        job = db.get(CommerceJob, first.json()["job_id"])
+        assert job.call_id == body["conversation_id"] and job.status == "queued"
+
+
+def test_postgres_reservation_contention(dbfx):
+    from concurrent.futures import ThreadPoolExecutor
+
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requiere bloqueos PostgreSQL.")
+    client, workspace, recipe, _ = setup(dbfx)
+    make_published(factory, recipe, workspace, units=700)
+
+    def create():
+        response = client.post(API + "/jobs", headers=headers(client), json={
+            "recipe_id": recipe, "request_id": str(uuid4()), "action": QUOTE,
+        })
+        return response.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(lambda _: create(), range(2))) == [202, 402]
+    with factory() as db:
+        assert db.get(Workspace, workspace).balance_cents == 300
+
+
+def test_pilot_rollout_requires_explicit_workspace_opt_in(dbfx, monkeypatch):
+    factory, _ = dbfx
+    client, workspace, _, _ = setup(dbfx)
+    monkeypatch.setattr(settings(), "microsoft_commerce_pilot_only", True)
+    assert client.get(API).json()["enabled"] is False
+    denied = client.post("/api/v1/oauth/microsoft-tools/start", json={}, headers=headers(client))
+    assert denied.status_code == 403
+    with factory() as db:
+        db.add(CommercePolicy(workspace_id=workspace, enabled=True))
+        db.commit()
+    assert client.get(API).json()["enabled"] is True
+    assert client.post("/api/v1/oauth/microsoft-tools/start", json={}, headers=headers(client)).status_code == 200
+
+
+def test_voice_actions_require_approval_and_call_scoped_status(dbfx):
+    from voz.db import CommerceRecipe
+    factory, _ = dbfx
+    client, workspace, recipe, _ = setup(dbfx)
+    make_published(factory, recipe, workspace)
+    with factory() as db:
+        row = db.get(CommerceRecipe, recipe)
+        config = json.loads(row.config)
+        config["voice_tools"] = ["quote", "mail", "meeting_update", "meeting_cancel", "contact_create", "lead"]
+        row.config = json.dumps(config)
+        db.commit()
+    identity = {"agent_id":"agent-one", "conversation_id":"conv_extended_actions"}
+    credentials = {"X-VOZ-Tool-Key":"voice-test"}
+    path = f"/agent-tools/{workspace}/commercial/"
+    quote = client.post(path + "quote", json={**identity, **{k:v for k,v in QUOTE.items() if k != "kind"}}, headers=credentials)
+    assert quote.status_code == 202
+    reference = quote.json()["job_id"]
+    checked = client.post(path + "status", json={**identity, "job_id":reference}, headers=credentials)
+    assert checked.status_code == 200 and checked.json()["status"] == "queued"
+    other = client.post(path + "status", json={**identity, "conversation_id":"conv_another_caller", "job_id":reference}, headers=credentials)
+    assert other.status_code == 404
+    with factory() as db:
+        db.get(CommerceJob, reference).result = seal({"generated_docx":True, "generated_pdf":True})
+        db.commit()
+    actions = [
+        ("contacts/contact_create", {"email":"test@example.com", "name":"Prueba"}),
+        ("contacts/lead", {"email":"test@example.com", "name":"Prueba", "reason":"Visita técnica"}),
+        ("meeting_cancel", {"appointment_id":str(uuid4())}),
+        ("meeting_update", {"appointment_id":str(uuid4()), "start":"2030-01-02T10:00:00-05:00", "end":"2030-01-02T11:00:00-05:00"}),
+        ("mail", {"document_job":reference, "email":"test@example.com", "subject":"Cotización", "message":"Documento solicitado", "formats":["pdf"]}),
+    ]
+    for kind, payload in actions:
+        response = client.post(path + kind, json={**identity, **payload}, headers=credentials)
+        assert response.status_code == 202, response.text
+        assert response.json()["status"] == "approval"
+        retry = client.post(path + kind, json={**identity, **payload}, headers=credentials)
+        assert retry.json()["job_id"] == response.json()["job_id"]
+    invalid = client.post(path + "contacts/contact_create", json={**identity, "email":"test@example.com"}, headers=credentials)
+    assert invalid.status_code == 422
+
+
+def test_starter_kit_is_private_and_template_is_renderable(dbfx):
+    import csv
+    from zipfile import ZipFile
+    from voz.commerce_actions import render
+    client = account()
+    response = client.get(API + "/starter-kit")
+    assert response.status_code == 200
+    assert "no-store" in response.headers["cache-control"]
+    with ZipFile(BytesIO(response.content)) as archive:
+        raw = archive.read("plantilla-cotizacion.docx")
+        filled = render(raw, {marker:"Prueba" for marker in MARKERS})
+        assert "{{" not in " ".join(p.text for p in Document(BytesIO(filled)).paragraphs)
+        rows = list(csv.DictReader(archive.read("precios-ejemplo.csv").decode().splitlines()))
+        assert rows[0]["SKU"].startswith("EJEMPLO-")

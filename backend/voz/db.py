@@ -42,6 +42,14 @@ class Workspace(Base):
     balance_cents: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class ObAuthIdentity(Base):
+    __tablename__ = "ob_auth_identities"
+    issuer: Mapped[str] = mapped_column(String(255), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), unique=True)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
 class Session(Base):
     __tablename__ = "sessions"
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -166,3 +174,94 @@ SessionLocal = sessionmaker(engine, expire_on_commit=False)
 def get_db():
     with SessionLocal() as db:
         yield db
+
+
+class MicrosoftAccount(Base):
+    __tablename__ = "microsoft_accounts"
+    __table_args__ = (UniqueConstraint("workspace_id", "tenant_id", "object_id"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    tenant_id: Mapped[str] = mapped_column(String(36))
+    object_id: Mapped[str] = mapped_column(String(36))
+    label: Mapped[str] = mapped_column(String(320))
+    tokens: Mapped[str | None] = mapped_column(Text)
+    scopes: Mapped[str] = mapped_column(Text, default="")
+    expires: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="connected")
+
+
+class CommercePolicy(Base):
+    __tablename__ = "commerce_policies"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    daily_limit: Mapped[int] = mapped_column(Integer, default=40)
+    premium_units: Mapped[int] = mapped_column(Integer, default=0)
+    published_id: Mapped[str | None] = mapped_column(String(36))
+    agent_id: Mapped[str | None] = mapped_column(String(120))
+    tool_ids: Mapped[str | None] = mapped_column(Text)
+
+
+class CommerceRecipe(Base):
+    __tablename__ = "commerce_recipes"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("microsoft_accounts.id"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    config: Mapped[str] = mapped_column(Text)
+    template_hash: Mapped[str | None] = mapped_column(String(64))
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class CommerceJob(Base):
+    __tablename__ = "commerce_jobs"
+    __table_args__ = (UniqueConstraint("workspace_id", "request_key"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    recipe_id: Mapped[str] = mapped_column(ForeignKey("commerce_recipes.id"), index=True)
+    request_key: Mapped[str] = mapped_column(String(100))
+    input_hash: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(24))
+    input: Mapped[str] = mapped_column(Text)
+    result: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_at: Mapped[int] = mapped_column(Integer, default=0)
+    lease: Mapped[str | None] = mapped_column(String(36))
+    lease_until: Mapped[int] = mapped_column(Integer, default=0)
+    effect: Mapped[str | None] = mapped_column(String(40))
+    error: Mapped[str | None] = mapped_column(String(80))
+    agent_id: Mapped[str | None] = mapped_column(String(120))
+    call_id: Mapped[str | None] = mapped_column(String(120))
+    approved_by: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+    expires: Mapped[int] = mapped_column(Integer)
+    updated: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+    finished: Mapped[int | None] = mapped_column(Integer)
+
+
+class CommerceAudit(Base):
+    __tablename__ = "commerce_audit"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("commerce_jobs.id"), index=True)
+    event: Mapped[str] = mapped_column(String(80))
+    time: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class CommerceDocument(Base):
+    __tablename__ = "commerce_documents"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    job_id: Mapped[str] = mapped_column(ForeignKey("commerce_jobs.id"), primary_key=True)
+    format: Mapped[str] = mapped_column(String(4), primary_key=True)
+    content: Mapped[str] = mapped_column(Text)
+
+
+class CommerceUsage(Base):
+    __tablename__ = "commerce_usage"
+    job_id: Mapped[str] = mapped_column(ForeignKey("commerce_jobs.id"), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    call_id: Mapped[str | None] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(24), default="premium_action")
+    units: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(20), default="reserved")

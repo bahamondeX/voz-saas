@@ -1,0 +1,18 @@
+services:
+  commerce-worker:
+    image: ${VOZ_API_IMAGE:-deploy-api}
+    build: ../backend
+    env_file: .env
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+psycopg://voz:${POSTGRES_PASSWORD}@db:5432/voz
+    command: ["/app/.venv/bin/python", "-m", "voz.commerce_worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 192m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]

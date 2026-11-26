@@ -34,3 +34,51 @@ test('proxy preserves CSRF, protects internal credential and never follows provi
     assert.equal(r.headers.get('location'),'https://accounts.google.com/');
   }finally{globalThis.fetch=real;}
 });
+test('OB Auth callback forwards both SDK cookies and keeps the response private', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(String(url), 'https://api.example.com/auth/callback?code=ticket&state=state');
+    assert.equal(options.redirect, 'manual');
+    assert.equal(options.headers.get('cookie'), 'ob-state=browser');
+    assert.equal(options.headers.get('x-voz-proxy-secret'), null);
+    const headers = new Headers({ Location: '/acceder' });
+    headers.append('Set-Cookie', 'ob-state=; Path=/; Max-Age=0');
+    headers.append('Set-Cookie', 'ob-session=sealed; Path=/; Secure; HttpOnly');
+    return new Response(null, { status: 303, headers });
+  });
+  const request = new Request('https://voz.test/auth/callback?code=ticket&state=state', {
+    headers: { Cookie: 'ob-state=browser', 'X-VOZ-Proxy-Secret': 'caller-supplied' },
+  });
+  const response = await worker.fetch(request, { VOZ_API_ORIGIN: 'https://api.example.com' });
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get('location'), '/acceder');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.getSetCookie().length, 2);
+});
+
+test('document preview forwards multipart CSRF and returns the download intact', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(String(url), 'https://api.example.com/api/v1/document-lab/docx');
+    assert.equal(options.headers.get('x-voz-request'), '1');
+    assert.equal(options.headers.get('origin'), 'https://voz.test');
+    assert.equal(options.headers.get('x-voz-proxy-secret'), 'server-only');
+    assert.equal(options.headers.get('authorization'), null);
+    const proxied = new Request(url, { ...options, duplex: 'half' });
+    const form = await proxied.formData();
+    assert.equal(form.get('payload'), '{"client":"Example"}');
+    assert.equal(await form.get('template').text(), 'fixture');
+    return new Response(new Uint8Array([0x50, 0x4b]), { headers: {
+      'Content-Disposition': 'attachment; filename="borrador-cotizacion.docx"',
+      'X-VOZ-Total': '236.00',
+    } });
+  });
+  const body = new FormData();
+  body.set('payload', '{"client":"Example"}');
+  body.set('template', new Blob(['fixture']), 'plantilla.docx');
+  const request = new Request('https://voz.test/api/v1/document-lab/docx', { method: 'POST',
+    body, headers: { Origin: 'https://voz.test', 'X-VOZ-Request': '1', Authorization: 'caller-input' } });
+  const response = await worker.fetch(request, { VOZ_API_ORIGIN: 'https://api.example.com', VOZ_PROXY_SECRET: 'server-only' });
+  assert.equal(response.headers.get('x-voz-total'), '236.00');
+  assert.match(response.headers.get('content-disposition'), /borrador-cotizacion/);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new Uint8Array([0x50, 0x4b]));
+});

@@ -1,14 +1,17 @@
-// Built Vue preview with a first-party proxy to the local FastAPI server. No live credentials required.
+// Built Vue preview with first-party proxies to FastAPI and the optional Nitro auth server.
 import {createServer,request as proxyRequest} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 const root=resolve('frontend/.output/public');
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.png':'image/png'};
+const authPaths=new Set(['/auth/login','/auth/callback','/auth/session','/auth/logout']);
 createServer(async(req,res)=>{
   const url=new URL(req.url,'http://localhost:3000');
-  if(url.pathname.startsWith('/api/v1/')){
-    const upstream=proxyRequest({hostname:'127.0.0.1',port:8000,path:url.pathname+url.search,method:req.method,headers:req.headers},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res);});
-    upstream.on('error',()=>{res.writeHead(503,{'Content-Type':'application/json'});res.end(JSON.stringify({detail:'Inicia la API local en el puerto 8000.'}));});
+  const auth=authPaths.has(url.pathname);
+  if(auth || url.pathname.startsWith('/api/v1/')){
+    const port=auth?3001:8000;
+    const upstream=proxyRequest({hostname:'127.0.0.1',port,path:url.pathname+url.search,method:req.method,headers:req.headers},r=>{res.writeHead(r.statusCode,r.headers);r.pipe(res);});
+    upstream.on('error',()=>{res.writeHead(503,{'Content-Type':'application/json'});res.end(JSON.stringify({detail:auth?'Inicia Nitro en el puerto 3001.':'Inicia la API local en el puerto 8000.'}));});
     req.pipe(upstream);return;
   }
   try{
