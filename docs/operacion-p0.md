@@ -1,6 +1,6 @@
 # Operación y aceptación P0
 
-Producción comprobada el 26 de noviembre de 2026. GitHub `main` y el manifiesto de Lightsail apuntaban a `71f15833f2b1dcd3fb03fb59c9de514068163ca0`. Sites tenía la versión pública 19. Se verificó un respaldo fresco comprimido en `/opt/voz/backups/p0-continuity-20261126.L8zO6K` con `sha256sum -c` y el catálogo de `pg_restore --list`. Incluye manifiesto, configuraciones no secretas e IDs de las imágenes. Renovar el respaldo inmediatamente antes de una publicación aprobada.
+P0 publicado el 26 de noviembre de 2026: API `966b329e80d715c2bb71ec64eb0f825f4103ac1f` y Sites 20. El estado anterior era `71f1583` y Sites 19. El respaldo del corte, validado con `pg_restore --list`, está en `/opt/voz/backups/p0-cutover-1795739129`; contiene datos y configuraciones privadas y permanece únicamente en AWS. El registro de aceptación, cuotas, imágenes y límites observados está en [aceptacion-p0-20261126.md](aceptacion-p0-20261126.md). Renovar el respaldo inmediatamente antes de otra publicación.
 
 ## Entorno de aceptación aislado
 
@@ -13,7 +13,7 @@ Usar `deploy/acceptance.compose.yml` en un host de laboratorio. Caddy termina HT
 
 ## Registro de la aceptación
 
-Registrar en el entorno de laboratorio fecha, commit, versión, comprobación esperada y observada, sin credenciales. Usar IDs de laboratorio y solo los dígitos del número necesarios para comprobar igualdad. Los siguientes recorridos siguen pendientes de ejecución real con los accesos autorizados.
+Registrar fecha, commit, versión, comprobación esperada y observada, sin credenciales. Usar IDs de laboratorio y solo los dígitos del número necesarios para comprobar igualdad. Los recorridos principales de acceso, archivo, preview, llamada y pago con continuidad se completaron en el registro fechado. La matriz siguiente sirve para nuevas aceptaciones; calendario real, devoluciones reales y aplicaciones pendientes no se dan por probados por ese resultado.
 
 | Recorrido | Datos a conservar |
 | --- | --- |
