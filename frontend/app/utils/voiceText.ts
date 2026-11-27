@@ -1,80 +1,60 @@
-// Translate catalogue descriptors, never the speaker's identifying name or voice ID.
-const phrases: Record<string, string> = {
-  'wise-speaking':'de tono sabio', 'contact center':'atención al cliente',
-  'customer service':'atención al cliente', 'customer support':'soporte al cliente',
-  'middle aged':'de mediana edad', 'middle-aged':'de mediana edad',
-  'young adult':'adulto joven', 'old man':'hombre mayor', 'old woman':'mujer mayor',
-  'well spoken':'de buena dicción', 'well-spoken':'de buena dicción',
-  'deep voiced':'de voz grave', 'deep-voiced':'de voz grave',
-  'text to speech':'síntesis de voz', 'latin american':'latinoamericano',
-  'latin-american':'latinoamericano', 'standard american':'estadounidense estándar',
-  'standard british':'británico estándar', 'southern american':'del sur de Estados Unidos',
-  'peninsular':'peninsular', 'argentine':'argentino', 'argentinian':'argentino',
-  'american':'estadounidense', 'british':'británico', 'australian':'australiano',
-  'canadian':'canadiense', 'irish':'irlandés', 'scottish':'escocés', 'welsh':'galés',
-  'indian':'indio', 'south african':'sudafricano', 'new zealand':'neozelandés',
-  'mexican':'mexicano', 'peruvian':'peruano', 'colombian':'colombiano',
-  'chilean':'chileno', 'venezuelan':'venezolano', 'cuban':'cubano',
-  'dominican':'dominicano', 'puerto rican':'puertorriqueño', 'castilian':'castellano',
-  'brazilian':'brasileño', 'portuguese':'portugués', 'spanish':'español',
-  'english':'inglés', 'french':'francés', 'german':'alemán', 'italian':'italiano',
-  'neutral':'neutral', 'friendly':'amigable', 'soft':'suave', 'rapid':'rápido',
-  'persuasive':'persuasivo', 'warm':'cálido', 'clear':'claro', 'polite':'cortés',
-  'cheerful':'alegre', 'calm':'tranquilo', 'serious':'serio', 'narrative':'narrativo',
-  'upbeat':'animado', 'dynamic':'dinámico', 'hurried':'apresurado',
-  'intimidating':'intimidante', 'mocking':'burlón', 'sarcastic':'sarcástico',
-  'rich':'de timbre rico', 'natural':'natural', 'melodic':'melódico',
-  'pleasant':'agradable', 'bright':'brillante', 'young':'joven', 'youthful':'juvenil',
-  'catchy':'cautivador', 'nasal':'nasal', 'reflective':'reflexivo',
-  'corporate':'corporativo', 'elegant':'elegante', 'confident':'seguro',
-  'balanced':'equilibrado', 'sweet':'dulce', 'deep':'grave', 'smooth':'fluido',
-  'energetic':'enérgico', 'professional':'profesional', 'conversational':'conversacional',
-  'expressive':'expresivo', 'engaging':'atractivo', 'authentic':'auténtico',
-  'authoritative':'con autoridad', 'soothing':'relajante', 'gentle':'delicado',
-  'mature':'maduro', 'powerful':'potente', 'strong':'fuerte', 'bold':'audaz',
-  'crisp':'nítido', 'resonant':'resonante', 'raspy':'rasposo', 'husky':'ronco',
-  'gravelly':'áspero', 'hoarse':'ronco', 'breathy':'de tono susurrante',
-  'airy':'etéreo', 'silky':'sedoso', 'velvety':'aterciopelado', 'seductive':'seductor',
-  'sensual':'sensual', 'emotional':'emotivo', 'empathetic':'empático',
-  'reassuring':'reconfortante', 'trustworthy':'confiable', 'reliable':'fiable',
-  'approachable':'cercano', 'charming':'encantador', 'charismatic':'carismático',
-  'casual':'informal', 'relaxed':'relajado', 'easygoing':'desenvuelto',
-  'assertive':'asertivo', 'direct':'directo', 'articulate':'de buena dicción',
-  'articulated':'bien articulado', 'intelligent':'inteligente', 'wise':'sabio',
-  'thoughtful':'reflexivo', 'sincere':'sincero', 'honest':'honesto',
-  'optimistic':'optimista', 'positive':'positivo', 'happy':'feliz',
-  'excited':'entusiasmado', 'enthusiastic':'entusiasta', 'passionate':'apasionado',
-  'playful':'juguetón', 'fun':'divertido', 'funny':'gracioso', 'humorous':'humorístico',
-  'witty':'ingenioso', 'quirky':'peculiar', 'dramatic':'dramático', 'epic':'épico',
-  'cinematic':'cinematográfico', 'mysterious':'misterioso', 'dark':'oscuro',
-  'intense':'intenso', 'gritty':'rudo', 'tough':'duro', 'rough':'áspero',
-  'angry':'enfadado', 'sad':'triste', 'robotic':'robótico', 'robot':'robot',
-  'realistic':'realista', 'lifelike':'realista', 'versatile':'versátil',
-  'flexible':'flexible', 'expressiveness':'expresividad', 'storytelling':'narración de historias',
-  'storyteller':'narrador de historias', 'narrator':'narrador', 'narration':'narración',
-  'audiobook':'audiolibro', 'audiobooks':'audiolibros', 'podcast':'pódcast',
-  'podcasts':'pódcast', 'advertising':'publicidad', 'commercial':'comercial',
-  'commercials':'anuncios', 'explainer':'explicativo', 'educational':'educativo',
-  'informative':'informativo', 'inspiring':'inspirador', 'inspirational':'inspirador',
-  'motivational':'motivador', 'meditation':'meditación', 'documentary':'documental',
-  'news':'noticias', 'newsreader':'presentador de noticias', 'presenter':'presentador',
-  'announcer':'locutor', 'voiceover':'locución', 'voice-over':'locución',
-  'voice':'voz', 'tone':'tono', 'accent':'acento', 'female':'femenino',
-  'male':'masculino', 'woman':'mujer', 'man':'hombre', 'boy':'niño', 'girl':'niña',
-  'child':'infantil', 'elderly':'de edad avanzada', 'old':'mayor',
-  'low':'bajo', 'high':'alto', 'pitched':'de tono', 'fast':'rápido', 'slow':'lento',
-  'loud':'fuerte', 'quiet':'tenue', 'whisper':'susurro', 'whispering':'susurrante',
-  'whispery':'susurrante', 'singing':'cantado', 'singer':'cantante',
-  'standard':'estándar', 'regional':'regional', 'international':'internacional',
-  'perfect':'ideal', 'ideal':'ideal', 'premium':'prémium', 'quality':'calidad',
-  'and':'y', 'with':'con', 'for':'para', 'of':'de', 'a':'un', 'an':'un',
+export type VoiceLanguage = { language: string; accent?: string; locale?: string };
+export type CatalogVoice = {
+  id: string;
+  name: string;
+  languages: VoiceLanguage[];
+  descriptionEs?: string | null;
+  description?: string | null;
+  labels?: Record<string, string>;
+  previewUrl?: string | null;
 };
-const escapePattern = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const pattern = new RegExp('\\b(' + Object.keys(phrases).sort((a,b)=>b.length-a.length).map(escapePattern).join('|') + ')\\b', 'gi');
-export function spanishVoiceDescription(text: string) {
-  return text.replace(pattern, word => phrases[word.toLowerCase()] ?? word);
+
+const languages = new Intl.DisplayNames(['es'], { type: 'language', fallback: 'none' });
+const regions = new Intl.DisplayNames(['es'], { type: 'region', fallback: 'none' });
+const accents: Record<string, string> = {
+  'latin american': 'Acento latinoamericano', mexican: 'Acento mexicano', peruvian: 'Acento peruano',
+  colombian: 'Acento colombiano', castilian: 'Acento castellano', american: 'Acento estadounidense',
+  british: 'Acento británico', australian: 'Acento australiano', brazilian: 'Acento brasileño',
+  neutral: 'Acento neutro', standard: 'Acento estándar',
+};
+const useCases: Record<string, string> = {
+  conversational: 'para conversación', informative_educational: 'para contenido educativo e informativo',
+  narrative_story: 'para narraciones', advertisement: 'para anuncios', social_media: 'para redes sociales',
+  entertainment_tv: 'para entretenimiento', characters_animation: 'para personajes y animación',
+};
+const descriptors: Record<string, string> = {
+  calm: 'tranquilo', casual: 'informal', professional: 'profesional', upbeat: 'animado',
+  formal: 'formal', confident: 'seguro', mature: 'maduro', chill: 'relajado', rough: 'áspero',
+  sassy: 'atrevido', hyped: 'entusiasta', crisp: 'nítido', classy: 'elegante', cute: 'tierno',
+};
+
+export function languageName(code: string) {
+  try {
+    const name = languages.of(code) || code;
+    return name.charAt(0).toLocaleUpperCase('es') + name.slice(1);
+  }
+  catch { return code; }
 }
-export function spanishVoiceName(name: string) {
-  const split = name.match(/^(.*?)\s+[-–—|]\s+(.+)$/);
-  return split?.[1] && split[2] ? `${split[1]} — ${spanishVoiceDescription(split[2])}` : name;
+
+export function languageLabel({ language, accent, locale }: VoiceLanguage) {
+  let region = '';
+  let regionName = '';
+  try {
+    region = locale ? (new Intl.Locale(locale).region || '') : '';
+    regionName = region ? (regions.of(region) || '') : '';
+  } catch { /* provider locale is optional */ }
+  const flag = /^[A-Z]{2}$/.test(region)
+    ? String.fromCodePoint(...Array.from(region, char => 127397 + char.charCodeAt(0)))
+    : '🌐';
+  const variant = regionName || accents[accent?.trim().toLowerCase() || ''];
+  return { flag, text: [languageName(language), variant].filter(Boolean).join(' · ') };
+}
+
+export function voiceDescription(voice: CatalogVoice) {
+  if (voice.descriptionEs) return voice.descriptionEs;
+  const tone = descriptors[voice.labels?.descriptive || ''];
+  const use = useCases[voice.labels?.use_case || ''];
+  if (tone) return 'Voz de estilo ' + tone + (use ? ', ' + use : '') + '.';
+  if (use) return 'Voz ' + use + '.';
+  return 'Escucha la muestra para conocer su tono y ritmo.';
 }

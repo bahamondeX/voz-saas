@@ -19,7 +19,7 @@ export async function apiResponse(path: string, options: { method?: string; body
   return response;
 }
 
-export async function api<T = any>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T = any>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const response = await apiResponse(path, options);
   return response.json().catch(() => ({ detail: 'El servicio no está disponible. Inténtalo en unos minutos.' }));
 }

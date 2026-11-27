@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { AudioLines, Bot, Clock3, Wallet, UserRound, Phone, ArrowUpRight, ExternalLink, RefreshCw, LoaderCircle, ShieldCheck, Users, X } from 'lucide-vue-next';
+import { AudioLines, Bot, Clock3, Wallet, UserRound, Phone, ArrowUpRight, ExternalLink, RefreshCw, LoaderCircle, ShieldCheck, Users, X, Mic, Volume2 } from 'lucide-vue-next';
 import { createAuthClient, type AuthUser } from '@oscarbahamonde/auth/core';
-import { spanishVoiceDescription, spanishVoiceName } from '~/utils/voiceText';
+import { languageLabel, languageName, voiceDescription, type CatalogVoice } from '~/utils/voiceText';
 
 type Profile = {
   business: string; assistant: string; segment: string; greeting: string; services: string;
@@ -10,8 +10,9 @@ type Profile = {
 type Connection = { id: string; name: string; description: string; available: boolean; connected: boolean };
 type PhoneNumber = { number: string; status: string; monthlyCents: number;
   service: { mode: string | null; state: string; retainUntil: number | null; renewAt: number | null } };
-type Quote = { quote: string; number: string; monthlyCents: number; minutePen: string; locality?: string; expires: number; includedInTrial?: boolean };
-type Voice = { id: string; name: string; languages: { language: string; accent?: string; locale?: string }[]; previewUrl?: string };
+type Quote = { quote: string; number: string; monthlyCents: number; minutePen: string; locality?: string;
+  expires: number; includedInTrial?: boolean; chargeTodayCents?: number; estimatedRenewAt?: number };
+type CatalogView = 'voices' | 'numbers' | 'confirm';
 type Rates = { minutePen: string; meteringEnabled: boolean; billingRule: string };
 type Billing = {
   available: boolean; live: boolean; reason?: string;
@@ -40,7 +41,7 @@ const menu = [
 const steps = ['Número', 'Configuración y voz', 'Archivos', 'Aplicaciones', 'Prueba web', 'Activación'];
 const route = useRoute();
 const tab = ref<Tab>('agente');
-const step = ref(1);
+const step = ref(2);
 const state = ref<State>();
 const profile = ref<Profile>();
 const identity = ref<AuthUser | null>(null);
@@ -58,19 +59,39 @@ const paymentConsent = ref(false);
 const checkoutRequests = new Map<number, string>();
 const area = ref('');
 const contains = ref('');
-const inventory = ref<Quote[]>([]);
-const numberCursor = ref<string | null>(null);
-const searched = ref(false);
 const quote = ref<Quote>();
 const consent = ref(false);
 const tested = ref(false);
 const voiceSearch = ref('');
-const voiceLanguage = ref('es');
-const voices = ref<Voice[]>([]);
-const voiceCursor = ref<string | null>(null);
-const selectedVoiceName = ref('');
-const sample = ref<HTMLAudioElement>();
+const voiceLanguage = ref('');
+const voiceLanguages = ref<string[]>([]);
+const selectedVoice = ref<CatalogVoice>();
+const sample = shallowRef<HTMLAudioElement>();
 const playing = ref('');
+const sampleError = ref('');
+const catalogView = ref<CatalogView>('voices');
+const catalogDialog = ref<HTMLDialogElement>();
+const catalogTitle = ref<HTMLElement>();
+const catalogBody = ref<HTMLElement>();
+const purchaseError = ref('');
+const unavailableNumbers = ref(new Set<string>());
+let catalogTrigger: HTMLElement | null = null;
+
+const voiceCatalog = useCursorCatalog<CatalogVoice>(async (cursor, signal) => {
+  const params = new URLSearchParams({ search: voiceSearch.value, language: voiceLanguage.value });
+  if (cursor) params.set('cursor', cursor);
+  const data = await api<{ voices: CatalogVoice[]; languages?: string[]; nextCursor: string | null }>('voices?' + params, { signal });
+  if (!signal.aborted && data.languages) voiceLanguages.value = data.languages;
+  return { items: data.voices, nextCursor: data.nextCursor };
+});
+const numberCatalog = useCursorCatalog<Quote>(async (cursor, signal) => {
+  const params = new URLSearchParams({ country: 'US', area: area.value, contains: contains.value });
+  if (cursor) params.set('cursor', cursor);
+  const data = await api<{ numbers: Quote[]; nextCursor: string | null }>('numbers/search?' + params, { signal });
+  return { items: data.numbers, nextCursor: data.nextCursor };
+});
+const visibleCatalog = computed(() => catalogView.value === 'voices' ? voiceCatalog : numberCatalog);
+watch(() => [catalogView.value, visibleCatalog.value.pageNumber.value], () => { if (catalogBody.value) catalogBody.value.scrollTop = 0; });
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let savedDraft = '';
 let write = Promise.resolve();
@@ -81,22 +102,15 @@ const activeNumber = computed(() => state.value?.numbers.find(item => item.statu
 const service = computed(() => activeNumber.value?.service);
 const dateLabel = (stamp:number) => new Date(stamp*1000).toLocaleDateString('es-PE',{timeZone:'America/Lima'});
 const validAmount = computed(() => Number.isInteger(amount.value) && amount.value >= 20 && amount.value <= 5000);
-const names = new Intl.DisplayNames(['es'], { type: 'language', fallback: 'none' });
-const locales = new Intl.DisplayNames(['es'], { type: 'region', fallback: 'none' });
 const soles = (cents: number) => new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(cents / 100);
 const minute = (rate: string) => new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN', maximumFractionDigits: 4 }).format(Number(rate));
 const paymentStatus = (status: string) => ({ creating: 'Preparando', ready: 'Esperando pago', pending: 'Pendiente', rejected: 'Rechazado', cancelled: 'Cancelado', paid: 'Acreditado', reversed: 'Reembolso o disputa', review: 'En revisión' }[status] || 'En revisión');
 const selectedQuoteKey = computed(() => state.value ? 'voz.selected-number.' + state.value.workspaceId : '');
 
-function describeVoice(voice: Voice) {
-  return voice.languages.map(({ language, accent, locale }) => {
-    let localized = language;
-    let region = '';
-    try { localized = names.of(language) || language; } catch { /* provider may return a display label */ }
-    try { const code = locale && new Intl.Locale(locale).region; region = code ? locales.of(code) || '' : ''; } catch { /* locale is optional */ }
-    return [spanishVoiceDescription(localized), region || (accent ? spanishVoiceDescription(accent) : '')].filter(Boolean).join(' · ');
-  }).filter((value, index, values) => values.indexOf(value) === index).join(' / ');
-}
+const chargeToday = computed(() => quote.value?.chargeTodayCents ??
+  (quote.value?.includedInTrial ? 0 : quote.value?.monthlyCents || 0));
+const shortfall = computed(() => Math.max(0, chargeToday.value - (state.value?.balancePenCents || 0)));
+const phoneDisplay = (number: string) => number.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '+1 ($1) $2-$3');
 
 async function load() {
   state.value = await api<State>('state');
@@ -104,6 +118,12 @@ async function load() {
   profile.value = { ...state.value.profile };
   savedDraft = JSON.stringify(profile.value);
   hydrated = true;
+  const voiceId = profile.value.voiceId;
+  if (voiceId) {
+    void api<CatalogVoice>('voices/' + encodeURIComponent(voiceId)).then(voice => {
+      if (profile.value?.voiceId === voiceId) selectedVoice.value = voice;
+    }).catch(() => {});
+  }
   if (selectedQuoteKey.value) {
     try {
       const selection: Quote = JSON.parse(sessionStorage.getItem(selectedQuoteKey.value) || 'null');
@@ -158,42 +178,102 @@ watch(profile, () => {
 }, { deep: true });
 watch(amount, () => { paymentConsent.value = false; });
 
-async function loadVoices(more = false) {
-  const params = new URLSearchParams({ search: voiceSearch.value, language: voiceLanguage.value });
-  if (more && voiceCursor.value) params.set('cursor', voiceCursor.value);
-  const result = await api<{ voices: Voice[]; nextCursor: string | null }>('voices?' + params);
-  voices.value = (more ? voices.value : []).concat(result.voices);
-  voiceCursor.value = result.nextCursor;
-  const selected = voices.value.find(voice => voice.id === profile.value?.voiceId);
-  if (selected) selectedVoiceName.value = selected.name;
+async function openCatalog(view: CatalogView) {
+  const dialog = catalogDialog.value;
+  if (!dialog) return;
+  if (!dialog.open) {
+    catalogTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.showModal();
+  }
+  catalogView.value = view;
+  purchaseError.value = '';
+  if (view === 'voices') voiceCatalog.open();
+  if (view === 'numbers') numberCatalog.open();
+  await nextTick();
+  catalogTitle.value?.focus();
 }
 
-function chooseVoice(voice: Voice) {
+function closeCatalog() {
+  if (busy.value !== 'activate') catalogDialog.value?.close();
+}
+
+function afterCatalogClose() {
+  stopSample();
+  catalogTrigger?.focus();
+}
+
+async function openPreview() {
+  closeCatalog();
+  step.value = 5;
+  await nextTick();
+  document.getElementById('preview-title')?.focus();
+}
+
+function resetVoices(language = voiceLanguage.value) {
+  voiceLanguage.value = language;
+  stopSample();
+  void voiceCatalog.reset();
+}
+
+function stopSample() {
+  const audio = sample.value;
+  sample.value = undefined;
+  playing.value = '';
+  sampleError.value = '';
+  if (!audio) return;
+  audio.pause();
+  audio.removeAttribute('src');
+  audio.load();
+}
+
+async function chooseVoice(voice: CatalogVoice) {
   if (!profile.value) return;
   profile.value.voiceId = voice.id;
-  selectedVoiceName.value = voice.name;
+  selectedVoice.value = voice;
+  await saveDraft().catch(() => {});
 }
 
-async function listen(voice: Voice) {
-  sample.value?.pause();
-  if (playing.value === voice.id) { playing.value = ''; return; }
-  if (!voice.previewUrl) return;
+async function listen(voice: CatalogVoice) {
+  const sameVoice = playing.value === voice.id;
+  stopSample();
+  if (sameVoice || !voice.previewUrl) return;
   const audio = new Audio(voice.previewUrl);
-  audio.onended = () => { if (playing.value === voice.id) playing.value = ''; };
   sample.value = audio;
   playing.value = voice.id;
+  audio.onended = () => { if (sample.value === audio) stopSample(); };
   try { await audio.play(); }
-  catch { playing.value = ''; throw new Error('No pudimos reproducir la muestra de esta voz.'); }
+  catch {
+    if (sample.value !== audio) return;
+    stopSample();
+    sampleError.value = 'No pudimos reproducir esta muestra. Intenta con otra voz o vuelve a escuchar.';
+  }
 }
 
-async function searchNumbers(more = false) {
-  const params = new URLSearchParams({ area: area.value, country: 'US', contains: contains.value });
-  if (!more) { inventory.value = []; numberCursor.value = null; searched.value = false; }
-  if (more && numberCursor.value) params.set('cursor', numberCursor.value);
-  const result = await api<{ numbers: Quote[]; nextCursor: string | null }>('numbers/search?' + params);
-  inventory.value = [...new Map([...inventory.value, ...result.numbers].map(item => [item.number, item])).values()];
-  numberCursor.value = result.nextCursor;
-  searched.value = true;
+function selectCatalogNumber(item: Quote) {
+  selectNumber(item);
+  void openCatalog('confirm');
+}
+
+async function confirmNumber() {
+  purchaseError.value = '';
+  consent.value = true;
+  await run('activate', async () => {
+    try {
+      await activate();
+      catalogDialog.value?.close();
+    } catch (cause) {
+      purchaseError.value = cause instanceof Error ? cause.message : 'No pudimos confirmar la adquisición.';
+      if (quote.value && purchaseError.value.startsWith('El número ya no está disponible')) {
+        unavailableNumbers.value.add(quote.value.number);
+      }
+      await load().catch(() => {});
+    }
+  });
+}
+
+function goToBalance() {
+  closeCatalog();
+  tab.value = 'costos';
 }
 
 async function loadActions() { actions.value = (await api<{ actions: Action[] }>('actions')).actions; }
@@ -215,7 +295,7 @@ async function checkout() {
 async function activate() {
   if (!consent.value || !profile.value?.voiceId || (!activeNumber.value && !quote.value)) return;
   if (quote.value && quote.value.expires <= Date.now() / 1000) throw new Error('La selección venció. Regresa a Número y actualiza la búsqueda.');
-  if (!activeNumber.value && quote.value && !quote.value.includedInTrial && (state.value?.balancePenCents || 0) < quote.value.monthlyCents) {
+  if (!activeNumber.value && quote.value && shortfall.value > 0) {
     throw new Error('El saldo disponible no cubre el primer mes. Consulta Saldo para recargar.');
   }
   await saveDraft();
@@ -239,7 +319,7 @@ function applyProductView(value: unknown) {
   if (['herramientas', 'academia', 'documentos'].includes(view)) { tab.value = 'avanzado'; return; }
   const stepByView: Record<string, number> = { numeros: 1, asistente: 2, conocimiento: 3, conexiones: 4 };
   tab.value = 'agente';
-  step.value = stepByView[view] || 1;
+  step.value = stepByView[view] || 2;
 }
 
 onMounted(async () => {
@@ -259,11 +339,9 @@ watch(tab, async value => {
   if (value === 'costos') await run('billing', loadBilling);
 });
 watch(step, async value => {
-  if (value !== 2) { sample.value?.pause(); playing.value = ''; }
-  if (value === 2 && !voices.value.length) await run('voices', loadVoices);
   if (value === 4) await run('actions', loadActions);
 });
-onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
+onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
 </script>
 <template>
   <div class="app-shell">
@@ -289,35 +367,34 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
         <div v-if="busy" class="working" role="status"><LoaderCircle class="spin" :size="15"/> Procesando…</div>
 
         <template v-if="tab==='agente' && profile && state">
+          <div class="agent-decisions">
+            <section class="card decision">
+              <div><Volume2 :size="19" aria-hidden="true"/><h2>Voz</h2></div>
+              <p>{{ selectedVoice?.name || (profile.voiceId ? 'Voz guardada' : 'Todavía sin voz') }}</p>
+              <button class="button outline small" type="button" @click="openCatalog('voices')">{{profile.voiceId?'Cambiar voz':'Elegir voz'}}</button>
+            </section>
+            <section class="card decision">
+              <div><Mic :size="19" aria-hidden="true"/><h2>Prueba web</h2></div>
+              <p>Habla con tu borrador, sin número ni saldo.</p>
+              <button class="button primary small" type="button" @click="openPreview">Probar mi agente</button>
+            </section>
+            <section class="card decision">
+              <div><Phone :size="19" aria-hidden="true"/><h2>Número</h2></div>
+              <p>{{activeNumber ? phoneDisplay(activeNumber.number) : quote ? phoneDisplay(quote.number) + ' · En borrador' : 'Todavía sin número'}}</p>
+              <button class="button outline small" type="button" @click="openCatalog('numbers')">{{activeNumber?'Ver números':quote?'Cambiar número':'Elegir número'}}</button>
+            </section>
+          </div>
           <nav class="agent-steps" aria-label="Pasos de configuración">
-            <button v-for="(label, i) in steps" :key="label" class="button outline small" :aria-current="step===i+1?'step':undefined" @click="step=i+1">{{i+1}}. {{label}}</button>
+            <button v-for="(label, i) in steps" :key="label" class="button outline small" :aria-current="step===i+1?'step':undefined" @click="step=i+1">{{label}}</button>
           </nav>
           <section v-if="step===1" class="card form-card">
-            <h2>Elige tu número</h2>
-            <p v-if="state.promotion?.status==='eligible'">Tu oferta de bienvenida incluye un número elegible y hasta {{state.promotion.remainingSeconds/60}} minutos de conversación.</p>
-            <p v-if="state.promotion?.status==='active'">La oferta incluye {{state.promotion.remainingSeconds}} segundos disponibles.</p>
-            <template v-if="activeNumber">
-              <p>Tu número es <b>{{ activeNumber.number }}</b>.</p>
-              <p v-if="service?.retainUntil">Puedes conservarlo con una recarga confirmada hasta el {{dateLabel(service.retainUntil)}}. <button class="text-link" @click="tab='costos'">Ver saldo</button></p>
-              <p v-if="service?.state==='releasing'">Twilio está confirmando la liberación del número.</p>
-            </template>
-            <template v-else>
-              <p>Explora números con voz. La selección se guarda en este navegador hasta que venza la búsqueda.</p>
-              <form class="field-grid inventory-form" @submit.prevent="run('numbers',searchNumbers)">
-                <label class="field"><span>País</span><select aria-label="País"><option value="US">🇺🇸 Estados Unidos (+1)</option></select></label>
-                <label class="field"><span>Código de área</span><input v-model.trim="area" inputmode="numeric" pattern="[2-9][0-9]{2}" placeholder="415" maxlength="3"/></label>
-                <label class="field"><span>Contiene estos dígitos</span><input v-model.trim="contains" inputmode="numeric" pattern="[0-9]{2,10}" maxlength="10"/></label>
-                <button class="button primary" :disabled="!!busy">Buscar números</button>
-              </form>
-              <p v-if="searched && !inventory.length">No hay números para esta búsqueda. Prueba otro código de área.</p>
-              <article v-for="item in inventory" :key="item.number" class="number-row">
-                <div><b>{{item.number}}</b><small>{{item.locality || 'Estados Unidos'}} · {{soles(item.monthlyCents)}} al mes · {{minute(item.minutePen)}} por minuto</small></div>
-                <span v-if="item.includedInTrial" class="status">Incluido en la prueba</span>
-                <button class="button outline small" type="button" :aria-pressed="quote?.number===item.number" @click="selectNumber(item)">{{quote?.number===item.number?'Seleccionado':'Elegir'}}</button>
-              </article>
-              <button v-if="numberCursor" class="button outline small" :disabled="!!busy" @click="run('numbers',()=>searchNumbers(true))">Cargar más números</button>
-              <p v-if="quote" role="status">Seleccionaste {{quote.number}}. Confirmarás la activación después de probar el agente.</p>
-            </template>
+            <h2>Telefonía</h2>
+            <p v-if="activeNumber">Tu número actual es <b>{{phoneDisplay(activeNumber.number)}}</b>.</p>
+            <p v-else-if="quote">Tu selección de borrador es <b>{{phoneDisplay(quote.number)}}</b>.</p>
+            <p v-else>Explora números de Estados Unidos con llamadas de voz.</p>
+            <p v-if="service?.retainUntil">Puedes conservarlo con una recarga confirmada hasta el {{dateLabel(service.retainUntil)}}. <button class="text-link" @click="tab='costos'">Ver saldo</button></p>
+            <p v-if="service?.state==='releasing'">Twilio está confirmando la liberación del número.</p>
+            <button class="button outline" type="button" @click="openCatalog(quote && !activeNumber ? 'confirm' : 'numbers')">{{quote && !activeNumber?'Revisar selección':activeNumber?'Ver inventario':'Elegir número'}}</button>
           </section>
 
           <section v-if="step===2" class="card form-card">
@@ -335,22 +412,6 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
             <label class="field"><span>Instrucciones</span><textarea v-model="profile.instructions" maxlength="8000" rows="3"/></label>
             <label class="field"><span>Qué hacer si no sabe responder</span><input v-model="profile.fallback" maxlength="1000"/></label>
 
-            <h3>Voz del agente</h3>
-            <p v-if="profile.voiceId" role="status">Voz elegida<span v-if="selectedVoiceName"> · {{spanishVoiceName(selectedVoiceName)}}</span></p>
-            <form class="field-grid inventory-form" @submit.prevent="run('voices',loadVoices)">
-              <label class="field"><span>Nombre de voz</span><input v-model="voiceSearch" maxlength="120" type="search"/></label>
-              <label class="field"><span>Idioma del catálogo</span><select v-model="voiceLanguage"><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option><option value="">Todos</option></select></label>
-              <button class="button outline" :disabled="!!busy">Buscar voces</button>
-            </form>
-            <p v-if="!voices.length && !busy">No hay voces para mostrar con estos filtros.</p>
-            <article v-for="voice in voices" :key="voice.id" class="number-row">
-              <div><b>{{spanishVoiceName(voice.name)}}</b><small>{{describeVoice(voice) || 'Idioma sin etiqueta'}}</small></div>
-              <div class="inline-actions">
-                <button v-if="voice.previewUrl" class="button outline small" @click="run('sample',()=>listen(voice))">{{playing===voice.id?'Pausar':'Oír muestra'}}</button>
-                <button class="button outline small" :aria-pressed="profile.voiceId===voice.id" @click="chooseVoice(voice)">{{profile.voiceId===voice.id?'Elegida':'Elegir voz'}}</button>
-              </div>
-            </article>
-            <button v-if="voiceCursor" class="button outline small" :disabled="!!busy" @click="run('voices',()=>loadVoices(true))">Cargar más voces</button>
             <button v-if="draftStatus==='No se pudo guardar el borrador'" class="button outline small" @click="run('save',saveDraft)">Reintentar guardado</button>
           </section>
           <section v-if="step===3" class="card form-card"><KnowledgeFiles @changed="tested=false"/></section>
@@ -362,16 +423,131 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
             :budget-available="state.previewBudget?.available" :max-seconds="state.previewBudget?.maxSeconds"
             @completed="tested=true"/>
           <section v-if="step===6" class="card form-card">
-            <h2>{{ activeNumber ? 'Actualizar agente' : 'Activar llamadas' }}</h2>
+            <h2>{{activeNumber ? 'Actualizar agente' : 'Activar llamadas'}}</h2>
             <p v-if="!profile.voiceId">Elige una voz para continuar.</p>
             <p v-if="!tested">Puedes escuchar primero al agente en Prueba web.</p>
-            <p v-if="activeNumber">{{activeNumber.number}} seguirá conectado al asistente de este espacio.</p>
-            <p v-else-if="quote">{{quote.number}} · {{soles(quote.monthlyCents)}} al mes · {{minute(quote.minutePen)}} por minuto.</p>
-            <p v-else>Selecciona un número para continuar.</p>
-            <p v-if="quote && !quote.includedInTrial && state.balancePenCents < quote.monthlyCents">Tu saldo disponible es {{soles(state.balancePenCents)}}. <button type="button" class="text-link" @click="tab='costos'">Ver saldo</button></p>
-            <label class="consent"><input v-model="consent" type="checkbox"/><span>{{activeNumber?'Confirmo actualizar el agente que atiende mi número.':quote?.includedInTrial?'Confirmo activar el número con la oferta de bienvenida. Su vigencia termina en la fecha indicada en Saldo.':'Confirmo activar el número elegido y aplicar el alquiler al saldo de mi espacio.'}}</span></label>
-            <button class="button primary" :disabled="!consent || !profile.voiceId || (!activeNumber&&!quote) || !!busy || (!!quote&&!quote.includedInTrial&&state.balancePenCents<quote.monthlyCents)" @click="run('activate',activate,'Tu configuración está publicada.')">{{activeNumber?'Publicar cambios':'Confirmar activación'}}</button>
+            <template v-if="activeNumber">
+              <p>{{phoneDisplay(activeNumber.number)}} seguirá conectado al asistente de este espacio.</p>
+              <label class="consent"><input v-model="consent" type="checkbox"/>Confirmo actualizar el agente que atiende mi número.</label>
+              <button class="button primary" :disabled="!consent || !profile.voiceId || !!busy" @click="run('activate',activate,'Tu configuración está publicada.')">Publicar cambios</button>
+            </template>
+            <template v-else>
+              <p v-if="quote">{{phoneDisplay(quote.number)}} · {{soles(quote.monthlyCents)}} al mes · {{minute(quote.minutePen)}} por minuto.</p>
+              <button class="button primary" type="button" @click="openCatalog(quote?'confirm':'numbers')">{{quote?'Revisar selección':'Elegir número'}}</button>
+            </template>
           </section>
+          <dialog ref="catalogDialog" class="catalog-dialog" aria-labelledby="catalog-title"
+            @close="afterCatalogClose" @cancel="busy === 'activate' && $event.preventDefault()">
+            <div class="catalog-header">
+              <div class="card-heading">
+                <h2 id="catalog-title" ref="catalogTitle" tabindex="-1">{{catalogView==='voices'?'Elegir voz':catalogView==='numbers'?'Elegir número':'Revisa la adquisición'}}</h2>
+                <button class="icon-link" type="button" aria-label="Cerrar catálogo" :disabled="busy==='activate'" @click="closeCatalog"><X :size="20"/></button>
+              </div>
+              <template v-if="catalogView==='voices'">
+                <div class="catalog-intro">
+                  <p aria-live="polite">{{selectedVoice ? 'Elegida: ' + selectedVoice.name : profile.voiceId ? 'Voz guardada' : 'Escucha una muestra y elige la voz de tu borrador.'}}</p>
+                  <button class="button outline small" type="button" :aria-pressed="voiceLanguage==='es'"
+                    @click="resetVoices(voiceLanguage==='es'?'':'es')">Español</button>
+                </div>
+                <form class="catalog-filters" @submit.prevent="resetVoices()">
+                  <label class="field"><span>Idioma</span><select aria-label="Idioma" :value="voiceLanguage" @change="resetVoices(($event.target as HTMLSelectElement).value)">
+                    <option value="">Todos los idiomas</option><option value="es">Español</option>
+                    <option v-for="code in voiceLanguages.filter(code=>code!=='es')" :key="code" :value="code">{{languageName(code)}}</option>
+                  </select></label>
+                  <label class="field"><span>Nombre de voz (opcional)</span><input v-model.trim="voiceSearch" maxlength="120" type="search" @search="resetVoices()"/></label>
+                  <button class="button outline small" type="submit">Aplicar filtros</button>
+                </form>
+              </template>
+              <template v-else-if="catalogView==='numbers'">
+                <p v-if="activeNumber">Tu número actual es {{phoneDisplay(activeNumber.number)}}. Sigue asociado a tu agente al recargar.</p>
+                <p v-else-if="quote" aria-live="polite">Selección de borrador: {{phoneDisplay(quote.number)}}</p>
+                <form class="catalog-filters number-filters" @submit.prevent="numberCatalog.reset()">
+                  <label class="field"><span>País</span><select aria-label="País"><option value="US">🇺🇸 Estados Unidos (+1)</option></select></label>
+                  <label class="field"><span>Código de área (opcional)</span><input v-model.trim="area" inputmode="numeric" pattern="[2-9][0-9]{2}" maxlength="3"/></label>
+                  <label class="field"><span>Dígitos (opcional)</span><input v-model.trim="contains" inputmode="numeric" pattern="[0-9]{2,10}" maxlength="10"/></label>
+                  <button class="button outline small" type="submit">Aplicar filtros</button>
+                </form>
+              </template>
+              <CatalogPager v-if="catalogView!=='confirm'" :page="visibleCatalog.pageNumber.value"
+                :previous="visibleCatalog.hasPrevious.value" :next="visibleCatalog.hasNext.value && !visibleCatalog.expired.value"
+                :loading="visibleCatalog.loading.value"
+                @previous="stopSample(); visibleCatalog.previous()" @next="stopSample(); visibleCatalog.next()"/>
+            </div>
+            <div ref="catalogBody" class="catalog-body">
+              <template v-if="catalogView==='confirm' && quote">
+                <p><b>{{phoneDisplay(quote.number)}}</b><span v-if="quote.locality"> · {{quote.locality}}</span></p>
+                <dl class="quote-terms">
+                  <div><dt>Cobro de VOZ hoy</dt><dd>{{soles(chargeToday)}}</dd></div>
+                  <div><dt>Alquiler mensual</dt><dd>{{soles(quote.monthlyCents)}}</dd></div>
+                  <div><dt>Tarifa por minuto</dt><dd>{{minute(quote.minutePen)}}</dd></div>
+                  <div v-if="quote.estimatedRenewAt"><dt>Primera renovación estimada</dt><dd>{{dateLabel(quote.estimatedRenewAt)}}</dd></div>
+                </dl>
+                <p v-if="quote.includedInTrial">Tu oferta de bienvenida cubre el primer mes. Puedes conservar este número al recargar dentro del plazo indicado en Saldo.</p>
+                <p v-else>El alquiler se descuenta de tu saldo al confirmar. Revisaremos el precio y la disponibilidad.</p>
+                <p v-if="shortfall" role="status">Tu saldo es {{soles(state.balancePenCents)}}. Te faltan <b>{{soles(shortfall)}}</b> para el primer mes.
+                  <button class="text-link" type="button" @click="goToBalance">Ver saldo y recargar</button>
+                </p>
+                <p v-if="!profile.voiceId">Elige una voz para confirmar. Tu selección de número se conserva.</p>
+                <p v-if="purchaseError" role="alert" class="notice error">{{purchaseError}}</p>
+                <div class="inline-actions">
+                  <button class="button outline small" type="button" :disabled="busy==='activate'" @click="openCatalog('numbers')">Volver a los números</button>
+                  <button v-if="!profile.voiceId" class="button outline small" type="button" @click="openCatalog('voices')">Elegir voz</button>
+                  <button class="button primary small" type="button" :disabled="!!busy || !profile.voiceId || shortfall>0 || unavailableNumbers.has(quote.number)" @click="confirmNumber">{{busy==='activate'?'Confirmando…':'Confirmar adquisición'}}</button>
+                </div>
+              </template>
+              <template v-else>
+                <p v-if="visibleCatalog.loading.value" class="working" role="status">Cargando catálogo…</p>
+                <div v-else-if="visibleCatalog.failure.value" class="catalog-status">
+                  <p role="alert">{{visibleCatalog.failure.value}}</p>
+                  <button class="button outline small" type="button"
+                    @click="visibleCatalog.expired.value ? visibleCatalog.reset() : visibleCatalog.retry()">{{visibleCatalog.expired.value?'Volver a la primera página':'Reintentar'}}</button>
+                </div>
+                <p v-else-if="!visibleCatalog.items.value.length" role="status">{{catalogView==='voices'?'No encontramos voces con estos filtros. Prueba Todos los idiomas o cambia el nombre.':'No hay números en esta búsqueda. Prueba sin código de área ni dígitos.'}}</p>
+
+                <template v-if="catalogView==='voices'">
+                  <p v-if="sampleError" role="alert">{{sampleError}}</p>
+                  <p v-if="draftStatus==='No se pudo guardar el borrador'" role="alert">{{draftStatus}}.
+                    <button class="text-link" type="button" @click="run('save',saveDraft)">Reintentar guardado</button></p>
+                  <article v-for="voice in voiceCatalog.items.value" :key="voice.id" class="catalog-row" :class="{selected:profile.voiceId===voice.id}">
+                    <div>
+                      <h3>{{voice.name}}</h3>
+                      <p v-if="voice.languages[0]" class="voice-label"><span aria-hidden="true">{{languageLabel(voice.languages[0]).flag}}</span> {{languageLabel(voice.languages[0]).text}}</p>
+                      <p v-else class="voice-label">Idioma sin etiqueta del proveedor</p>
+                      <details v-if="voice.languages.length>1"><summary>Más idiomas y variantes</summary>
+                        <ul><li v-for="(entry, i) in voice.languages.slice(1)" :key="i"><span aria-hidden="true">{{languageLabel(entry).flag}}</span> {{languageLabel(entry).text}}</li></ul>
+                      </details>
+                      <p>{{voiceDescription(voice)}}</p>
+                    </div>
+                    <div class="catalog-actions">
+                      <button v-if="voice.previewUrl" class="button outline small" type="button"
+                        :aria-label="(playing===voice.id?'Detener muestra: ':'Escuchar muestra: ')+voice.name"
+                        @click="listen(voice)">{{playing===voice.id?'Detener muestra':'Escuchar muestra'}}</button>
+                      <span v-else class="micro">Muestra no disponible</span>
+                      <button class="button outline small" type="button" :aria-pressed="profile.voiceId===voice.id"
+                        :aria-label="(profile.voiceId===voice.id?'Voz elegida: ':'Elegir voz: ')+voice.name"
+                        @click="chooseVoice(voice)">{{profile.voiceId===voice.id?'Voz elegida':'Elegir voz'}}</button>
+                    </div>
+                  </article>
+                </template>
+                <template v-else>
+                  <article v-for="item in numberCatalog.items.value" :key="item.number" class="catalog-row" :class="{selected:quote?.number===item.number}">
+                    <div>
+                      <h3>{{phoneDisplay(item.number)}}</h3>
+                      <p>{{item.locality || 'Estados Unidos'}} · {{soles(item.monthlyCents)}} al mes · {{minute(item.minutePen)}} por minuto</p>
+                      <span v-if="item.includedInTrial" class="status">Incluido en la bienvenida</span>
+                    </div>
+                    <span v-if="unavailableNumbers.has(item.number)" class="micro">Ya no disponible</span>
+                    <button v-else-if="!activeNumber" class="button outline small" type="button" :aria-pressed="quote?.number===item.number"
+                      :aria-label="'Elegir número ' + phoneDisplay(item.number)" @click="selectCatalogNumber(item)">{{quote?.number===item.number?'Revisar selección':'Elegir número'}}</button>
+                  </article>
+                  <p v-if="numberCatalog.items.value.length && !numberCatalog.hasNext.value" class="micro">Fin del inventario disponible para estos filtros.</p>
+                </template>
+              </template>
+            </div>
+            <div class="catalog-footer">
+              <button class="button outline small" type="button" :disabled="busy==='activate'" @click="closeCatalog">Volver al borrador</button>
+            </div>
+          </dialog>
           <nav class="journey-controls" aria-label="Avanzar en la configuración">
             <button v-if="step>1" class="button outline" @click="step--">Anterior</button>
             <button v-if="step<steps.length" class="button primary" @click="step++">Continuar</button>
@@ -441,8 +617,25 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
 <style scoped>
 .agent-steps{display:flex;gap:.55rem;flex-wrap:wrap;margin-bottom:1.25rem}
 .agent-steps [aria-current], [aria-pressed=true]{background:#e7efde;border-color:#66854e;color:#24472f}
-.inventory-form{margin:1rem 0;align-items:center}
-.inventory-form button{justify-self:start}
+.agent-decisions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin-bottom:1.2rem}
+.decision{padding:1rem;display:flex;flex-direction:column;align-items:start;gap:.6rem}
+.decision>div{display:flex;align-items:center;gap:.5rem;color:#31594b}
+.decision h2{font-size:1rem;margin:0}.decision p{font-size:.9rem;margin:0;color:var(--muted);overflow-wrap:anywhere}
+.decision .button{margin-top:auto}
+.catalog-dialog{padding:0;border:1px solid #b5c69f;border-radius:20px;background:#fbfaf6;color:var(--ink);width:min(48rem,calc(100% - 2rem));max-height:calc(100dvh - 3rem);overflow:hidden;box-shadow:0 24px 70px #16291d44}
+.catalog-dialog[open]{display:flex;flex-direction:column}.catalog-dialog::backdrop{background:#182b22a8}
+.catalog-header,.catalog-footer{padding:.9rem 1.15rem}.catalog-header{padding-bottom:0}.catalog-header h2{margin:0}.catalog-header p{font-size:.92rem;margin:.4rem 0}
+.catalog-intro{display:flex;align-items:center;justify-content:space-between;gap:.65rem}.catalog-intro .button{flex:none}
+.catalog-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;align-items:end;gap:.65rem;margin:.65rem 0}
+.catalog-filters.number-filters{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto}
+.catalog-filters .field{margin:0;min-width:0}.catalog-filters .field>span{font-size:.8rem}.catalog-filters :is(input,select){min-width:0;width:100%;font-size:.85rem;padding:.55rem}
+.catalog-body{overflow:auto;overscroll-behavior:contain;min-height:0;padding:.3rem 1.15rem .75rem}
+.catalog-footer{border-top:1px solid var(--line);display:flex;justify-content:flex-end}
+.catalog-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.8rem;border-bottom:1px solid var(--line);padding:.85rem .4rem}
+.catalog-row.selected{background:#edf3e6}.catalog-row h3{font-size:.95rem;margin:0;overflow-wrap:anywhere}
+.catalog-row p{font-size:.85rem;margin:.3rem 0}.catalog-row details{font-size:.82rem;margin:.3rem 0}.catalog-row summary{cursor:pointer}
+.voice-label{font-weight:600;color:#31594b}.catalog-actions{display:flex;gap:.35rem;flex-wrap:wrap;justify-content:end}
+.catalog-status{padding:.5rem 0}.quote-terms{display:grid;gap:.55rem}.quote-terms>div{display:flex;justify-content:space-between;gap:1rem;border-bottom:1px solid var(--line);padding:.45rem 0}.quote-terms dd{margin:0;font-weight:700;text-align:right}
 .journey-controls{display:flex;justify-content:flex-end;gap:.75rem;margin-top:1.25rem}
 .panel-content>.card,.panel-content>.two-columns{margin-bottom:1rem}
 .number-row .inline-actions{flex-wrap:wrap}
@@ -456,6 +649,15 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); sample.value?.pause(); });
   .sidebar nav button span{display:inline}
   .agent-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .agent-steps button{white-space:normal;text-align:center;line-height:1.25;min-height:2.65rem;padding:.45rem .3rem}
+  .agent-decisions{grid-template-columns:1fr;gap:.5rem}
+  .decision{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.35rem .55rem;padding:.65rem}
+  .decision p{grid-row:2}.decision .button{grid-column:2;grid-row:1 / span 2;align-self:center}
+  .catalog-dialog{width:calc(100% - 1rem);max-height:calc(100dvh - 1rem)}
+  .catalog-header,.catalog-body,.catalog-footer{padding-inline:.65rem}
+  .catalog-filters,.catalog-filters.number-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+  .catalog-filters .button{justify-self:start}
+  .catalog-row{grid-template-columns:1fr;gap:.35rem}.catalog-actions{justify-content:start}
+  .catalog-row>button{justify-self:start}
   .number-row{flex-wrap:wrap}
   .number-row>div:first-child{min-width:50%}
 }

@@ -63,11 +63,11 @@ onBeforeUnmount(()=>{void stop().catch(()=>{});});
 <template>
   <section class="card tip-card agent-preview" aria-labelledby="preview-title">
     <span class="status">Gratis · sin número ni saldo</span>
-    <h3 id="preview-title">Habla con tu borrador.</h3>
+    <h3 id="preview-title" tabindex="-1">Habla con tu borrador.</h3>
     <p>Prueba la voz, el saludo, las instrucciones y la información de tu negocio aquí mismo, antes de publicar.</p>
     <div class="preview-indicator" aria-live="polite">{{status==='connecting'?'Preparando la prueba…':status==='connected'?(speaking?'Tu asistente está hablando':'Te está escuchando')+' · '+seconds+' s':'Vista previa privada'}}</div>
     <label v-if="calendarAvailable" class="consent"><input v-model="includeCalendar" type="checkbox" :disabled="status!=='idle'"/> Consultar disponibilidad real de mi calendario principal durante esta prueba</label>
-    <button v-if="status==='idle'" class="button primary full" :disabled="!profile.voiceId || budgetAvailable===false" @click="start">Probar mi asistente gratis</button>
+    <button v-if="status==='idle'" class="button primary full" :disabled="!profile.voiceId || budgetAvailable===false" @click="start">Iniciar prueba web</button>
     <button v-else class="button outline full" @click="stopByChoice">{{status==='connecting'?'Cancelar':'Terminar prueba'}}</button>
     <p v-if="budgetAvailable===false" class="micro">La prueba web no tiene presupuesto disponible.</p>
     <p v-if="!profile.voiceId" class="micro">Elige una voz del catálogo para empezar.</p>

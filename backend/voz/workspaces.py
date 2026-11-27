@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
@@ -35,6 +35,7 @@ from .metering import next_month, rates
 from .providers import agent_config, cents, eleven, remote, twilio
 from .retail import customer_cents, customer_rates, minute_pen
 from .security import current_user, seal, throttle, unseal, workspace_for
+from .voice_catalog import language_code, voice_card
 from .welcome import current_grant, promotion_status, trial_applicable, trial_for_number
 from .welcome_phone import agent_audio, verify_relay_number, welcome_urls
 
@@ -184,34 +185,78 @@ async def validate_voice(voice_id):
 
 
 @router.get("/voices")
-async def voices(search: str = "", language: str = "", cursor: str = "", user=Depends(current_user)):
-    if len(search) > 120 or len(cursor) > 2000 or language not in ("", "es", "en", "pt"):
+async def voices(search: str = "", language: str = "", cursor: str = "", user=Depends(current_user),
+                 db: DB = Depends(get_db)):
+    if len(search) > 120 or len(cursor) > 2000 or (language and not language_code(language)):
         raise HTTPException(400, "Búsqueda de voces no válida.")
     require_catalog_configuration()
     key = settings().elevenlabs_api_key
     if not key:
         raise HTTPException(503, "Servicio de voces pendiente de configuración.")
-    query = {"page_size": 20, "include_total_count": "false"}
-    if search:
-        query["search"] = search
+    workspace = workspace_for(db, user)
+    name = search.strip().casefold()
+    language = language_code(language)
+    scope = [workspace.id, name, language]
+    offset = 0
     if cursor:
-        query["next_page_token"] = cursor
-    if language:
-        query["language"] = language
-    result = await remote("GET", "https://api.elevenlabs.io/v2/voices?" + urlencode(query), headers={"xi-api-key": key})
-    items = []
-    for voice in result.get("voices", []):
-        voice_id = voice["voice_id"]
-        if excluded_voice(voice_id):
-            continue
-        labels = voice.get("labels") or {}
-        languages = [{k: item.get(k) for k in ("language", "accent", "locale")}
-                     for item in voice.get("verified_languages") or [] if item.get("language")]
-        if not languages and labels.get("language"):
-            languages = [{"language": labels["language"], "accent": labels.get("accent")}]
-        items.append({"id": voice_id, "name": voice["name"], "languages": languages,
-                      "previewUrl": voice.get("preview_url")})
-    return {"voices": items, "nextCursor": result.get("next_page_token") if result.get("has_more") else None}
+        try:
+            page = unseal(cursor)
+            snapshot = db.get(Operation, page["snapshot"])
+            if (page["scope"] != scope or not snapshot or snapshot.workspace_id != workspace.id
+                    or snapshot.kind != "voice-inventory" or snapshot.expires <= time.time()):
+                raise ValueError()
+            offset = page["offset"]
+        except (ValueError, TypeError, KeyError, InvalidToken):
+            raise HTTPException(400, "El catálogo venció. Vuelve a la primera página.") from None
+        items = json.loads(snapshot.data)
+    else:
+        inventory = select(Operation).where(Operation.workspace_id == workspace.id, Operation.kind == "voice-inventory")
+        snapshot = db.scalar(inventory.where(Operation.expires > time.time()).order_by(Operation.expires.desc()).limit(1))
+        if snapshot:
+            items = json.loads(snapshot.data)
+        else:
+            items = await account_voices(key)
+            db.execute(delete(Operation).where(Operation.workspace_id == workspace.id, Operation.kind == "voice-inventory",
+                                               Operation.expires <= time.time()))
+            snapshot = Operation(id=uid(), workspace_id=workspace.id, kind="voice-inventory", status="cached",
+                                 expires=int(time.time()) + 900, data=json.dumps(items, ensure_ascii=False))
+            db.add(snapshot)
+            db.commit()
+    items = [item for item in items if not excluded_voice(item["id"])]
+    all_languages = sorted({entry["language"].split("-", 1)[0] for item in items for entry in item["languages"]})
+    items = [item for item in items if name in item["name"].casefold() and (not language or any(
+        language in (entry["language"], entry["language"].split("-", 1)[0], entry["locale"])
+        for entry in item["languages"]
+    ))]
+    following = offset + 20
+    return {"voices": items[offset:following], "languages": all_languages,
+            "nextCursor": seal({"scope": scope, "snapshot": snapshot.id, "offset": following})
+            if following < len(items) else None}
+
+
+async def account_voices(key):
+    # The upstream language parameter only searches labels. The snapshot also searches verified languages.
+    query = {"page_size": 100, "include_total_count": "false"}
+    items, seen = {}, set()
+    while True:
+        result = await remote("GET", "https://api.elevenlabs.io/v2/voices?" + urlencode(query),
+                              headers={"xi-api-key": key})
+        for voice in result.get("voices", []):
+            voice_id = voice["voice_id"]
+            if not excluded_voice(voice_id):
+                items[voice_id] = voice_card(voice)
+        if not result.get("has_more"):
+            return list(items.values())
+        token = result.get("next_page_token")
+        if not token or token in seen:
+            raise HTTPException(502, "El proveedor no confirmó la página siguiente de voces. Inténtalo de nuevo.")
+        seen.add(token)
+        query["next_page_token"] = token
+
+
+@router.get("/voices/{voice_id}")
+async def selected_voice(voice_id: str, user=Depends(current_user)):
+    return voice_card(await validate_voice(voice_id))
 
 
 @router.post("/agent/publish")
@@ -430,12 +475,13 @@ async def search_numbers(
     for item in items[offset:offset + 20]:
         quote = uid()
         data = {"number": item["phone_number"], "providerCents": provider_cents, "monthlyCents": monthly,
-                "minuteUsd": minute, "locality": item.get("locality"), "promotion": included}
+                "minuteUsd": minute, "locality": item.get("locality") or item.get("region"), "promotion": included}
         db.add(Operation(id=quote, workspace_id=w.id, kind="phone-quote", status="quoted",
                          data=json.dumps(data), expires=expires))
         results.append({"quote": quote, "number": data["number"], "monthlyCents": customer_cents(monthly),
                         "minutePen": minute_pen(minute), "currency": "PEN", "locality": data["locality"],
-                        "expires": expires, "includedInTrial": included})
+                        "expires": expires, "includedInTrial": included, "chargeTodayCents": 0 if included else customer_cents(monthly),
+                        "estimatedRenewAt": next_month(expires - 900)})
     token = parse_qs(urlsplit(inventory.get("next_page_uri") or "").query).get("PageToken", [None])[0]
     next_page = None
     if offset + 20 < len(items):
