@@ -70,6 +70,25 @@ async def mercado(path, method="GET", payload=None):
     )
 
 
+def test_checkout():
+    # Test-account APP_USR tokens can return live_mode=true for fictitious funds.
+    # Keep the provider flag strict and the customer's checkout mode separate.
+    s = settings()
+    return not s.mercado_pago_live_mode or s.mercado_pago_test_account
+
+
+async def validate_test_account():
+    s = settings()
+    if not s.mercado_pago_test_account:
+        return
+    if not s.acceptance_environment:
+        raise RuntimeError("Test-account payments require the isolated acceptance environment.")
+    profile = await mercado("users/me")
+    if ("test_user" not in profile.get("tags", [])
+            or str(profile.get("id")) != s.mercado_pago_collector_id):
+        raise RuntimeError("The configured payment account is not the expected test merchant.")
+
+
 @router.get("/billing")
 def overview(request: Request, user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
@@ -96,7 +115,7 @@ def overview(request: Request, user=Depends(current_user), db: DB = Depends(get_
                      "amountCents": customer_cents(e.amount_cents), "created": e.created}
                     for e in db.scalars(select(WalletEntry).where(WalletEntry.workspace_id == w.id)
                                         .order_by(WalletEntry.created.desc()).limit(50))],
-        "live": settings().mercado_pago_live_mode,
+        "live": not test_checkout(),
         "offers": [item.model_dump() for item in offers],
         "orders": [
             {
@@ -211,7 +230,7 @@ async def checkout(body: Checkout, request: Request, user=Depends(current_user),
                 "expiration_date_to": datetime.fromtimestamp(order.expires, UTC).isoformat(),
             },
         )
-        url = data.get("init_point" if s.mercado_pago_live_mode else "sandbox_init_point", "")
+        url = data.get("sandbox_init_point" if test_checkout() else "init_point", "")
         parsed = urlsplit(url)
         if (
             parsed.scheme != "https"

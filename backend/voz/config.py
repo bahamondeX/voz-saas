@@ -70,6 +70,7 @@ class Settings(BaseSettings):
     mercado_pago_webhook_secret: str = ""
     mercado_pago_collector_id: str = ""
     mercado_pago_live_mode: bool = False
+    mercado_pago_test_account: bool = False
     billing_catalog_json: str = "[]"
     mcp_issuer: str = ""
     mcp_jwks_url: str = ""

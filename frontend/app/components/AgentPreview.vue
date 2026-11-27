@@ -2,6 +2,7 @@
 type Draft = {business:string;assistant:string;segment:string;greeting:string;services:string;instructions:string;voiceId:string;timezone:string;language:string;hours:string;fallback:string};
 const props=defineProps<{profile:Draft;calendarAvailable?:boolean;budgetAvailable?:boolean;maxSeconds?:number}>();
 const includeCalendar=ref(false);
+const audio=useRuntimeConfig().public.audioWorklets;
 const emit=defineEmits<{completed:[]}>();
 const status=ref<'idle'|'connecting'|'connected'>('idle'), message=ref(''), seconds=ref(0), speaking=ref(false), connected=ref(false);
 const transcript=ref<{role:string;text:string}[]>([]);
@@ -36,6 +37,8 @@ async function start(){
     if(current!==generation)return;
     seconds.value=data.maxSeconds;
     const created=await Conversation.startSession({
+      workletPaths:{rawAudioProcessor:audio.rawAudioProcessor,audioConcatProcessor:audio.audioConcatProcessor},
+      libsampleratePath:audio.libsampleratePath,
       signedUrl: (window.location.protocol==='https:'?'wss:':'ws:')+'//'+window.location.host+'/api/v1/agent/preview/stream/'+data.sessionId,
       authorization:data.ticket,
       connectionType:'websocket',

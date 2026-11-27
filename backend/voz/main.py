@@ -35,6 +35,7 @@ from .db import Call, Lead, User, Workspace, get_db
 async def lifespan(app):
     s = settings()
     ob_auth.validate_config()
+    await billing.validate_test_account()
     if s.secure:
         from cryptography.fernet import Fernet
 

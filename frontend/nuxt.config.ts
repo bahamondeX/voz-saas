@@ -1,11 +1,13 @@
 import { defineNuxtConfig } from 'nuxt/config';
 import process from 'node:process';
+import { prepareAudioAssets } from '../scripts/audio-assets.mjs';
 export default defineNuxtConfig({
   compatibilityDate: '2026-11-12',
   ssr: false,
   devtools: { enabled: false },
   css: ['~/assets/main.css'],
   runtimeConfig: {
+    public: { audioWorklets: prepareAudioAssets() },
     obAuthEnabled: false,
     obAuth: {
       domain: 'https://auth.oscarbahamonde.com',

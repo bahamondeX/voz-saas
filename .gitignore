@@ -58,3 +58,6 @@ __pycache__/
 
 # Nuxt-generated public output symlink
 /frontend/dist
+
+# Audio assets generated from the installed SDK
+/frontend/public/vendor/audio/

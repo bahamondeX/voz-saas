@@ -1,3 +1,4 @@
+import logging
 import time
 from urllib.parse import urlsplit
 
@@ -9,6 +10,8 @@ from sqlalchemy.orm import Session as DB
 
 from .config import settings
 from .db import ObAuthIdentity, User
+
+logger = logging.getLogger(__name__)
 
 
 class ObUser(BaseModel, strict=True):
@@ -68,6 +71,9 @@ def require_ob_user(request: Request) -> ObUser:
         if (grant.issuer, grant.clientId) != (s.ob_auth_domain, s.ob_auth_client_id):
             raise ValueError("Unexpected OB Auth application")
     except (httpx.HTTPError, ValidationError, ValueError) as exc:
+        # Never log cookies, identity responses, credentials or exception URLs.
+        status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+        logger.warning("OB Auth validation failed: category=%s status=%s", type(exc).__name__, status)
         raise HTTPException(503, "No se pudo validar la sesión con OB Auth.") from exc
     if grant.session is None or grant.session.expiresAt <= time.time():
         raise HTTPException(401, "Inicia sesión para continuar.")
