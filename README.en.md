@@ -1,10 +1,19 @@
 ![VOZ · Your business, always connected](docs/assets/voz-readme-cover.png)
 
-**Documentación / Documentation:** [Español](README.md) · [English](README.en.md) · [PDF ES](VOZ-Technical-Datasheet-ES.pdf) · [PDF EN](VOZ-Technical-Datasheet-EN.pdf)
+**Documentación / Documentation:** [Español](README.md) · [English](README.en.md) · [Brochure ES](docs/brochures/VOZ-Brochure-ES.pdf) · [Brochure EN](docs/brochures/VOZ-Brochure-EN.pdf) · [Ficha técnica ES](VOZ-Technical-Datasheet-ES.pdf) · [Technical PDF EN](VOZ-Technical-Datasheet-EN.pdf)
 
 # VOZ
 
 **Your business, always connected.**
+
+### Start with what you can try today
+
+[**Open VOZ**](https://voz.oscarbahamonde.com/) · [Getting-started guide (Spanish)](https://voz.oscarbahamonde.com/guia) · [One-page brochure (PDF)](docs/brochures/VOZ-Brochure-EN.pdf)
+
+| Try it now | Arrange with the VOZ team |
+| --- | --- |
+| Generate an editable Word quotation or PowerPoint proposal in the document lab with a VOZ account. No phone number or Microsoft connection is needed to get started. | AI phone support is offered as a managed pilot. Scope, number, integrations, and rates are agreed before activation. |
+| Use the guide and sample documents to prepare your business information. | The voice beta has limited slots and eligibility requirements. Calls and top-ups were tested in a lab. |
 
 ## Technical datasheet and commercial brochure
 

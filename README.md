@@ -1,10 +1,19 @@
 ![VOZ · Tu negocio, siempre en línea](docs/assets/voz-readme-cover.png)
 
-**Documentación / Documentation:** [Español](README.md) · [English](README.en.md) · [PDF ES](VOZ-Technical-Datasheet-ES.pdf) · [PDF EN](VOZ-Technical-Datasheet-EN.pdf)
+**Documentación / Documentation:** [Español](README.md) · [English](README.en.md) · [Brochure ES](docs/brochures/VOZ-Brochure-ES.pdf) · [Brochure EN](docs/brochures/VOZ-Brochure-EN.pdf) · [Ficha técnica ES](VOZ-Technical-Datasheet-ES.pdf) · [Technical PDF EN](VOZ-Technical-Datasheet-EN.pdf)
 
 # VOZ
 
 **Tu negocio, siempre en línea.**
+
+### Empieza por lo que ya puedes probar
+
+[**Abrir VOZ**](https://voz.oscarbahamonde.com/) · [Guía de inicio](https://voz.oscarbahamonde.com/guia) · [Brochure de una página (PDF)](docs/brochures/VOZ-Brochure-ES.pdf)
+
+| Qué puedes probar | Qué requiere coordinación |
+| --- | --- |
+| Generar una cotización Word o una propuesta PowerPoint editable en el laboratorio con tu cuenta VOZ. No necesitas un número ni una conexión de Microsoft para empezar. | La telefonía con IA se ofrece como piloto gestionado; el alcance, número, integraciones y tarifas se acuerdan antes de activar. |
+| Consultar la guía y los ejemplos para preparar los datos de tu negocio. | La beta de voz tiene cupo y criterios de elegibilidad. Las llamadas y las recargas se probaron en laboratorio. |
 
 La [guía de recuperación y operación](docs/recuperacion-voz.md) registra el recorrido de la candidata, las tarifas, las pruebas y el criterio de publicación. La [matriz de aplicaciones](docs/aplicaciones.md) indica qué permite cada integración y qué falta para usarla.
 
