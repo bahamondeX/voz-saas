@@ -96,8 +96,15 @@ def funded_seconds(db, workspace_id, minute, maximum):
     return min(maximum, max(0, int(Decimal(remaining - s.preview_fixed_cents) * 60 / (minute * 100))))
 
 
+def session_quota_exhausted(db):
+    limit = settings().preview_total_session_limit
+    return limit > 0 and db.scalar(select(func.count()).select_from(PreviewSession)) >= limit
+
+
 def budget_status(db, workspace_id):
     s = settings()
+    if session_quota_exhausted(db):
+        return {"available": False, "maxSeconds": 0}
     minute = Decimal(s.preview_voice_usd_per_minute) + Decimal(s.preview_model_usd_per_minute)
     duration = 0
     if minute.is_finite() and minute >= Decimal("0.16") and s.preview_fixed_cents >= 0:
@@ -128,6 +135,9 @@ def reserve(db, workspace_id, plan, duration):
     db.scalar(select(PreviewBudgetLock).where(PreviewBudgetLock.id == 1).with_for_update())
     now = int(time.time())
     expire_unclaimed(db, now)
+    # Admission is serialized by PreviewBudgetLock; partial/expired attempts also count.
+    if session_quota_exhausted(db):
+        raise HTTPException(429, "Se agotaron las pruebas web de esta beta.")
     duration = funded_seconds(db, workspace_id, minute, duration)
     active = select(func.count()).select_from(PreviewSession).where(PreviewSession.status.in_(IN_USE))
     if db.scalar(active.where(PreviewSession.workspace_id == workspace_id)):

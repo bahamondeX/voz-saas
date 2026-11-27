@@ -32,7 +32,13 @@ No se añadieron `blob:`, `data:` ni `wasm-unsafe-eval` a `script-src`. La revis
 
 El usuario autorizó un máximo total de US$5 para el número y consumo de laboratorio. La asignación conservadora queda en US$3.25 de bienvenida, US$0.75 de preview y US$1 de reserva para pruebas restantes. No equivale a gasto facturado. El primer preview se concilió con el proveedor: 3 segundos y reserva calculada de US$0.06. La tarifa observada de un número US Local fue US$1.15/mes. El segundo preview quedó liquidado con 90 segundos y US$0.35 de presupuesto calculado. El total calculado de ambos previews es US$0.41; no es una factura del proveedor. No se efectuaron recargas con dinero real.
 
-La batería completa actual pasó con **70 pruebas y una omisión**. Después del diagnóstico y arreglo de audio pasaron también seis pruebas del Worker, comprobación de tipos y compilaciones Nitro/estática. Estas pruebas no sustituyen los pendientes reales de la tabla.
+La batería completa actual pasó con **72 pruebas y una omisión**. Después del diagnóstico y arreglo de audio pasaron también seis pruebas del Worker, comprobación de tipos y compilaciones Nitro/estática. Las dos comprobaciones nuevas verifican el límite total de previews frente a concurrencia, sesiones parciales y cambios de día.
+
+## Beta pública autorizada
+
+El propietario autorizó hasta **US$25** para la beta inicial: cinco concesiones telefónicas de hasta tres minutos y diez intentos totales de preview de hasta 90 segundos. La asignación conservadora es US$16.25 para concesiones y US$3.50 para previews; los US$5.25 restantes son reserva, no saldo de clientes. La campaña no se amplía automáticamente. El presupuesto de US$5 del laboratorio permanece separado.
+
+`WELCOME_BUDGET_COST_CENTS=1625` y un costo reservado de 325 por concesión limitan la campaña a cinco altas. `PREVIEW_TOTAL_SESSION_LIMIT=10` limita intentos de por vida en la base de producción, incluidos fallidos, parciales y vencidos; el bloqueo global de admisión evita reservas simultáneas por encima del tope. El presupuesto de preview es 350 y el máximo por espacio 35. Al agotarse el tope, el estado y el endpoint informan que terminó la cuota de la beta; cambiar de día no la restablece. El envío o compra de herramientas externas conserva sus consentimientos independientes.
 
 ## Particularidad del entorno oficial de Mercado Pago
 

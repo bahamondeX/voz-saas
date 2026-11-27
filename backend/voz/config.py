@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     welcome_max_rent_cost_cents: int = 115
     preview_daily_workspace_limit: int = 3
     preview_daily_platform_limit: int = 30
+    preview_total_session_limit: int = 0
     preview_max_seconds: int = 90
     preview_budget_cents: int = 0
     preview_workspace_budget_cents: int = 35

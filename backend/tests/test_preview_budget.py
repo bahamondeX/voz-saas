@@ -94,13 +94,15 @@ def test_unknown_preview_requires_terminal_provider_evidence_from_the_same_agent
         assert (row.status, row.cost_cents, row.conversation_id) == ("settled", 9, conversation)
 
 
-def test_two_workspaces_cannot_overlap_the_global_budget(env):
+@pytest.mark.parametrize("total_limit", [0, 1])
+def test_two_workspaces_cannot_overlap_the_global_budget(env, total_limit):
     if env.kw["bind"].dialect.name != "postgresql":
         pytest.skip("Uses PostgreSQL row locks")
     account()
     account("two@example.com")
     ids = [activate(env), activate(env, "two@example.com")]
-    settings().preview_budget_cents = 35
+    settings().preview_budget_cents = 350 if total_limit else 35
+    settings().preview_total_session_limit = total_limit
     gate = Barrier(2)
     def book(wid):
         with env() as db:
@@ -112,6 +114,27 @@ def test_two_workspaces_cannot_overlap_the_global_budget(env):
     with ThreadPoolExecutor(max_workers=2) as pool:
         accepted = list(pool.map(book, ids))
     assert sorted(accepted) == [90, 429]
+
+
+def test_total_attempt_cap_survives_settlement_and_day_changes(env):
+    account()
+    wid = activate(env)
+    s = settings()
+    s.preview_budget_cents = s.preview_workspace_budget_cents = 350
+    s.preview_total_session_limit = 1
+    with env() as db:
+        row, _ = preview.reserve(db, wid, plan(), 90)
+        row.status, row.cost_cents, row.seconds = "settled", 5, 0
+        row.started = int(time.time()) - 3 * 86400
+        db.commit()
+        assert preview.budget_status(db, wid) == {"available": False, "maxSeconds": 0}
+        with pytest.raises(HTTPException) as blocked:
+            preview.reserve(db, wid, plan(), 90)
+        assert blocked.value.status_code == 429
+        assert "beta" in blocked.value.detail
+        db.rollback()
+        s.preview_total_session_limit = 0
+        assert preview.budget_status(db, wid)["available"]
 
 
 def test_insufficient_workspace_budget_and_concurrency_are_independent(env):
