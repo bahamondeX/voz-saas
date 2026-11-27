@@ -59,10 +59,21 @@ const paymentConsent = ref(false);
 const checkoutRequests = new Map<number, string>();
 const area = ref('');
 const contains = ref('');
+let numberFilters = { area: '', contains: '' };
 const quote = ref<Quote>();
+const needsQuoteRefresh = ref(false);
+watch(quote, (selection, _, onCleanup) => {
+  const remaining = selection ? selection.expires * 1000 - Date.now() : 0;
+  needsQuoteRefresh.value = Boolean(selection && remaining <= 0);
+  if (remaining > 0 && remaining <= 2147483647) {
+    const timer = setTimeout(() => { needsQuoteRefresh.value = true; }, remaining);
+    onCleanup(() => clearTimeout(timer));
+  }
+}, { flush: 'sync' });
 const consent = ref(false);
 const tested = ref(false);
 const voiceSearch = ref('');
+let appliedVoiceSearch = '';
 const voiceLanguage = ref('');
 const voiceLanguages = ref<string[]>([]);
 const selectedVoice = ref<CatalogVoice>();
@@ -78,14 +89,14 @@ const unavailableNumbers = ref(new Set<string>());
 let catalogTrigger: HTMLElement | null = null;
 
 const voiceCatalog = useCursorCatalog<CatalogVoice>(async (cursor, signal) => {
-  const params = new URLSearchParams({ search: voiceSearch.value, language: voiceLanguage.value });
+  const params = new URLSearchParams({ search: appliedVoiceSearch, language: voiceLanguage.value });
   if (cursor) params.set('cursor', cursor);
   const data = await api<{ voices: CatalogVoice[]; languages?: string[]; nextCursor: string | null }>('voices?' + params, { signal });
   if (!signal.aborted && data.languages) voiceLanguages.value = data.languages;
   return { items: data.voices, nextCursor: data.nextCursor };
 });
 const numberCatalog = useCursorCatalog<Quote>(async (cursor, signal) => {
-  const params = new URLSearchParams({ country: 'US', area: area.value, contains: contains.value });
+  const params = new URLSearchParams({ country: 'US', ...numberFilters });
   if (cursor) params.set('cursor', cursor);
   const data = await api<{ numbers: Quote[]; nextCursor: string | null }>('numbers/search?' + params, { signal });
   return { items: data.numbers, nextCursor: data.nextCursor };
@@ -188,7 +199,10 @@ async function openCatalog(view: CatalogView) {
   catalogView.value = view;
   purchaseError.value = '';
   if (view === 'voices') voiceCatalog.open();
-  if (view === 'numbers') numberCatalog.open();
+  if (view === 'numbers') {
+    if (numberCatalog.items.value.some(item => item.expires * 1000 <= Date.now())) void numberCatalog.reset();
+    else numberCatalog.open();
+  }
   await nextTick();
   catalogTitle.value?.focus();
 }
@@ -213,6 +227,16 @@ function resetVoices(language = voiceLanguage.value) {
   voiceLanguage.value = language;
   stopSample();
   void voiceCatalog.reset();
+}
+
+function applyVoiceSearch() {
+  appliedVoiceSearch = voiceSearch.value;
+  resetVoices();
+}
+
+function applyNumberFilters() {
+  numberFilters = { area: area.value, contains: contains.value };
+  void numberCatalog.reset();
 }
 
 function stopSample() {
@@ -254,6 +278,29 @@ function selectCatalogNumber(item: Quote) {
   void openCatalog('confirm');
 }
 
+async function refreshSelectedQuote() {
+  const previous = quote.value;
+  if (!previous) return;
+  await run('refresh-quote', async () => {
+    purchaseError.value = '';
+    try {
+      const params = new URLSearchParams({ country: 'US', contains: previous.number.slice(2) });
+      const result = await api<{ numbers: Quote[] }>('numbers/search?' + params);
+      if (quote.value !== previous) return;
+      const updated = result.numbers.find(item => item.number === previous.number && item.expires * 1000 > Date.now());
+      if (!updated) {
+        unavailableNumbers.value.add(previous.number);
+        purchaseError.value = 'El número ya no está disponible. Vuelve a los números para elegir otro.';
+        return;
+      }
+      selectNumber(updated);
+      unavailableNumbers.value.delete(updated.number);
+    } catch (cause) {
+      purchaseError.value = cause instanceof Error ? cause.message : 'No pudimos actualizar la cotización.';
+    }
+  });
+}
+
 async function confirmNumber() {
   purchaseError.value = '';
   consent.value = true;
@@ -263,6 +310,9 @@ async function confirmNumber() {
       catalogDialog.value?.close();
     } catch (cause) {
       purchaseError.value = cause instanceof Error ? cause.message : 'No pudimos confirmar la adquisición.';
+      if (/cotización venció|selección venció|alquiler cambió|oferta de bienvenida .*ya no está disponible/i.test(purchaseError.value)) {
+        needsQuoteRefresh.value = true;
+      }
       if (quote.value && purchaseError.value.startsWith('El número ya no está disponible')) {
         unavailableNumbers.value.add(quote.value.number);
       }
@@ -449,19 +499,19 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                   <button class="button outline small" type="button" :aria-pressed="voiceLanguage==='es'"
                     @click="resetVoices(voiceLanguage==='es'?'':'es')">Español</button>
                 </div>
-                <form class="catalog-filters" @submit.prevent="resetVoices()">
+                <form class="catalog-filters" @submit.prevent="applyVoiceSearch">
                   <label class="field"><span>Idioma</span><select aria-label="Idioma" :value="voiceLanguage" @change="resetVoices(($event.target as HTMLSelectElement).value)">
                     <option value="">Todos los idiomas</option><option value="es">Español</option>
                     <option v-for="code in voiceLanguages.filter(code=>code!=='es')" :key="code" :value="code">{{languageName(code)}}</option>
                   </select></label>
-                  <label class="field"><span>Nombre de voz (opcional)</span><input v-model.trim="voiceSearch" maxlength="120" type="search" @search="resetVoices()"/></label>
+                  <label class="field"><span>Nombre de voz (opcional)</span><input v-model.trim="voiceSearch" maxlength="120" type="search"/></label>
                   <button class="button outline small" type="submit">Aplicar filtros</button>
                 </form>
               </template>
               <template v-else-if="catalogView==='numbers'">
                 <p v-if="activeNumber">Tu número actual es {{phoneDisplay(activeNumber.number)}}. Sigue asociado a tu agente al recargar.</p>
                 <p v-else-if="quote" aria-live="polite">Selección de borrador: {{phoneDisplay(quote.number)}}</p>
-                <form class="catalog-filters number-filters" @submit.prevent="numberCatalog.reset()">
+                <form class="catalog-filters number-filters" @submit.prevent="applyNumberFilters">
                   <label class="field"><span>País</span><select aria-label="País"><option value="US">🇺🇸 Estados Unidos (+1)</option></select></label>
                   <label class="field"><span>Código de área (opcional)</span><input v-model.trim="area" inputmode="numeric" pattern="[2-9][0-9]{2}" maxlength="3"/></label>
                   <label class="field"><span>Dígitos (opcional)</span><input v-model.trim="contains" inputmode="numeric" pattern="[0-9]{2,10}" maxlength="10"/></label>
@@ -484,7 +534,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                 </dl>
                 <p v-if="quote.includedInTrial">Tu oferta de bienvenida cubre el primer mes. Puedes conservar este número al recargar dentro del plazo indicado en Saldo.</p>
                 <p v-else>El alquiler se descuenta de tu saldo al confirmar. Revisaremos el precio y la disponibilidad.</p>
-                <p v-if="shortfall" role="status">Tu saldo es {{soles(state.balancePenCents)}}. Te faltan <b>{{soles(shortfall)}}</b> para el primer mes.
+                <p v-if="needsQuoteRefresh" role="status">Actualiza la cotización de este número para revisar el precio vigente antes de confirmar.</p>
+                <p v-else-if="shortfall" role="status">Tu saldo es {{soles(state.balancePenCents)}}. Te faltan <b>{{soles(shortfall)}}</b> para el primer mes.
                   <button class="text-link" type="button" @click="goToBalance">Ver saldo y recargar</button>
                 </p>
                 <p v-if="!profile.voiceId">Elige una voz para confirmar. Tu selección de número se conserva.</p>
@@ -492,7 +543,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                 <div class="inline-actions">
                   <button class="button outline small" type="button" :disabled="busy==='activate'" @click="openCatalog('numbers')">Volver a los números</button>
                   <button v-if="!profile.voiceId" class="button outline small" type="button" @click="openCatalog('voices')">Elegir voz</button>
-                  <button class="button primary small" type="button" :disabled="!!busy || !profile.voiceId || shortfall>0 || unavailableNumbers.has(quote.number)" @click="confirmNumber">{{busy==='activate'?'Confirmando…':'Confirmar adquisición'}}</button>
+                  <button v-if="needsQuoteRefresh" class="button primary small" type="button" :disabled="!!busy || unavailableNumbers.has(quote.number)" @click="refreshSelectedQuote">Actualizar disponibilidad y precio</button>
+                  <button v-else class="button primary small" type="button" :disabled="!!busy || !profile.voiceId || shortfall>0 || unavailableNumbers.has(quote.number)" @click="confirmNumber">{{busy==='activate'?'Confirmando…':'Confirmar adquisición'}}</button>
                 </div>
               </template>
               <template v-else>
