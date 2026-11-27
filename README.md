@@ -13,7 +13,7 @@
 | Qué puedes probar | Qué requiere coordinación |
 | --- | --- |
 | Generar una cotización Word o una propuesta PowerPoint editable en el laboratorio con tu cuenta VOZ. No necesitas un número ni una conexión de Microsoft para empezar. | La telefonía con IA se ofrece como piloto gestionado; el alcance, número, integraciones y tarifas se acuerdan antes de activar. |
-| Consultar la guía y los ejemplos para preparar los datos de tu negocio. | El flujo actualizado de llamadas y recargas pasó pruebas de laboratorio; no se anuncia como autoservicio público. |
+| Consultar la guía y los ejemplos para preparar los datos de tu negocio. | La beta de voz tiene cupo y criterios de elegibilidad. Las llamadas y las recargas se probaron en laboratorio. |
 
 ## Ficha técnica y presentación comercial
 

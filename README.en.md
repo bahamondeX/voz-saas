@@ -13,7 +13,7 @@
 | Try it now | Arrange with the VOZ team |
 | --- | --- |
 | Generate an editable Word quotation or PowerPoint proposal in the document lab with a VOZ account. No phone number or Microsoft connection is needed to get started. | AI phone support is offered as a managed pilot. Scope, number, integrations, and rates are agreed before activation. |
-| Use the guide and sample documents to prepare your business information. | The updated calling and top-up flows were tested in a lab and are not advertised as public self-service. |
+| Use the guide and sample documents to prepare your business information. | The voice beta has limited slots and eligibility requirements. Calls and top-ups were tested in a lab. |
 
 ## Technical datasheet and commercial brochure
 
