@@ -340,6 +340,8 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
                     "start": {"dateTime": a.start.isoformat()},
                     "end": {"dateTime": a.end.isoformat()},
                     **({"attendees": [{"email": str(a.email)}]} if body.calendarInvite else {}),
+                    **({"visibility": "private", "reminders": {"useDefault": False, "overrides": []}}
+                       if settings().restricted_calendar and not body.calendarInvite else {}),
                 },
             )
         else:

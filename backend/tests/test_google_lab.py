@@ -180,7 +180,10 @@ def test_uncertain_draft_preserves_calendar(lab, env):
         assert event.calls.last.request.url.path == f"/calendar/v3/calendars/{target}/events"
         assert c.get("/api/v1/actions").json()["actions"] == []
         assert event.calls.last.request.url.params["sendUpdates"] == "none"
-        assert "attendees" not in json.loads(event.calls.last.request.content)
+        payload = json.loads(event.calls.last.request.content)
+        assert "attendees" not in payload
+        assert payload["reminders"] == {"useDefault": False, "overrides": []}
+        assert payload["visibility"] == "private"
         message = mock.post("https://gmail.googleapis.com/gmail/v1/users/me/drafts").respond(503)
         mail = review(c, state, "draft").json()
         assert run(c, mail).status_code == 409 and run(c, mail).status_code == 409 and message.call_count == 1
