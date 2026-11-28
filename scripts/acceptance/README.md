@@ -21,3 +21,29 @@ El primer arranque crea el registro del cliente y sus credenciales locales. Usar
 Después del primer acceso Google, completar el alta de Studio desde la sesión verificada. Al reiniciar, el supervisor vincula el workspace existente cuya identidad verificada concuerda con el emisor, el sujeto y el correo configurados. Desde el panel, conectar Calendar con la misma cuenta y seleccionar Consultar horario en modo real. Usar el ID secundario y el intervalo del inventario. La lectura real queda acreditada por el recibo de esa ejecución en Studio. Un HTTP 303 de login solo acredita el inicio del recorrido.
 
 El supervisor inicia cuatro procesos en loopback y recibe SIGTERM para detener la copia. El registro local y las dos bases sobreviven al reinicio. Los valores privados permanecen fuera del repositorio.
+
+## Aceptación del resto de Google Workspace
+
+El arranque normal sigue siendo de solo lectura. Para la prueba presencial
+en la copia de laboratorio, usa una sesión ya vinculada al workspace dueño,
+los recursos privados del inventario y añade `--workspace-acceptance` al comando.
+El callback de Calendar sigue siendo el mismo; el usuario debe autorizar una vez
+el nuevo conjunto limitado: disponibilidad, eventos, borradores Gmail y acceso
+por archivo de Drive. La conexión se rechaza si la cuenta o el workspace no
+coinciden, o si Google devuelve un conjunto de herramientas diferente. No
+actives esta opción en producción.
+
+Si los archivos fueron creados con otro cliente OAuth, `drive.file` no los
+concede por conocer su ID; autorízalos individualmente para este cliente, o
+crea los equivalentes privados con el mismo cliente. No pidas acceso global a
+Drive para superar este control. Confirma las APIs habilitadas en el proyecto
+de laboratorio antes de clasificar un error como falta de permiso.
+
+En Probar → Google Workspace, guarda un caso sintético único. Verifica
+disponibilidad, una reserva sin asistentes ni recordatorios en el calendario
+secundario, y un borrador Gmail creado y recuperado sin enviar. Crea y busca
+una ficha de Drive, verifica el marcador en Docs, una sola fila en la pestaña
+fijada de Sheets y una diapositiva en Slides. Comprueba revisión antes de cada
+escritura, reintento sin duplicación, denegación para otro workspace y recibos
+redactados por acción. No uses el envío anterior del conector como evidencia
+de Studio, ni interpretes un borrador como correo enviado.

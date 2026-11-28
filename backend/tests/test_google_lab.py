@@ -378,15 +378,20 @@ def test_owner_readonly_lab_requests_freebusy_and_blocks_real_writes(lab):
 
 
 @pytest.mark.parametrize(
-    "email,extra,expected",
+    "email,extra,full,missing,expected",
     [
-        ("one@example.com", "", 302),
-        ("other@example.com", "", 403),
-        ("one@example.com", " " + PREFIX + "calendar.events", 403),
+        ("one@example.com", "", False, "", 302),
+        ("other@example.com", "", False, "", 403),
+        ("one@example.com", " " + PREFIX + "calendar.events", False, "", 403),
+        ("one@example.com", "", True, "", 302),
+        ("one@example.com", "", True, " " + PREFIX + "drive.file", 403),
+        ("one@example.com", " " + PREFIX + "drive", True, "", 403),
+        ("other@example.com", "", True, "", 403),
     ],
 )
-def test_readonly_calendar_verifies_account_and_grant(env, monkeypatch, email, extra, expected):
+def test_lab_google_verifies_account_and_exact_grant(env, monkeypatch, email, extra, full, missing, expected):
     from types import SimpleNamespace
+    from voz.db import Workspace
     from urllib.parse import parse_qs, urlsplit
 
     import jwt
@@ -394,7 +399,11 @@ def test_readonly_calendar_verifies_account_and_grant(env, monkeypatch, email, e
 
     c = account()
     settings().acceptance_environment = True
-    settings().acceptance_availability_only = True
+    settings().acceptance_availability_only = not full
+    settings().acceptance_workspace_consent = full
+    if full:
+        with env() as db:
+            settings().acceptance_google_workspace = db.scalar(select(Workspace.id))
     start = c.get("/api/v1/oauth/calendar/start", follow_redirects=False)
     request = parse_qs(urlsplit(start.headers["location"]).query)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -417,7 +426,7 @@ def test_readonly_calendar_verifies_account_and_grant(env, monkeypatch, email, e
             200,
             json={
                 "access_token": "fixture",
-                "scope": request["scope"][0] + extra,
+                "scope": request["scope"][0].replace(missing, "", 1) + extra,
                 "id_token": jwt.encode(claims, key, algorithm="RS256"),
             },
         )
@@ -452,3 +461,26 @@ def test_availability_window_sent_to_calendar(lab, minutes):
         payload = json.loads(req.calls.last.request.content)
         assert payload["items"] == [{"id": calendar}]
         assert datetime.fromisoformat(payload["timeMax"]) == expected_end
+
+
+def test_workspace_grant_is_explicit_owner_only_and_nonproduction(lab):
+    from urllib.parse import parse_qs, urlsplit
+    from voz.auth import GOOGLE_LAB_WORKSPACE_SCOPES, oauth_config
+
+    c, state = lab
+    s = settings()
+    s.acceptance_workspace_consent = True
+    expected = GOOGLE_LAB_WORKSPACE_SCOPES | {"openid", "email"}
+    assert set(oauth_config("calendar")["scope"].split()) == expected
+    response = c.get("/api/v1/oauth/calendar/start", follow_redirects=False)
+    assert response.status_code == 302
+    query = parse_qs(urlsplit(response.headers["location"]).query)
+    assert set(query["scope"][0].split()) == expected
+    assert query["redirect_uri"][0].endswith("/api/v1/oauth/calendar/callback")
+    s.acceptance_google_workspace = "different-workspace"
+    assert c.get("/api/v1/oauth/calendar/start", follow_redirects=False).status_code == 403
+    s.acceptance_availability_only = True
+    assert set(oauth_config("calendar")["scope"].split()) == {"openid", "email", PREFIX + "calendar.freebusy"}
+    s.acceptance_availability_only = False
+    s.environment = "production"
+    assert PREFIX + "gmail.compose" not in oauth_config("calendar")["scope"]

@@ -172,6 +172,25 @@ def ob_register(body: NewAccount, request: Request, db: DB = Depends(get_db)):
     return {"user": public_user(user)}
 
 
+GOOGLE_LAB_BASE_SCOPE = "https://www.googleapis.com/auth/calendar.freebusy"
+GOOGLE_LAB_WORKSPACE_SCOPES = {
+    GOOGLE_LAB_BASE_SCOPE,
+    "https://www.googleapis.com/auth/calendar.events",
+    "https://www.googleapis.com/auth/gmail.compose",
+    "https://www.googleapis.com/auth/drive.file",
+}
+GOOGLE_IDENTITY_SCOPES = {"openid", "email", "https://www.googleapis.com/auth/userinfo.email"}
+
+
+def workspace_lab_consent(s):
+    return (
+        s.acceptance_environment
+        and s.acceptance_workspace_consent
+        and not s.acceptance_availability_only
+        and not s.secure
+    )
+
+
 def oauth_config(provider):
     s = settings()
     if provider in ("google", "google-link"):
@@ -191,9 +210,11 @@ def oauth_config(provider):
         "google-migration": {**google, "scope": "openid email"},
         "calendar": {
             **google,
-            "scope": ("openid email https://www.googleapis.com/auth/calendar.freebusy"
-                      if s.acceptance_environment and s.acceptance_availability_only else
-                      "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy"),
+            "scope": "openid email " + " ".join(sorted(
+                GOOGLE_LAB_WORKSPACE_SCOPES if workspace_lab_consent(s) else
+                {GOOGLE_LAB_BASE_SCOPE} if s.acceptance_environment and s.acceptance_availability_only else
+                {GOOGLE_LAB_BASE_SCOPE, "https://www.googleapis.com/auth/calendar.events"}
+            )),
         },
         "gmail": {**google, "scope": "openid email https://www.googleapis.com/auth/gmail.send"},
         "microsoft": {
@@ -284,6 +305,9 @@ def oauth_start(provider: str, request: Request, db: DB = Depends(get_db)):
         raise HTTPException(405, "Usa el flujo de vinculación de VOZ.")
     config = oauth_config(provider)
     user = None if provider == "google" else current_user(request, db)
+    if provider == "calendar" and workspace_lab_consent(settings()):
+        if workspace_for(db, user).id != settings().acceptance_google_workspace:
+            raise HTTPException(403, "La autorización del laboratorio no corresponde a este espacio.")
     return start_oauth(provider, request, db, config, user_id=user.id if user else None)
 
 
@@ -464,7 +488,10 @@ async def oauth_callback(
         raise HTTPException(400, "El proveedor no completó la autorización. Inténtalo de nuevo.")
     tokens = result.json()
     google_login = provider in ("google", "google-link", "google-migration")
-    lab_calendar = provider == "calendar" and settings().acceptance_environment and settings().acceptance_availability_only
+    lab_workspace = provider == "calendar" and workspace_lab_consent(settings())
+    lab_calendar = provider == "calendar" and settings().acceptance_environment and (
+        settings().acceptance_availability_only or lab_workspace
+    )
     if google_login or lab_calendar:
         try:
             jwks = jwt.PyJWKClient("https://www.googleapis.com/oauth2/v3/certs")
@@ -484,10 +511,12 @@ async def oauth_callback(
     if lab_calendar:
         if not record.user_id or str(claims.get("email", "")).lower() != user.email.lower():
             raise HTTPException(403, "El calendario debe vincularse con la cuenta propietaria.")
+        if lab_workspace and workspace_for(db, user).id != settings().acceptance_google_workspace:
+            raise HTTPException(403, "La autorización del laboratorio no corresponde a este espacio.")
         granted = set(tokens.get("scope", "").split())
-        busy = "https://www.googleapis.com/auth/calendar.freebusy"
-        if busy not in granted or granted - {busy, "email", "openid", "https://www.googleapis.com/auth/userinfo.email"}:
-            raise HTTPException(403, "La conexión del laboratorio requiere únicamente identidad y disponibilidad.")
+        expected = GOOGLE_LAB_WORKSPACE_SCOPES if lab_workspace else {GOOGLE_LAB_BASE_SCOPE}
+        if granted - GOOGLE_IDENTITY_SCOPES != expected:
+            raise HTTPException(403, "Google no concedió exactamente los permisos de este laboratorio.")
     if google_login:
         if provider == "google-link":
             other = db.scalar(select(User).where(User.google_sub == claims["sub"]))
@@ -540,7 +569,8 @@ async def oauth_callback(
             connection = Connection(workspace_id=workspace.id, provider=provider)
             db.add(connection)
         previous = unseal(connection.tokens) if connection.tokens else {}
-        if not tokens.get("refresh_token") and previous.get("refresh_token"):
+        same_grant = set((connection.scopes or "").split()) == set(tokens.get("scope", "").split())
+        if not tokens.get("refresh_token") and previous.get("refresh_token") and (not lab_calendar or same_grant):
             tokens["refresh_token"] = previous["refresh_token"]
         connection.tokens = seal(tokens)
         connection.scopes = tokens.get("scope", config["scope"])

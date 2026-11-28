@@ -16,7 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .actions import Action, Approval, availability, execute_reviewed_action, google_calendar_id
-from .auth import connection_token
+from .auth import connection_token, workspace_lab_consent
 from .config import settings
 from .db import Connection, Operation, User, Workspace, get_db
 from .providers import remote
@@ -136,6 +136,8 @@ def grant(db, wid, tool):
         if tool in ("book", "availability")
         else (("gmail",) if tool in ("draft", "followup") else ("calendar", "gmail", "google-workspace"))
     )
+    if tool in ("draft", "followup") and workspace_lab_consent(settings()) and wid == settings().acceptance_google_workspace:
+        providers += ("calendar",)
     for row in db.scalars(
         select(Connection).where(Connection.workspace_id == wid, Connection.provider.in_(providers))
     ):

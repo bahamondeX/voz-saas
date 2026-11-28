@@ -28,6 +28,8 @@ def main():
     parser.add_argument("--state", required=True, type=Path)
     parser.add_argument("--ob-auth-package", required=True, type=Path)
     parser.add_argument("--inventory", required=True, type=Path)
+    parser.add_argument("--workspace-acceptance", action="store_true",
+                        help="Require a fresh, owner-approved Google Workspace grant in this private copy.")
     args = parser.parse_args()
     os.umask(0o077)
     state = args.state.resolve()
@@ -43,6 +45,13 @@ def main():
         or not inventory["calendar"]["id"].endswith("@group.calendar.google.com")
     ):
         raise SystemExit("Lab inventory mismatch")
+    if args.workspace_acceptance:
+        for key in ("drive", "docs", "sheets", "slides"):
+            resource = inventory[key]
+            if resource.get("shared") is not False or not resource.get("id"):
+                raise SystemExit("Workspace acceptance requires private inventoried resources.")
+        if not isinstance(inventory["sheets"].get("sheetId"), int):
+            raise SystemExit("Workspace acceptance requires the exact Sheets tab ID.")
     reg = state / "registration.json"
     if not reg.exists():
         with reg.open("x") as f:
@@ -75,7 +84,8 @@ def main():
         APP_URL=APP,
         API_URL=APP,
         ACCEPTANCE_ENVIRONMENT="true",
-        ACCEPTANCE_AVAILABILITY_ONLY="true",
+        ACCEPTANCE_AVAILABILITY_ONLY=str(not args.workspace_acceptance).lower(),
+        ACCEPTANCE_WORKSPACE_CONSENT=str(args.workspace_acceptance).lower(),
         ACCEPTANCE_SUBJECTS=private["subject"],
         ACCEPTANCE_CALENDAR_ID=inventory["calendar"]["id"],
         ACCEPTANCE_GOOGLE_FOLDER=inventory["drive"]["id"],
@@ -87,6 +97,13 @@ def main():
         REGISTRATION_ENABLED="true",
         ENCRYPTION_KEY=private["encryption"],
     )
+    if args.workspace_acceptance:
+        backend.update(
+            ACCEPTANCE_GOOGLE_DOC=inventory["docs"]["id"],
+            ACCEPTANCE_GOOGLE_SHEET=inventory["sheets"]["id"],
+            ACCEPTANCE_GOOGLE_SHEET_TAB=str(inventory["sheets"]["sheetId"]),
+            ACCEPTANCE_GOOGLE_SLIDES=inventory["slides"]["id"],
+        )
     web_file = state / "google-web.json"
     if web_file.exists():
         if web_file.stat().st_mode & 0o077:
@@ -112,6 +129,8 @@ def main():
             join ob_auth_identities i on i.user_id=u.id where i.issuer=? and i.subject=? and lower(u.email)=?""",
             (ISSUER, private["subject"], OWNER),
         ).fetchone()
+    if args.workspace_acceptance and not owner:
+        raise SystemExit("Sign in to the existing lab first; Workspace mode requires a pinned owner.")
     if owner:
         backend["ACCEPTANCE_GOOGLE_WORKSPACE"] = owner[0]
     nitro = dict(

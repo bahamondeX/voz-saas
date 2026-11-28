@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     acceptance_environment: bool = False
     acceptance_calendar_id: str = ""
     acceptance_availability_only: bool = False
+    acceptance_workspace_consent: bool = False
     acceptance_gmail_recipient: str = ""
     studio_workspace_lab: bool = False
     acceptance_google_workspace: str = ""
