@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     acceptance_availability_only: bool = False
     acceptance_workspace_consent: bool = False
     acceptance_gmail_recipient: str = ""
+    acceptance_gmail_readonly: bool = False
     acceptance_gmail_thread_consent: bool = False
     acceptance_gmail_thread: str = ""
     acceptance_gmail_anchor: str = ""

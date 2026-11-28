@@ -195,7 +195,10 @@ def workspace_lab_consent(s):
 def workspace_lab_scopes(s):
     if s.acceptance_gmail_thread_consent:
         gmail_lab_fixture(s)  # Do not request the Gmail grant without a valid private fixture.
-        return GOOGLE_LAB_WORKSPACE_SCOPES | {"https://www.googleapis.com/auth/gmail.readonly"}
+        scopes = GOOGLE_LAB_WORKSPACE_SCOPES | {"https://www.googleapis.com/auth/gmail.readonly"}
+        if s.acceptance_gmail_readonly:
+            scopes.discard("https://www.googleapis.com/auth/gmail.compose")
+        return scopes
     return GOOGLE_LAB_WORKSPACE_SCOPES
 
 

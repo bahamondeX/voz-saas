@@ -33,7 +33,11 @@ def main():
                         help="Require a fresh, owner-approved Google Workspace grant in this private copy.")
     parser.add_argument("--gmail-thread-acceptance", action="store_true",
                         help="Opt into a fresh Gmail read-only grant for an inventoried synthetic thread.")
+    parser.add_argument("--gmail-readonly", action="store_true",
+                        help="Read the pinned Gmail thread without granting draft or send capability.")
     args = parser.parse_args()
+    if args.gmail_readonly and not args.gmail_thread_acceptance:
+        parser.error("--gmail-readonly requires --gmail-thread-acceptance")
     if args.gmail_thread_acceptance and not args.workspace_acceptance:
         parser.error("--gmail-thread-acceptance also requires --workspace-acceptance")
     os.umask(0o077)
@@ -122,6 +126,7 @@ def main():
             raise SystemExit("Gmail acceptance requires the synthetic thread and message inventory.")
         backend.update(
             ACCEPTANCE_GMAIL_THREAD_CONSENT="true",
+            ACCEPTANCE_GMAIL_READONLY=str(args.gmail_readonly).lower(),
             ACCEPTANCE_GMAIL_THREAD=gmail["threadId"],
             ACCEPTANCE_GMAIL_ANCHOR=gmail["messageId"],
             ACCEPTANCE_GMAIL_CASE=gmail["case"],

@@ -137,6 +137,8 @@ def targets(wid, mode):
 def grant(db, wid, tool):
     required = PREFIX + TOOLS[tool][3]
     accepted = {required}
+    if settings().acceptance_gmail_readonly and required == PREFIX + "gmail.compose":
+        raise HTTPException(403, "Gmail está limitado a leer el hilo de prueba.")
     if tool in MAIL_TOOLS:
         if not workspace_lab_consent(settings()) or not settings().acceptance_gmail_thread_consent:
             raise HTTPException(403, "El acceso al hilo no está habilitado en esta copia privada.")

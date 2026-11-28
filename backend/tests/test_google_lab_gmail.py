@@ -198,3 +198,15 @@ def test_uncertain_reply_never_repeats_provider_write(mail_lab):
         assert run(c, proposal).status_code == 409
         assert review(c, state, "mail_reply").json()["status"] == "review"
         assert drafts.call_count == 1
+
+
+def test_readonly_profile_blocks_draft_even_with_existing_full_grant(mail_lab):
+    client, state = mail_lab
+    settings().acceptance_gmail_readonly = True
+    scopes = oauth_config("calendar")["scope"].split()
+    assert PREFIX + "gmail.readonly" in scopes
+    assert PREFIX + "gmail.compose" not in scopes
+    with respx.mock(assert_all_called=False) as http:
+        assert review(client, state, "mail_reply").status_code == 403
+        assert review(client, state, "mail_thread").status_code == 200
+        assert not http.calls
