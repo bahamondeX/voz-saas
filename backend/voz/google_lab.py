@@ -197,6 +197,8 @@ def snapshot(db, wid):
     )
     return {
         **data,
+        "workspaceId": wid,
+        "bound": bool(settings().acceptance_environment and wid == settings().acceptance_google_workspace),
         "cards": cards,
         "history": [
             dict(id=r.id, status=r.status, **json.loads(r.data))
@@ -280,6 +282,8 @@ def prepare(
         "change": describe(body.tool, draft),
         "draft": draft,
     }
+    if fixture and draft["mode"] == "real":
+        data["providerFixture"] = True
     if body.tool == "row" and draft["mode"] == "real":
         data["change"] += f" · pestaña {data['pins']['tab']}"
     # One mutation per case and tool, including retries from another tab.
@@ -354,6 +358,22 @@ def simulated(db, wid, data, key):
         + " · sim-"
         + key[-8:]
     )
+
+
+async def check_file(file_id, kind, folder, headers):
+    meta = await remote(
+        "GET",
+        DRIVE + "/" + quote(file_id, safe="") + "?fields=id,parents,shared,mimeType,trashed",
+        headers=headers,
+    )
+    if (
+        meta.get("id") != file_id
+        or meta.get("shared") is not False
+        or meta.get("trashed") is not False
+        or meta.get("mimeType") != "application/vnd.google-apps." + MIME[kind]
+        or (kind != "folder" and meta.get("parents") != [folder])
+    ):
+        raise HTTPException(403, "Cambió la carpeta, el tipo o la privacidad del recurso.")
 
 
 async def real(db, wid, data, key):
@@ -439,29 +459,22 @@ async def real(db, wid, data, key):
             raise ValueError("Gmail no identificó el borrador")
         return "Borrador sin enviar · " + draft_id
 
-    async def check_file(file_id, kind):
-        meta = await remote(
-            "GET",
-            DRIVE + "/" + quote(file_id, safe="") + "?fields=id,parents,shared,mimeType,trashed",
-            headers=headers,
-        )
-        if (
-            meta.get("id") != file_id
-            or meta.get("shared") is not False
-            or meta.get("trashed") is not False
-            or meta.get("mimeType") != "application/vnd.google-apps." + MIME[kind]
-            or (kind != "folder" and meta.get("parents") != [pins["folder"]])
-        ):
-            raise HTTPException(403, "Cambió la carpeta, el tipo o la privacidad del recurso.")
-
-    await check_file(pins["folder"], "folder")
+    await check_file(pins["folder"], "folder", pins["folder"], headers)
     if tool == "create":
         file = await remote(
             "POST",
             DRIVE,
             headers=headers,
-            payload={"parents": [target], "name": title, "mimeType": "application/vnd.google-apps.document"},
+            payload={
+                "parents": [target],
+                "name": title,
+                "mimeType": "application/vnd.google-apps.document",
+                "appProperties": {"vozOperation": data["driveOperation"]},
+            },
         )
+        if not file.get("id"):
+            raise ValueError("Falta el ID del documento")
+        data["fileId"] = file["id"]
         return "Ficha creada · " + file["id"]
     if tool == "find":
         query = f"'{target}' in parents and trashed = false and name contains '{draft['case']}'"
@@ -476,7 +489,7 @@ async def real(db, wid, data, key):
             " · ".join(f["name"] + " · " + f["id"] for f in files["files"] if f.get("shared") is False)
             or "Sin fichas para esta referencia"
         )
-    await check_file(target, TOOLS[tool][2])
+    await check_file(target, TOOLS[tool][2], pins["folder"], headers)
     if tool == "note":
         requests = [
             {"insertText": {"endOfSegmentLocation": {}, "text": "\n" + data["change"].split(" · ", 1)[1]}}
@@ -563,10 +576,12 @@ async def execute(
         result = simulated(db, wid, data, key)
     else:
         # Persist claim before the external effect. Uncertain writes cannot be replayed.
+        if data["tool"] == "create":
+            data["driveOperation"] = hashlib.sha256(key.encode()).hexdigest()
         claimed = db.execute(
             update(Operation)
             .where(Operation.id == key, Operation.status == "pending")
-            .values(status="executing")
+            .values(status="executing", data=json.dumps(data))
         ).rowcount
         if not claimed:
             raise HTTPException(409, "La operación ya está en curso.")
@@ -588,3 +603,69 @@ async def execute(
     row.data = json.dumps(data)
     db.commit()
     return {"id": key, "status": row.status, **data}
+
+
+@router.post("/{key}/reconcile")
+async def reconcile_document(
+    key: str, user=Depends(current_user), db: Session = Depends(get_db), fixture=Depends(simulated_providers)
+):
+    """Recover the existing file by reading Drive, including after a worker crash."""
+    wid = lab_workspace(db, user, fixture).id
+    row = db.get(Operation, key)
+    if not row or row.workspace_id != wid or row.kind != "google-lab-run":
+        raise HTTPException(404, "Propuesta desconocida.")
+    data = json.loads(row.data)
+    if data["tool"] != "create" or data["mode"] != "real":
+        raise HTTPException(409, "La conciliación requiere una creación real de Drive.")
+    folder = destination(db, wid, "real", "create")
+    if folder != data["target"] or targets(wid, "real") != data["pins"]:
+        raise HTTPException(409, "Cambió el destino aprobado.")
+    if row.status == "done":
+        return {"id": key, "status": "done", **data}
+    if not (
+        row.status == "review" or (row.status == "executing" and row.expires <= datetime.now(UTC).timestamp())
+    ):
+        raise HTTPException(409, "La operación todavía no está disponible para conciliación.")
+    marker = hashlib.sha256(key.encode()).hexdigest()
+    if data.get("driveOperation") != marker:
+        raise HTTPException(409, "El intento anterior carece de identificador verificable en Drive.")
+    token = await connection_token(db, wid, grant(db, wid, "create"))
+    headers = {"Authorization": "Bearer " + token}
+    await check_file(folder, "folder", folder, headers)
+    title = data["case"] + " · " + data["draft"]["service"]
+    literal = title.replace("\\", "\\\\").replace("'", "\\'")
+    mime = "application/vnd.google-apps.document"
+    query = (
+        f"'{folder}' in parents and trashed = false and name = '{literal}' and mimeType = '{mime}' "
+        + "and appProperties has { key='vozOperation' and value='"
+        + marker
+        + "' }"
+    )
+    params = {
+        "q": query,
+        "pageSize": 2,
+        "spaces": "drive",
+        "fields": "incompleteSearch,nextPageToken,files(id,name,mimeType,parents,appProperties,shared,trashed)",
+    }
+    listing = await remote("GET", DRIVE + "?" + urlencode(params), headers=headers)
+    files = listing.get("files", [])
+    if listing.get("incompleteSearch") or listing.get("nextPageToken") or len(files) != 1:
+        raise HTTPException(
+            409, "La búsqueda no identifica un único documento. La creación sigue en revisión."
+        )
+    file = files[0]
+    if (
+        file.get("name") != title
+        or file.get("mimeType") != mime
+        or file.get("parents") != [folder]
+        or file.get("shared") is not False
+        or file.get("trashed") is not False
+        or (file.get("appProperties") or {}).get("vozOperation") != marker
+        or not file.get("id")
+    ):
+        raise HTTPException(409, "El documento no coincide con la operación aprobada.")
+    data.update(fileId=file["id"], reconciled=True, result="Documento localizado · " + file["id"])
+    row.status = "done"
+    row.data = json.dumps(data)
+    db.commit()
+    return {"id": key, "status": "done", **data}

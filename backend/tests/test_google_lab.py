@@ -257,3 +257,109 @@ def test_concurrent_draft_has_one_provider_write(lab, env):
             release.set()
         assert future.result().is_success
         assert run(c, second).is_success and write.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        "unique",
+        "none",
+        "multiple",
+        "wrong-marker",
+        "wrong-title",
+        "wrong-type",
+        "wrong-parent",
+        "shared",
+        "trashed",
+        "partial",
+        "paged",
+    ],
+)
+def test_reconcile_lost_native_document(lab, outcome):
+    c, state = lab
+    saved = c.put(
+        BASE,
+        headers=headers(c),
+        json={**state["draft"], "revision": state["revision"], "service": "Revisión d'abril"},
+    ).json()
+    p = review(c, saved, "create").json()
+    url = BASE + "/" + p["id"] + "/reconcile"
+
+    def reconcile():
+        return c.post(url, headers=headers(c), json={})
+
+    with respx.mock(assert_all_called=False) as mock:
+        files(mock)
+        write = mock.post(DRIVE).respond(503)
+        assert run(c, p).status_code == 409
+        payload = json.loads(write.calls.last.request.content)
+        candidate = {**payload, "id": "file-one", "trashed": False, "shared": False}
+        candidates = [candidate]
+        listing = {"files": candidates}
+        if outcome == "none":
+            candidates.clear()
+        elif outcome == "multiple":
+            candidates.append({**candidate, "id": "file-two"})
+        elif outcome == "wrong-marker":
+            candidate["appProperties"] = {"vozOperation": "unrelated"}
+        elif outcome == "wrong-title":
+            candidate["name"] = "Otro caso"
+        elif outcome == "wrong-type":
+            candidate["mimeType"] = "application/pdf"
+        elif outcome == "wrong-parent":
+            candidate["parents"] = ["elsewhere"]
+        elif outcome in ("shared", "trashed"):
+            candidate[outcome] = True
+        elif outcome == "partial":
+            listing["incompleteSearch"] = True
+        elif outcome == "paged":
+            listing["nextPageToken"] = "more"
+        lookup = mock.get(DRIVE).respond(200, json=listing)
+        other = account("another@example.com")
+        assert other.post(url, headers=headers(other), json={}).status_code == 404
+        settings().acceptance_google_folder = "other"
+        assert reconcile().status_code == 409
+        settings().acceptance_google_folder = "folder"
+        assert not lookup.called
+        response = reconcile()
+        params = lookup.calls.last.request.url.params
+        assert "'folder' in parents" in params["q"] and "trashed = false" in params["q"]
+        assert payload["appProperties"]["vozOperation"] in params["q"]
+        assert "application/vnd.google-apps.document" in params["q"] and "d\\'abril" in params["q"]
+        if outcome == "unique":
+            assert response.json()["fileId"] == "file-one" and response.json()["reconciled"]
+            assert run(c, p).json() == response.json() == reconcile().json()
+            assert lookup.call_count == 1
+        else:
+            assert response.status_code == 409 and run(c, p).status_code == 409
+            assert review(c, saved, "create").json()["status"] == "review"
+        assert write.call_count == 1
+
+
+def test_busy_calendar_read_through_session(lab):
+    c, state = lab
+    p = review(c, state, "availability").json()
+    target = settings().acceptance_calendar_id
+    with respx.mock as mock:
+        route = mock.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(
+            200,
+            json={
+                "calendars": {
+                    target: {"busy": [{"start": state["draft"]["start"], "end": state["draft"]["start"]}]}
+                }
+            },
+        )
+        assert run(c, p).json()["result"] == "Horario ocupado"
+        body = json.loads(route.calls.last.request.content)
+        assert body["items"] == [{"id": target}] and body["timeMin"] == state["draft"]["start"].replace(
+            "Z", "+00:00"
+        )
+
+
+def test_changed_calendar_after_approval_never_contacts_google(lab):
+    c, state = lab
+    pending = review(c, state, "availability").json()
+    settings().acceptance_calendar_id = "other@group.calendar.google.com"
+    with respx.mock as routes:
+        assert run(c, pending).status_code == 409
+        assert not routes.calls
