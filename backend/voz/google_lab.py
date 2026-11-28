@@ -1,0 +1,590 @@
+"""Owner-reviewed Google Workspace exercises. Every receipt is scoped to a workspace."""
+
+import base64
+import hashlib
+import json
+import re
+from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
+from typing import Literal
+from urllib.parse import quote, urlencode
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from .actions import Action, Approval, availability, execute_reviewed_action, google_calendar_id
+from .auth import connection_token
+from .config import settings
+from .db import Connection, Operation, User, Workspace, get_db
+from .providers import remote
+from .security import current_user
+from .workspaces import lock_draft, simulated_providers
+
+router = APIRouter(prefix="/api/v1/studio/google-lab")
+# The application never requests these scopes here. Inspect the grant at execution.
+TOOLS = {
+    "availability": ("Calendar", "Consultar horario", "calendar", "calendar.freebusy"),
+    "book": ("Calendar", "Reservar sin invitados", "calendar", "calendar.events"),
+    "row": ("Sheets", "Anexar fila", "sheet", "drive.file"),
+    "note": ("Docs", "Editar resumen", "doc", "drive.file"),
+    "draft": ("Gmail", "Preparar borrador", "recipient", "gmail.compose"),
+    "followup": ("Gmail", "Consultar seguimiento", "recipient", "gmail.compose"),
+    "create": ("Drive", "Crear ficha", "folder", "drive.file"),
+    "find": ("Drive", "Buscar fichas", "folder", "drive.file"),
+    "slide": ("Slides", "Generar diapositiva", "slides", "drive.file"),
+}
+READS = {"availability", "find", "followup"}
+PREFIX = "https://www.googleapis.com/auth/"
+DRIVE = "https://www.googleapis.com/drive/v3/files"
+MIME = {"folder": "folder", "doc": "document", "sheet": "spreadsheet", "slides": "presentation"}
+
+
+class Draft(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    case: str = Field(pattern=r"^LAB-[A-Za-z0-9-]{3,45}$")
+    name: str = Field(min_length=1, max_length=80, pattern=r"^[^\r\n]+$")
+    service: str = Field(min_length=1, max_length=126, pattern=r"^[^\r\n]+$")
+    start: AwareDatetime
+    mode: Literal["simulation", "real"] = "simulation"
+    tools: list[str] = Field(min_length=1, max_length=len(TOOLS))
+
+    @field_validator("start")
+    @classmethod
+    def future_slot(cls, start):
+        now = datetime.now(UTC)
+        if start < now or start + timedelta(minutes=15) > now + timedelta(days=90):
+            raise ValueError("Elige un horario en los próximos 90 días.")
+        return start
+
+    @field_validator("tools")
+    @classmethod
+    def known_tools(cls, values):
+        if len(set(values)) != len(values) or set(values) - TOOLS.keys():
+            raise ValueError("Selecciona herramientas del catálogo.")
+        return values
+
+
+class Save(Draft):
+    revision: int = Field(ge=0)
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=1)
+    tool: str
+    target: str = Field(min_length=1, max_length=512)
+
+
+class Confirm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: Literal[True]
+
+
+def lab_workspace(db, user, fixture):
+    if not (fixture or settings().acceptance_environment or settings().studio_workspace_lab):
+        raise HTTPException(404, "Laboratorio no disponible.")
+    return lock_draft(db, user)
+
+
+def config(db, wid):
+    row = db.get(Operation, wid + ":google-lab")
+    if row:
+        return json.loads(row.data)
+    start = (datetime.now(UTC) + timedelta(days=1)).replace(minute=0, second=0, microsecond=0)
+    draft = Draft(
+        case="LAB-" + uuid4().hex[:10],
+        name="Elena Prado",
+        service="Revisión de bicicleta",
+        start=start,
+        tools=list(TOOLS),
+    )
+    return {"revision": 0, "draft": draft.model_dump(mode="json")}
+
+
+def targets(wid, mode):
+    s = settings()
+    if mode == "simulation":
+        return {key: f"sim-{wid}-{key}" for key in ("calendar", *MIME)} | {
+            "recipient": "recepcion@example.test"
+        }
+    if not s.acceptance_environment or wid != s.acceptance_google_workspace:
+        return {}
+    return {
+        "calendar": s.acceptance_calendar_id,
+        "recipient": s.acceptance_gmail_recipient,
+        "folder": s.acceptance_google_folder,
+        "doc": s.acceptance_google_doc,
+        "sheet": s.acceptance_google_sheet,
+        "tab": s.acceptance_google_sheet_tab,
+        "slides": s.acceptance_google_slides,
+    }
+
+
+def grant(db, wid, tool):
+    required = PREFIX + TOOLS[tool][3]
+    accepted = {required}
+    if tool in ("book", "availability"):
+        accepted.add(PREFIX + "calendar")
+    if tool == "availability":
+        accepted.update(PREFIX + s for s in ("calendar.readonly", "calendar.events.freebusy"))
+    providers = (
+        ("calendar",)
+        if tool in ("book", "availability")
+        else (("gmail",) if tool in ("draft", "followup") else ("calendar", "gmail", "google-workspace"))
+    )
+    for row in db.scalars(
+        select(Connection).where(Connection.workspace_id == wid, Connection.provider.in_(providers))
+    ):
+        if accepted.intersection(row.scopes.split()):
+            return row.provider
+    raise HTTPException(403, "Falta consentimiento existente para " + TOOLS[tool][3])
+
+
+def destination(db, wid, mode, tool):
+    if tool not in TOOLS:
+        raise HTTPException(422, "Herramienta desconocida.")
+    pins = targets(wid, mode)
+    key = TOOLS[tool][2]
+    if not pins.get(key):
+        raise HTTPException(409, "Falta un destino autorizado en este espacio.")
+    if mode == "real":
+        if key == "calendar":
+            google_calendar_id(pins[key])
+            if tool == "book":
+                grant(db, wid, "availability")
+                if not pins.get("recipient"):
+                    raise HTTPException(409, "Falta el correo de referencia del laboratorio.")
+        if key in MIME and (
+            not pins["folder"] or not all(re.fullmatch(r"[\w-]+", pins[k]) for k in (key, "folder"))
+        ):
+            raise HTTPException(409, "La carpeta o el archivo de laboratorio no están fijados.")
+        if tool == "row" and (pins["tab"] is None or pins["tab"] < 0):
+            raise HTTPException(409, "Falta identificar la pestaña de registro.")
+        grant(db, wid, tool)
+    return pins[key]
+
+
+def snapshot(db, wid):
+    data = config(db, wid)
+    mode = data["draft"]["mode"]
+    pins = targets(wid, mode)
+    cards = []
+    for tool, (service, label, key, scope) in TOOLS.items():
+        try:
+            destination(db, wid, mode, tool)
+            reason = ""
+        except HTTPException as exc:
+            reason = exc.detail
+        cards.append(
+            {
+                "id": tool,
+                "service": service,
+                "label": label,
+                "target": pins.get(key, ""),
+                "scope": scope,
+                "blocked": reason,
+                "writes": tool not in READS,
+            }
+        )
+    recent = db.scalars(
+        select(Operation)
+        .where(Operation.workspace_id == wid, Operation.kind == "google-lab-run")
+        .order_by(Operation.expires.desc(), Operation.id.desc())
+        .limit(40)
+    )
+    return {
+        **data,
+        "cards": cards,
+        "history": [
+            dict(id=r.id, status=r.status, **json.loads(r.data))
+            for r in recent
+            if json.loads(r.data)["case"] == data["draft"]["case"]
+        ],
+    }
+
+
+@router.get("")
+def state(user=Depends(current_user), db: Session = Depends(get_db), fixture=Depends(simulated_providers)):
+    return snapshot(db, lab_workspace(db, user, fixture).id)
+
+
+@router.put("")
+def save(
+    body: Save,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+    fixture=Depends(simulated_providers),
+):
+    wid = lab_workspace(db, user, fixture).id
+    if body.revision != config(db, wid)["revision"]:
+        raise HTTPException(409, "El borrador cambió. Carga la versión guardada.")
+    key = wid + ":google-lab"
+    row = db.get(Operation, key) or Operation(id=key, workspace_id=wid, kind="google-lab-config")
+    row.data = json.dumps(
+        {"revision": body.revision + 1, "draft": body.model_dump(mode="json", exclude={"revision"})}
+    )
+    db.add(row)
+    db.commit()
+    return snapshot(db, wid)
+
+
+def describe(tool, draft):
+    case, service, name = draft["case"], draft["service"], draft["name"]
+    window = datetime.fromisoformat(draft["start"])
+    span = f"{window.isoformat()} – {(window + timedelta(minutes=15)).isoformat()}"
+    title = f"{case} · {service}"
+    summary = f"{name} solicitó {service}. Referencia {case}."
+    return {
+        "followup": f"Consultar el borrador de seguimiento · {case}",
+        "availability": f"Consultar disponibilidad · {span}",
+        "book": f"Reservar {title} · {span} · sin invitados ni notificaciones",
+        "row": f"Anexar fila · {case} | {name} | {service}",
+        "note": f"Añadir párrafo · {summary}",
+        "create": f"Crear documento · {title}",
+        "find": f"Buscar por referencia · {case}",
+        "slide": f"Añadir diapositiva · {title}\n{summary}",
+        "draft": f"Asunto · {title}\n\nHola, {name}. Hemos registrado tu solicitud de {service}. Referencia {case}.",
+    }[tool]
+
+
+def write_prefix(wid, draft, tool):
+    token = hashlib.sha256(json.dumps([draft["case"], draft["mode"], tool]).encode()).hexdigest()[:32]
+    return wid + ":gl:" + token + ":"
+
+
+@router.post("/prepare")
+def prepare(
+    body: Request,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+    fixture=Depends(simulated_providers),
+):
+    wid = lab_workspace(db, user, fixture).id
+    cfg = config(db, wid)
+    draft = cfg["draft"]
+    if body.revision != cfg["revision"] or body.tool not in draft["tools"]:
+        raise HTTPException(409, "Revisa la configuración guardada.")
+    target = destination(db, wid, draft["mode"], body.tool)
+    if target != body.target:
+        raise HTTPException(403, "Destino ajeno al laboratorio.")
+    data = {
+        "case": draft["case"],
+        "mode": draft["mode"],
+        "revision": body.revision,
+        "tool": body.tool,
+        "target": target,
+        "pins": targets(wid, draft["mode"]),
+        "change": describe(body.tool, draft),
+        "draft": draft,
+    }
+    if body.tool == "row" and draft["mode"] == "real":
+        data["change"] += f" · pestaña {data['pins']['tab']}"
+    # One mutation per case and tool, including retries from another tab.
+    prefix = wid + ":gl:" + uuid4().hex + ":" if body.tool in READS else write_prefix(wid, draft, body.tool)
+    key = prefix + str(body.revision)
+    earlier = db.scalar(
+        select(Operation).where(
+            Operation.workspace_id == wid,
+            Operation.kind == "google-lab-run",
+            Operation.id.startswith(prefix),
+            Operation.status.in_(("executing", "review", "done")),
+        )
+    )
+    if earlier:
+        prior = json.loads(earlier.data)
+        if prior["change"] != data["change"] or prior["pins"] != data["pins"]:
+            raise HTTPException(409, "El caso ya tiene una ejecución distinta. Usa otra referencia.")
+        return {"id": earlier.id, "status": earlier.status, **prior}
+    row = db.get(Operation, key)
+    if row and row.status != "blocked" and json.loads(row.data) != data:
+        raise HTTPException(409, "La propuesta ha cambiado. Guarda una nueva revisión.")
+    if not row:
+        row = Operation(id=key, workspace_id=wid, kind="google-lab-run")
+    row.status = "pending"
+    row.data = json.dumps(data)
+    row.expires = int(datetime.now(UTC).timestamp()) + 86400
+    db.add(row)
+    db.commit()
+    return {"id": key, "status": "pending", **data}
+
+
+def simulated(db, wid, data, key):
+    tool, case = data["tool"], data["case"]
+    rows = db.scalars(
+        select(Operation).where(
+            Operation.workspace_id == wid, Operation.kind == "google-lab-run", Operation.status == "done"
+        )
+    )
+    previous = [d for row in rows if (d := json.loads(row.data))["mode"] == "simulation"]
+    if tool in ("availability", "book"):
+        start = datetime.fromisoformat(data["draft"]["start"])
+        slots = (datetime.fromisoformat(d["draft"]["start"]) for d in previous if d["tool"] == "book")
+        occupied = any(abs((other - start).total_seconds()) < 900 for other in slots)
+        if tool == "availability":
+            return "Horario ocupado" if occupied else "Horario disponible"
+        if occupied:
+            raise HTTPException(409, "El horario ya está ocupado.")
+    if tool == "followup":
+        return (
+            "Borrador sin enviar"
+            if any(d["case"] == case and d["tool"] == "draft" for d in previous)
+            else "Sin borrador confirmado para este caso"
+        )
+    if tool == "find":
+        files = [
+            d["result"]
+            for d in previous
+            if d["tool"] == "create" and d["case"] == case and d["target"] == data["target"]
+        ]
+        return " · ".join(files) or "Sin fichas para esta referencia"
+    return (
+        {
+            "book": "Reserva confirmada",
+            "row": "Fila anexada",
+            "note": "Resumen editado",
+            "create": "Ficha creada",
+            "slide": "Diapositiva creada",
+            "draft": "Borrador sin enviar",
+        }[tool]
+        + " · "
+        + case
+        + " · sim-"
+        + key[-8:]
+    )
+
+
+async def real(db, wid, data, key):
+    tool, pins, draft = data["tool"], data["pins"], data["draft"]
+    target = data["target"]
+    title = draft["case"] + " · " + draft["service"]
+    if tool in ("availability", "book"):
+        start = datetime.fromisoformat(draft["start"])
+        a = Action(
+            action="availability" if tool in READS else "meeting",
+            provider="calendar",
+            start=start,
+            end=start + timedelta(minutes=15),
+            title=title,
+            email=pins["recipient"] if tool == "book" else None,
+            calendarId=target,
+        )
+        if tool == "availability":
+            return (
+                "Horario disponible"
+                if (await availability(db, db.get(Workspace, wid), a))["available"]
+                else "Horario ocupado"
+            )
+        # Use the existing claim and deterministic Calendar event ID.
+        action_id = key + ":book"
+        db.add(
+            Operation(
+                id=action_id,
+                workspace_id=wid,
+                kind="google-lab-booking",
+                status="approval",
+                expires=int(datetime.now(UTC).timestamp()) + 600,
+                data=a.model_dump_json(),
+            )
+        )
+        db.commit()
+        confirmation = await execute_reviewed_action(
+            action_id,
+            Approval(confirm=True, calendarInvite=False),
+            db.get(User, db.get(Workspace, wid).owner_id),
+            db,
+            kind="google-lab-booking",
+        )
+        return "Evento · " + confirmation["eventId"]
+    token = await connection_token(db, wid, grant(db, wid, tool))
+    headers = {"Authorization": "Bearer " + token}
+    if tool == "draft":
+        msg = EmailMessage()
+        msg["To"], msg["Subject"] = target, title
+        msg.set_content(data["change"].split("\n\n", 1)[1])
+        receipt = await remote(
+            "POST",
+            "https://gmail.googleapis.com/gmail/v1/users/me/drafts",
+            headers=headers,
+            payload={"message": {"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}},
+        )
+        data["draftId"] = receipt["id"]
+        return "Borrador sin enviar · " + data["draftId"]
+    if tool == "followup":
+        prefix = write_prefix(wid, draft, "draft")
+        row = db.scalar(
+            select(Operation).where(
+                Operation.workspace_id == wid,
+                Operation.kind == "google-lab-run",
+                Operation.id.startswith(prefix),
+                Operation.status.in_(("done", "executing", "review")),
+            )
+        )
+        if not row:
+            return "Sin borrador confirmado para este caso"
+        prior = json.loads(row.data)
+        if row.status != "done" or not prior.get("draftId") or prior["target"] != target:
+            return "Creación sin verificar. Revisa el seguimiento en Gmail."
+        draft_id = prior["draftId"]
+        receipt = await remote(
+            "GET",
+            "https://gmail.googleapis.com/gmail/v1/users/me/drafts/"
+            + quote(draft_id, safe="")
+            + "?format=minimal&fields=id",
+            headers=headers,
+        )
+        if receipt.get("id") != draft_id:
+            raise ValueError("Gmail no identificó el borrador")
+        return "Borrador sin enviar · " + draft_id
+
+    async def check_file(file_id, kind):
+        meta = await remote(
+            "GET",
+            DRIVE + "/" + quote(file_id, safe="") + "?fields=id,parents,shared,mimeType,trashed",
+            headers=headers,
+        )
+        if (
+            meta.get("id") != file_id
+            or meta.get("shared") is not False
+            or meta.get("trashed") is not False
+            or meta.get("mimeType") != "application/vnd.google-apps." + MIME[kind]
+            or (kind != "folder" and meta.get("parents") != [pins["folder"]])
+        ):
+            raise HTTPException(403, "Cambió la carpeta, el tipo o la privacidad del recurso.")
+
+    await check_file(pins["folder"], "folder")
+    if tool == "create":
+        file = await remote(
+            "POST",
+            DRIVE,
+            headers=headers,
+            payload={"parents": [target], "name": title, "mimeType": "application/vnd.google-apps.document"},
+        )
+        return "Ficha creada · " + file["id"]
+    if tool == "find":
+        query = f"'{target}' in parents and trashed = false and name contains '{draft['case']}'"
+        files = await remote(
+            "GET",
+            DRIVE
+            + "?"
+            + urlencode({"q": query, "fields": "files(id,name,shared),nextPageToken", "pageSize": 25}),
+            headers=headers,
+        )
+        return (
+            " · ".join(f["name"] + " · " + f["id"] for f in files["files"] if f.get("shared") is False)
+            or "Sin fichas para esta referencia"
+        )
+    await check_file(target, TOOLS[tool][2])
+    if tool == "note":
+        requests = [
+            {"insertText": {"endOfSegmentLocation": {}, "text": "\n" + data["change"].split(" · ", 1)[1]}}
+        ]
+        endpoint = "https://docs.googleapis.com/v1/documents/" + target + ":batchUpdate"
+    elif tool == "row":
+        # Restrict the tab by its server-configured numeric sheet ID too.
+        requests = [
+            {
+                "appendCells": {
+                    "sheetId": pins["tab"],
+                    "fields": "userEnteredValue",
+                    "rows": [
+                        {
+                            "values": [
+                                {"userEnteredValue": {"stringValue": draft[k]}}
+                                for k in ("case", "name", "service")
+                            ]
+                        }
+                    ],
+                }
+            }
+        ]
+        endpoint = "https://sheets.googleapis.com/v4/spreadsheets/" + target + ":batchUpdate"
+    else:
+        suffix = hashlib.sha256(key.encode()).hexdigest()[:32]
+        slide_id, box_id = "slide_" + suffix, "text_" + suffix
+        requests = [
+            {"createSlide": {"objectId": slide_id}},
+            {
+                "createShape": {
+                    "objectId": box_id,
+                    "shapeType": "TEXT_BOX",
+                    "elementProperties": {
+                        "pageObjectId": slide_id,
+                        "size": {
+                            "width": {"magnitude": 530, "unit": "PT"},
+                            "height": {"magnitude": 200, "unit": "PT"},
+                        },
+                        "transform": {
+                            "scaleX": 1,
+                            "scaleY": 1,
+                            "translateX": 30,
+                            "translateY": 50,
+                            "unit": "PT",
+                        },
+                    },
+                }
+            },
+            {"insertText": {"objectId": box_id, "text": title + "\n" + data["change"].split("\n", 1)[1]}},
+        ]
+        endpoint = "https://slides.googleapis.com/v1/presentations/" + target + ":batchUpdate"
+    receipt = await remote("POST", endpoint, headers=headers, payload={"requests": requests})
+    if len(receipt.get("replies", [])) != len(requests):
+        raise ValueError("Acuse incompleto")
+    return data["change"] + " · " + target
+
+
+@router.post("/{key}/execute")
+async def execute(
+    key: str,
+    body: Confirm,
+    user=Depends(current_user),
+    db: Session = Depends(get_db),
+    fixture=Depends(simulated_providers),
+):
+    wid = lab_workspace(db, user, fixture).id
+    row = db.get(Operation, key)
+    if not row or row.workspace_id != wid or row.kind != "google-lab-run":
+        raise HTTPException(404, "Propuesta desconocida.")
+    data = json.loads(row.data)
+    if row.status == "done":
+        return {"id": key, "status": row.status, **data}
+    if row.status != "pending":
+        raise HTTPException(409, "Resultado incierto. Revisa el proveedor antes de repetir.")
+    if (
+        row.expires <= datetime.now(UTC).timestamp()
+        or config(db, wid)["revision"] != data["revision"]
+        or targets(wid, data["mode"]) != data["pins"]
+        or destination(db, wid, data["mode"], data["tool"]) != data["target"]
+    ):
+        raise HTTPException(409, "Cambió el destino o el borrador. Prepara otra revisión.")
+    if data["mode"] == "simulation":
+        result = simulated(db, wid, data, key)
+    else:
+        # Persist claim before the external effect. Uncertain writes cannot be replayed.
+        claimed = db.execute(
+            update(Operation)
+            .where(Operation.id == key, Operation.status == "pending")
+            .values(status="executing")
+        ).rowcount
+        if not claimed:
+            raise HTTPException(409, "La operación ya está en curso.")
+        db.commit()
+        try:
+            result = await real(db, wid, data, key)
+        except (HTTPException, KeyError, ValueError) as exc:
+            if isinstance(exc, HTTPException) and exc.status_code in (403, 409):
+                row.status = "blocked"
+                data["result"] = exc.detail
+                row.data = json.dumps(data)
+                db.commit()
+                raise
+            row.status = "review"
+            db.commit()
+            raise HTTPException(409, "Requiere revisión. Comprueba el resultado en Google.") from exc
+    row.status = "done"
+    data["result"] = result
+    row.data = json.dumps(data)
+    db.commit()
+    return {"id": key, "status": row.status, **data}

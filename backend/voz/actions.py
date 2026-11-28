@@ -276,9 +276,13 @@ class Approval(BaseModel):
 async def execute_action(
     action_id: str, body: Approval, user=Depends(current_user), db: DB = Depends(get_db)
 ):
+    return await execute_reviewed_action(action_id, body, user, db, kind="action")
+
+
+async def execute_reviewed_action(action_id, body, user, db, *, kind):
     w = workspace_for(db, user)
     op = db.get(Operation, action_id)
-    if not op or op.workspace_id != w.id or op.kind != "action":
+    if not op or op.workspace_id != w.id or op.kind != kind:
         raise HTTPException(404, "Solicitud no encontrada.")
     if not body.confirm or op.expires <= time.time():
         raise HTTPException(400, "Confirma una solicitud vigente.")
@@ -396,6 +400,8 @@ async def execute_action(
         )
     op.status = "done"
     db.commit()
+    if kind == "google-lab-booking":
+        return {"ok": True, "eventId": receipt["id"]}
     return {"ok": True}
 
 

@@ -16,6 +16,13 @@ class Settings(BaseSettings):
     acceptance_environment: bool = False
     acceptance_calendar_id: str = ""
     acceptance_gmail_recipient: str = ""
+    studio_workspace_lab: bool = False
+    acceptance_google_workspace: str = ""
+    acceptance_google_folder: str = ""
+    acceptance_google_doc: str = ""
+    acceptance_google_sheet: str = ""
+    acceptance_google_sheet_tab: int | None = None
+    acceptance_google_slides: str = ""
     acceptance_subjects: str = ""
     ob_auth_enabled: bool = False
     ob_auth_domain: str = "https://auth.oscarbahamonde.com"

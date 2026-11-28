@@ -10,7 +10,7 @@ type Proposal = {id:string;baseVersion:number;status:string;changes:Changes};
 type Frame = {type:'text.delta';text:string} | {type:'draft.proposed';proposal:Proposal}
   | {type:'error';message:string} | {type:'done'} | {type:'tool.status';text:string};
 const props = defineProps<{version:number;current:Changes;models:string[];tools:Capability[];numbers:string[];voice?:CatalogVoice;simulation?:boolean;flush:()=>Promise<void>}>();
-const emit = defineEmits<{applied:[version:number,changes:Changes]; locking:[locked:boolean]; catalog:[]}>();
+const emit = defineEmits<{applied:[version:number,changes:Changes]; locking:[locked:boolean]; catalog:[];reception:[]}>();
 const labels:Record<Field,string> = {business:'Negocio',assistant:'Nombre',greeting:'Saludo',instructions:'Instrucciones',language:'Idioma'};
 const title=ref<HTMLElement>();
 async function begin(){creating.value=!proposal.value;await nextTick();title.value?.focus();}
@@ -65,7 +65,10 @@ async function propose(source:'blank'|'reception'|'idea') {
       for (const block of blocks) {
         if (!block.startsWith('data: ')) continue;
         const frame:Frame = JSON.parse(block.slice(6));
-        if (frame.type === 'draft.proposed') show(frame.proposal);
+        if (frame.type === 'draft.proposed') {
+          show(frame.proposal);
+          if (source === 'reception') emit('reception');
+        }
         if (frame.type === 'text.delta' || frame.type === 'tool.status') message.value = frame.text;
         if (frame.type === 'error') throw new Error(frame.message);
         if (frame.type === 'done') done = true;

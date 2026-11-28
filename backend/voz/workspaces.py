@@ -165,6 +165,7 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
                            and settings().providers_ready and settings().encryption_key),
         "studioModels": approved_models(),
         "studioSimulation": simulation,
+        "workspaceLab": simulation or settings().studio_workspace_lab or settings().acceptance_environment,
         "agentReady": bool(w.agent_id),
         "knowledgeReady": bool(w.knowledge_id),
         "platformReady": settings().providers_ready,
@@ -173,7 +174,9 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "balancePenCents": customer_cents(w.balance_cents),
         "promotion": promotion_status(db, w.id),
         "rates": customer_rates(),
-        "previewBudget": preview.budget_status(db, w.id),
+        "previewBudget": ({"available": False, "maxSeconds": 0, "reason": "Voz real bloqueada en el laboratorio hasta verificar coste cero."}
+                          if (settings().studio_workspace_lab or settings().acceptance_environment) and not simulation
+                          else preview.budget_status(db, w.id)),
         "telephonyActive": any(n["service"]["state"] in ("active", "promotional") and n["status"] == "active" for n in numbers),
         "connections": integrations,
         "numbers": numbers,
@@ -395,8 +398,11 @@ class PreviewDraft(Profile):
 
 
 @router.post("/agent/preview")
-async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB = Depends(get_db)):
+async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB = Depends(get_db),
+                        simulation: bool = Depends(simulated_providers)):
     """Prepare a private, write-free conversation without updating the published agent."""
+    if (settings().studio_workspace_lab or settings().acceptance_environment) and not simulation:
+        raise HTTPException(409, "Voz real bloqueada en el laboratorio hasta verificar coste cero.")
     w = workspace_for(db, user)
     s = settings()
     require_model(body)

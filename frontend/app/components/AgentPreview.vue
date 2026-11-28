@@ -1,6 +1,6 @@
 <script setup lang="ts">
 type Draft = {business:string;assistant:string;segment:string;greeting:string;services:string;instructions:string;voiceId:string;timezone:string;language:string;hours:string;fallback:string};
-const props=defineProps<{simulation?:boolean;profile:Draft;version:number;flush:()=>Promise<void>;calendarAvailable?:boolean;budgetAvailable?:boolean;maxSeconds?:number}>();
+const props=defineProps<{simulation?:boolean;profile:Draft;version:number;flush:()=>Promise<void>;calendarAvailable?:boolean;budgetReason?:string;budgetAvailable?:boolean;maxSeconds?:number}>();
 const keepTranscript=ref(false), muted=ref(false), processing=ref(false), partial=ref(''), interruption=ref('');
 const micId=ref(''),devices=ref<MediaDeviceInfo[]>([]), inputLevel=ref(0),outputLevel=ref(0);
 type ToolEvent = {kind:string;summary:string;ms:number|null};
@@ -133,7 +133,7 @@ onBeforeUnmount(()=>{void stop().catch(()=>{});});
     <button v-else class="button outline full" @click="stopByChoice">{{status==='connecting'?'Cancelar':'Terminar prueba'}}</button>
     <button v-if="finished" class="button outline small" @click="emit('history')">Revisar historial</button>
     <p v-if="partial" class="micro">Transcripción parcial · {{partial}}</p>
-    <p v-if="budgetAvailable===false" class="micro">La prueba web no tiene presupuesto disponible.</p>
+    <p v-if="budgetAvailable===false" class="micro">{{budgetReason || 'La prueba web no tiene presupuesto disponible.'}}</p>
     <p v-if="!profile.voiceId" class="micro">Elige una voz del catálogo para empezar.</p>
     <p v-if="message" role="status" class="subtle-note">{{message}}</p>
     <div v-if="transcript.length" class="preview-transcript" role="log" aria-label="Conversación de prueba"><p v-for="(line,i) in transcript" :key="i"><b>{{line.role}}:</b> {{line.text}}</p></div>

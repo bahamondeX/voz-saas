@@ -1,0 +1,256 @@
+# ruff: noqa: F811
+import json
+import time
+
+import pytest
+import respx
+from sqlalchemy import select
+from test_platform import account, env, headers  # noqa: F401
+
+from voz.config import settings
+from voz.db import Connection, Operation
+from voz.google_lab import DRIVE, PREFIX
+from voz.security import seal
+
+BASE = "/api/v1/studio/google-lab"
+
+
+def save(c, mode):
+    state = c.get(BASE).json()
+    return c.put(
+        BASE, headers=headers(c), json={**state["draft"], "mode": mode, "revision": state["revision"]}
+    ).json()
+
+
+def review(c, state, tool, **extra):
+    card = next(item for item in state["cards"] if item["id"] == tool)
+    return c.post(
+        BASE + "/prepare",
+        headers=headers(c),
+        json={"tool": tool, "target": card["target"], "revision": state["revision"], **extra},
+    )
+
+
+def run(c, proposal):
+    return c.post(BASE + "/" + proposal["id"] + "/execute", headers=headers(c), json={"confirm": True})
+
+
+def test_scope_and_revision(env):
+    a, b = account(), account("two@example.com")
+    settings().studio_workspace_lab = True
+    state = save(a, "simulation")
+    assert review(a, state, "book", target="primary").status_code == 403
+    old = review(a, state, "book").json()
+    assert run(b, old).status_code == 404
+    state = save(a, "simulation")
+    new = review(a, state, "book").json()
+    assert old["id"] != new["id"]
+    assert run(a, old).status_code == 409
+    assert run(a, new).json()["result"] == run(a, new).json()["result"]
+    assert run(a, review(a, state, "availability").json()).json()["result"] == "Horario ocupado"
+    assert a.post("/api/v1/agent/preview", headers=headers(a), json={}).status_code == 409
+    other = save(b, "simulation")
+    assert run(b, review(b, other, "find").json()).json()["result"].startswith("Sin fichas")
+
+
+@pytest.fixture
+def lab(env):
+    a = account()
+    wid = a.get("/api/v1/state").json()["workspaceId"]
+    s = settings()
+    s.acceptance_environment = True
+    s.acceptance_google_workspace = wid
+    s.acceptance_calendar_id = "fixture@group.calendar.google.com"
+    s.acceptance_gmail_recipient = "receipt@example.com"
+    s.acceptance_google_folder = "folder"
+    s.acceptance_google_doc = "doc"
+    s.acceptance_google_sheet = "sheet"
+    s.acceptance_google_sheet_tab = 123
+    s.acceptance_google_slides = "slides"
+    with env() as db:
+        for provider, scopes in (
+            ("calendar", ["calendar.freebusy", "calendar.events", "drive.file"]),
+            ("gmail", ["gmail.compose"]),
+        ):
+            db.add(
+                Connection(
+                    workspace_id=wid,
+                    provider=provider,
+                    expires=int(time.time()) + 2000,
+                    tokens=seal({"access_token": "test"}),
+                    scopes=" ".join(PREFIX + v for v in scopes),
+                )
+            )
+        db.commit()
+    return a, save(a, "real")
+
+
+def files(mock, parent="folder"):
+    for key, mime in (
+        ("folder", "folder"),
+        ("doc", "document"),
+        ("sheet", "spreadsheet"),
+        ("slides", "presentation"),
+    ):
+        mock.get(DRIVE + "/" + key).respond(
+            200,
+            json={
+                "mimeType": "application/vnd.google-apps." + mime,
+                "id": key,
+                "parents": [parent],
+                "shared": False,
+                "trashed": False,
+            },
+        )
+
+
+def test_google_requests_and_receipts(lab):
+    c, state = lab
+    with respx.mock(assert_all_called=False) as mock:
+        files(mock)
+        creations = mock.post(DRIVE).respond(200, json={"id": "test-file"})
+        search = mock.get(DRIVE).respond(
+            200, json={"files": [{"id": "test-file", "name": "Ficha encontrada", "shared": False}]}
+        )
+        edits = {}
+        for tool, url, count in (
+            ("row", "https://sheets.googleapis.com/v4/spreadsheets/sheet", 1),
+            ("note", "https://docs.googleapis.com/v1/documents/doc", 1),
+            ("slide", "https://slides.googleapis.com/v1/presentations/slides", 3),
+        ):
+            edits[tool] = mock.post(url + ":batchUpdate").respond(200, json={"replies": [{}] * count})
+        for tool in ("create", "find", "row", "note", "slide"):
+            p = review(c, state, tool).json()
+            if tool == "create":
+                assert not creations.called
+            response = run(c, p)
+            assert response.is_success, response.text
+            assert run(c, p).json() == response.json()
+        assert creations.call_count == 1 and json.loads(creations.calls.last.request.content)["parents"] == [
+            "folder"
+        ]
+        assert "'folder' in parents" in search.calls.last.request.url.params["q"]
+        for route in edits.values():
+            assert route.call_count == 1
+        assert (
+            json.loads(edits["row"].calls.last.request.content)["requests"][0]["appendCells"]["sheetId"]
+            == 123
+        )
+
+
+def test_recheck_grant_and_pinned_destination(lab, env):
+    c, state = lab
+    p = review(c, state, "note").json()
+    settings().acceptance_google_doc = "another"
+    assert run(c, p).status_code == 409
+    settings().acceptance_google_doc = "doc"
+    with env() as db:
+        grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+        grant.scopes = PREFIX + "calendar.freebusy"
+        db.commit()
+    assert run(c, p).status_code == 403
+    with env() as db:
+        assert db.get(Operation, p["id"]).status == "pending"
+
+
+def test_moved_file_never_written(lab):
+    c, state = lab
+    with respx.mock(assert_all_called=False) as mock:
+        files(mock, parent="elsewhere")
+        write = mock.post("https://docs.googleapis.com/v1/documents/doc:batchUpdate").respond(200, json={})
+        response = run(c, review(c, state, "note").json())
+        assert response.status_code in (403, 409) and not write.called
+
+
+def test_uncertain_draft_preserves_calendar(lab, env):
+    c, state = lab
+    target = settings().acceptance_calendar_id
+    with respx.mock as mock:
+        query = mock.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(
+            200, json={"calendars": {target: {"busy": []}}}
+        )
+        event = mock.post(url__startswith="https://www.googleapis.com/calendar/v3/calendars/").respond(
+            200, json={"id": "fixture-event"}
+        )
+        p = review(c, state, "book").json()
+        r = run(c, p)
+        assert r.is_success, r.text
+        assert r.json()["result"] == "Evento · fixture-event"
+        assert run(c, p).is_success and event.call_count == 1 and query.call_count == 1
+        assert event.calls.last.request.url.path == f"/calendar/v3/calendars/{target}/events"
+        assert c.get("/api/v1/actions").json()["actions"] == []
+        assert event.calls.last.request.url.params["sendUpdates"] == "none"
+        assert "attendees" not in json.loads(event.calls.last.request.content)
+        message = mock.post("https://gmail.googleapis.com/gmail/v1/users/me/drafts").respond(503)
+        mail = review(c, state, "draft").json()
+        assert run(c, mail).status_code == 409 and run(c, mail).status_code == 409 and message.call_count == 1
+        with env() as db:
+            assert db.get(Operation, p["id"]).status == "done"
+            assert db.get(Operation, mail["id"]).status == "review"
+
+
+def test_only_read_created_gmail_draft(lab):
+    import base64
+    from email import policy
+    from email.parser import BytesParser
+
+    c, state = lab
+    with respx.mock as mock:
+        draft_endpoint = "https://gmail.googleapis.com/gmail/v1/users/me/drafts"
+        assert run(c, review(c, state, "followup").json()).json()["result"].startswith("Sin borrador")
+        create = mock.post(draft_endpoint).respond(200, json={"id": "r-case"})
+        read = mock.get(draft_endpoint + "/r-case").respond(200, json={"id": "r-case"})
+        proposal = review(c, state, "draft").json()
+        assert run(c, proposal).json()["draftId"] == "r-case"
+        assert run(c, proposal).is_success and create.call_count == 1
+        msg = BytesParser(policy=policy.default).parsebytes(
+            base64.urlsafe_b64decode(json.loads(create.calls.last.request.content)["message"]["raw"])
+        )
+        assert msg["To"] == settings().acceptance_gmail_recipient
+        assert msg["Subject"] == proposal["change"].split("\n")[0].split(" · ", 1)[1]
+        assert msg.get_content().strip() == proposal["change"].split("\n\n", 1)[1]
+        assert run(c, review(c, state, "followup").json()).json()["result"] == "Borrador sin enviar · r-case"
+        assert read.calls.last.request.url.params["fields"] == "id"
+
+
+def test_calendar_target_and_owner_allowlist(lab):
+    c, state = lab
+    settings().acceptance_calendar_id = "primary"
+    assert review(c, state, "availability", target="primary").status_code == 503
+    settings().acceptance_calendar_id = "fixture@group.calendar.google.com"
+    assert review(c, state, "availability", target="unknown@group.calendar.google.com").status_code == 403
+    settings().acceptance_google_workspace = "another-workspace"
+    assert review(c, state, "book").status_code == 409
+
+
+def test_concurrent_draft_has_one_provider_write(lab, env):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    import httpx
+
+    if env.kw["bind"].dialect.name != "postgresql":
+        pytest.skip("Requires PostgreSQL row locks")
+    c, state = lab
+    first = review(c, state, "draft").json()
+    second = review(c, state, "draft").json()
+    assert first["id"] == second["id"]
+    entered, release = Event(), Event()
+
+    async def provider(request):
+        import asyncio
+
+        entered.set()
+        assert await asyncio.to_thread(release.wait, 6)
+        return httpx.Response(200, json={"id": "r-only"})
+
+    with respx.mock as mock, ThreadPoolExecutor(max_workers=2) as pool:
+        write = mock.post("https://gmail.googleapis.com/gmail/v1/users/me/drafts").mock(side_effect=provider)
+        future = pool.submit(run, c, first)
+        try:
+            assert entered.wait(6)
+            assert run(c, second).status_code == 409
+        finally:
+            release.set()
+        assert future.result().is_success
+        assert run(c, second).is_success and write.call_count == 1

@@ -22,9 +22,9 @@ type Billing = {
 };
 type State = {
   obAuth: boolean; user: { name: string; email: string; googleLinked: boolean; emailVerified: boolean };
-  canPublish?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
+  canPublish?:boolean; workspaceLab?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
   telephonyActive: boolean; activated: boolean; balancePenCents: number; rates: Rates;
-  previewBudget?: { available: boolean; maxSeconds: number };
+  previewBudget?: { available: boolean; maxSeconds: number; reason?:string };
   promotion?: { status: string; remainingCents: number; remainingSeconds: number; expires: number } | null;
   connections: Connection[]; numbers: PhoneNumber[];
 };
@@ -40,6 +40,7 @@ const menu = [
   { id: 'cuenta', label: 'Mi cuenta', icon: UserRound },
 ] as const;
 const journey = [{id:2,title:'Configurar'},{id:5,title:'Probar'},{id:6,title:'Activar'}];
+const googleLab=ref<{editProposal:()=>void}>();
 const composer=ref<{selectVoice:(voice:CatalogVoice)=>void;begin:()=>Promise<void>}>();
 async function beginCreation(){step.value=2;await nextTick();await composer.value?.begin();}
 const revision=ref(0), locked=ref(false), conflict=ref(false);
@@ -505,7 +506,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
             </section>
             <section class="card decision">
               <div><Mic :size="19" aria-hidden="true"/><h2>Prueba web</h2></div>
-              <p>{{!profile.voiceId?'Elige una voz para conversar.':state.previewBudget?.available===false?'La cuota web está agotada.':'Habla con tu borrador, sin número ni saldo.'}}</p>
+              <p>{{!profile.voiceId?'Elige una voz para conversar.':state.previewBudget?.available===false?(state.previewBudget.reason || 'La cuota web está agotada.'):'Habla con tu borrador, sin número ni saldo.'}}</p>
               <button class="button primary small" type="button" @click="openPreview">Probar mi agente</button>
             </section>
             <section class="card decision">
@@ -531,9 +532,10 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
             <button class="button outline" type="button" @click="openCatalog(quote && !activeNumber ? 'confirm' : 'numbers')">{{quote && !activeNumber?'Revisar selección':activeNumber?'Ver inventario':'Elegir número'}}</button>
           </section>
 
+          <GoogleWorkspaceLab ref="googleLab" v-if="state.workspaceLab && [2,5,6].includes(step)" :key="state.workspaceId" :step="step" @navigate="step=$event"/>
           <div v-if="step===2 || step===5" :class="step===2?'studio-columns':'studio-test'">
           <div v-if="step===2" class="studio-editor">
-          <StudioComposer ref="composer" :key="state.workspaceId" :models="state.studioModels || []" :numbers="state.numbers.filter(n=>n.status==='active').map(n=>n.number)" :tools="capabilities" :simulation="state.studioSimulation" :voice="selectedVoice" @catalog="reviewingVoice=true;openCatalog('voices')" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied"/>
+          <StudioComposer @reception="googleLab?.editProposal()" ref="composer" :key="state.workspaceId" :models="state.studioModels || []" :numbers="state.numbers.filter(n=>n.status==='active').map(n=>n.number)" :tools="capabilities" :simulation="state.studioSimulation" :voice="selectedVoice" @catalog="reviewingVoice=true;openCatalog('voices')" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied"/>
           <fieldset :disabled="locked" class="card form-card">
             <div class="card-heading"><h2>Editor manual</h2><span role="status" class="micro">{{draftStatus}}</span></div>
             <div class="field-grid">
@@ -560,7 +562,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
           </div>
           <AgentPreview :key="state.workspaceId" :simulation="state.studioSimulation" :profile="profile" :version="revision" :flush="saveDraft" @history="tab='actividad'"
             :calendar-available="!!profile.calendarRead && state.connections.some(c=>!c.tokenExpired && c.canPreview)"
-            :budget-available="state.previewBudget?.available" :max-seconds="state.previewBudget?.maxSeconds"
+            :budget-reason="state.previewBudget?.reason" :budget-available="state.previewBudget?.available" :max-seconds="state.previewBudget?.maxSeconds"
             @completed="tested=true"/>
           </div>
           <section v-if="step===3" class="card form-card"><KnowledgeFiles @changed="tested=false"/></section>
