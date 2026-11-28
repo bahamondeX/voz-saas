@@ -71,3 +71,28 @@ Para cerrar la aceptación real hacen falta archivos privados autorizados para
 la app OAuth de Studio y recibos desde la sesión autenticada del workspace
 fijado. Las pruebas locales usan respuestas simuladas; no son evidencia de
 acceso real de Google.
+
+## Aceptación del ciclo de una reserva real
+
+Usa una referencia `LAB-` nueva y dos ventanas libres de 15 minutos, separadas entre sí.
+Nunca uses la reserva histórica de disponibilidad. En el borrador selecciona **Consultar
+horario**, **Reservar sin invitados**, **Reprogramar reserva de prueba** y **Eliminar reserva
+de prueba**. Los últimos dos controles no se seleccionan por defecto.
+
+1. En **Probar**, verifica disponibilidad de la primera ventana. Revisa/ejecuta la
+   reserva, conserva el recibo y vuelve a consultar el horario para comprobar que está ocupado.
+2. Conserva la misma referencia y cambia el inicio a la segunda ventana en **Configurar**.
+   En **Probar**, revisa el inicio anterior y el nuevo, y confirma la reprogramación.
+   Verifica primera ventana libre, segunda ocupada y el mismo ID de Calendar en ambos recibos.
+3. Revisa/ejecuta **Eliminar reserva de prueba** y confirma por disponibilidad que la
+   segunda ventana quedó libre. No borres ninguna otra cita, ni siquiera en Voz Lab.
+4. Comprueba que el segundo workspace no puede ejecutar las propuestas ni acceder al
+   calendario fijado. Registra los estados por servicio, con las referencias de recibo
+   redactadas y sin credenciales. No cuentes estas pruebas automatizadas con proveedor
+   simulado como aceptación real.
+
+Studio limita cada referencia a una creación, una reprogramación y una limpieza. Revalida
+propiedad de la reserva con el recibo determinista y un marcador privado de Calendar; usa
+la versión vigente del evento como precondición y nunca envía invitaciones ni avisos. Una
+respuesta incierta bloquea mutaciones posteriores del caso hasta verificar Google; conserva
+las reservas de admisión implicadas en la duda y evita repetir con otra referencia.

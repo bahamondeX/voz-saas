@@ -336,6 +336,8 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
                 payload={
                     "id": hashlib.sha256(op.id.encode()).hexdigest(),
                     "summary": a.title,
+                    **({"extendedProperties": {"private": {"vozLabBooking": hashlib.sha256(op.id.encode()).hexdigest()}}}
+                       if kind == "google-lab-booking" else {}),
                     "description": a.message,
                     "start": {"dateTime": a.start.isoformat()},
                     "end": {"dateTime": a.end.isoformat()},

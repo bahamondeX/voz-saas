@@ -20,6 +20,8 @@ from .auth import connection_token, workspace_lab_consent
 from .config import settings
 from .db import Connection, Operation, User, Workspace, get_db
 from .google_lab_reads import doc_case, sheet_case
+from .google_lab_calendar import MAINTENANCE, maintenance
+from .google_lab_calendar import source as calendar_source
 from .providers import remote
 from .security import current_user
 from .workspaces import lock_draft, simulated_providers
@@ -29,6 +31,8 @@ router = APIRouter(prefix="/api/v1/studio/google-lab")
 TOOLS = {
     "availability": ("Calendar", "Consultar horario", "calendar", "calendar.freebusy"),
     "book": ("Calendar", "Reservar sin invitados", "calendar", "calendar.events"),
+    "reschedule": ("Calendar", "Reprogramar reserva de prueba", "calendar", "calendar.events"),
+    "cleanup": ("Calendar", "Eliminar reserva de prueba", "calendar", "calendar.events"),
     "row": ("Sheets", "Anexar fila", "sheet", "drive.file"),
     "note": ("Docs", "Editar resumen", "doc", "drive.file"),
     "read-doc": ("Docs", "Verificar referencia del documento", "doc", "drive.file"),
@@ -103,7 +107,7 @@ def config(db, wid):
         name="Elena Prado",
         service="Revisión de bicicleta",
         start=start,
-        tools=list(TOOLS),
+        tools=[tool for tool in TOOLS if tool not in MAINTENANCE],
     )
     return {"revision": 0, "draft": draft.model_dump(mode="json")}
 
@@ -130,16 +134,20 @@ def targets(wid, mode):
 def grant(db, wid, tool):
     required = PREFIX + TOOLS[tool][3]
     accepted = {required}
-    if tool in ("book", "availability"):
+    if tool in {"book", "availability", *MAINTENANCE}:
         accepted.add(PREFIX + "calendar")
     if tool == "availability":
         accepted.update(PREFIX + s for s in ("calendar.readonly", "calendar.events.freebusy"))
     providers = (
         ("calendar",)
-        if tool in ("book", "availability")
+        if tool in {"book", "availability", *MAINTENANCE}
         else (("gmail",) if tool in ("draft", "followup") else ("calendar", "gmail", "google-workspace"))
     )
-    if tool in ("draft", "followup") and workspace_lab_consent(settings()) and wid == settings().acceptance_google_workspace:
+    if (
+        tool in ("draft", "followup")
+        and workspace_lab_consent(settings())
+        and wid == settings().acceptance_google_workspace
+    ):
         providers += ("calendar",)
     for row in db.scalars(
         select(Connection).where(Connection.workspace_id == wid, Connection.provider.in_(providers))
@@ -161,10 +169,10 @@ def destination(db, wid, mode, tool):
             raise HTTPException(403, "Esta copia solo permite consultar disponibilidad.")
         if key == "calendar":
             google_calendar_id(pins[key])
-            if tool == "book":
+            if tool in ("book", "reschedule"):
                 grant(db, wid, "availability")
-                if not pins.get("recipient"):
-                    raise HTTPException(409, "Falta el correo de referencia del laboratorio.")
+            if tool == "book" and not pins.get("recipient"):
+                raise HTTPException(409, "Falta el correo de referencia del laboratorio.")
         if key in MIME and (
             not pins["folder"] or not all(re.fullmatch(r"[\w-]+", pins[k]) for k in (key, "folder"))
         ):
@@ -255,6 +263,8 @@ def describe(tool, draft):
         "followup": f"Consultar el borrador de seguimiento · {case}",
         "availability": f"Consultar disponibilidad · {span}",
         "book": f"Reservar {title} · {span} · sin invitados ni notificaciones",
+        "reschedule": f"Reprogramar la reserva de {case} a {span} · sin notificaciones",
+        "cleanup": f"Eliminar exclusivamente la reserva de prueba de {case} · sin notificaciones",
         "row": f"Anexar fila · {case} | {name} | {service}",
         "read-doc": f"Verificar referencia del documento · {case}",
         "read-row": f"Verificar referencia de la fila · {case}",
@@ -313,10 +323,16 @@ def prepare(
     )
     if earlier:
         prior = json.loads(earlier.data)
-        if prior["change"] != data["change"] or prior["pins"] != data["pins"]:
+        prior_change = (
+            prior["change"].split(" · cita original: ", 1)[0] if body.tool in MAINTENANCE else prior["change"]
+        )
+        if prior_change != data["change"] or prior["pins"] != data["pins"]:
             raise HTTPException(409, "El caso ya tiene una ejecución distinta. Usa otra referencia.")
         return {"id": earlier.id, "status": earlier.status, **prior}
     row = db.get(Operation, key)
+    if draft["mode"] == "real" and body.tool in MAINTENANCE:
+        data["calendarSource"] = calendar_source(db, wid, data, write_prefix)
+        data["change"] += " · cita original: " + data["calendarSource"]["start"]
     if row and row.status != "blocked" and json.loads(row.data) != data:
         raise HTTPException(409, "La propuesta ha cambiado. Guarda una nueva revisión.")
     if not row:
@@ -337,13 +353,23 @@ def simulated(db, wid, data, key):
         )
     )
     previous = [d for row in rows if (d := json.loads(row.data))["mode"] == "simulation"]
-    if tool in ("availability", "book"):
+    if tool in {"availability", "book", *MAINTENANCE}:
         start = datetime.fromisoformat(data["draft"]["start"])
-        slots = (datetime.fromisoformat(d["draft"]["start"]) for d in previous if d["tool"] == "book")
-        occupied = any(abs((other - start).total_seconds()) < 900 for other in slots)
+        booked = {
+            d["case"]: datetime.fromisoformat(d["draft"]["start"]) for d in previous if d["tool"] == "book"
+        }
+        for d in previous:
+            if d["tool"] == "reschedule" and d["case"] in booked:
+                booked[d["case"]] = datetime.fromisoformat(d["draft"]["start"])
+        for d in previous:
+            if d["tool"] == "cleanup":
+                booked.pop(d["case"], None)
+        occupied = any(abs((other - start).total_seconds()) < 900 for other in booked.values())
         if tool == "availability":
             return "Horario ocupado" if occupied else "Horario disponible"
-        if occupied:
+        if tool in MAINTENANCE and case not in booked:
+            raise HTTPException(409, "No hay una reserva simulada activa de este caso para cambiar.")
+        if tool != "cleanup" and occupied:
             raise HTTPException(409, "El horario ya está ocupado.")
     if tool == "followup":
         return (
@@ -365,6 +391,8 @@ def simulated(db, wid, data, key):
     return (
         {
             "book": "Reserva confirmada",
+            "reschedule": "Reprogramación simulada",
+            "cleanup": "Limpieza simulada",
             "row": "Fila anexada",
             "note": "Resumen editado",
             "create": "Ficha creada",
@@ -435,9 +463,12 @@ async def real(db, wid, data, key):
             db,
             kind="google-lab-booking",
         )
+        data["calendarEventId"] = confirmation["eventId"]
         return "Evento · " + confirmation["eventId"]
     token = await connection_token(db, wid, grant(db, wid, tool))
     headers = {"Authorization": "Bearer " + token}
+    if tool in MAINTENANCE:
+        return await maintenance(db, wid, data, key, headers)
     if tool == "draft":
         msg = EmailMessage()
         msg["To"], msg["Subject"] = target, title
@@ -594,6 +625,12 @@ async def execute(
         or destination(db, wid, data["mode"], data["tool"]) != data["target"]
     ):
         raise HTTPException(409, "Cambió el destino o el borrador. Prepara otra revisión.")
+    if (
+        data["mode"] == "real"
+        and data["tool"] in MAINTENANCE
+        and data["calendarSource"] != calendar_source(db, wid, data, write_prefix)
+    ):
+        raise HTTPException(409, "La reserva cambió. Prepara otra revisión.")
     if data["mode"] == "simulation":
         result = simulated(db, wid, data, key)
     else:
