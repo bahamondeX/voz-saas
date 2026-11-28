@@ -19,6 +19,7 @@ from .actions import Action, Approval, availability, execute_reviewed_action, go
 from .auth import connection_token, workspace_lab_consent
 from .config import settings
 from .db import Connection, Operation, User, Workspace, get_db
+from .google_lab_reads import doc_case, sheet_case
 from .providers import remote
 from .security import current_user
 from .workspaces import lock_draft, simulated_providers
@@ -30,13 +31,15 @@ TOOLS = {
     "book": ("Calendar", "Reservar sin invitados", "calendar", "calendar.events"),
     "row": ("Sheets", "Anexar fila", "sheet", "drive.file"),
     "note": ("Docs", "Editar resumen", "doc", "drive.file"),
+    "read-doc": ("Docs", "Verificar referencia del documento", "doc", "drive.file"),
+    "read-row": ("Sheets", "Verificar fila de recepción", "sheet", "drive.file"),
     "draft": ("Gmail", "Preparar borrador", "recipient", "gmail.compose"),
     "followup": ("Gmail", "Consultar seguimiento", "recipient", "gmail.compose"),
     "create": ("Drive", "Crear ficha", "folder", "drive.file"),
     "find": ("Drive", "Buscar fichas", "folder", "drive.file"),
     "slide": ("Slides", "Generar diapositiva", "slides", "drive.file"),
 }
-READS = {"availability", "find", "followup"}
+READS = {"availability", "find", "followup", "read-doc", "read-row"}
 PREFIX = "https://www.googleapis.com/auth/"
 DRIVE = "https://www.googleapis.com/drive/v3/files"
 MIME = {"folder": "folder", "doc": "document", "sheet": "spreadsheet", "slides": "presentation"}
@@ -166,7 +169,7 @@ def destination(db, wid, mode, tool):
             not pins["folder"] or not all(re.fullmatch(r"[\w-]+", pins[k]) for k in (key, "folder"))
         ):
             raise HTTPException(409, "La carpeta o el archivo de laboratorio no están fijados.")
-        if tool == "row" and (pins["tab"] is None or pins["tab"] < 0):
+        if tool in ("row", "read-row") and (pins["tab"] is None or pins["tab"] < 0):
             raise HTTPException(409, "Falta identificar la pestaña de registro.")
         grant(db, wid, tool)
     return pins[key]
@@ -253,6 +256,8 @@ def describe(tool, draft):
         "availability": f"Consultar disponibilidad · {span}",
         "book": f"Reservar {title} · {span} · sin invitados ni notificaciones",
         "row": f"Anexar fila · {case} | {name} | {service}",
+        "read-doc": f"Verificar referencia del documento · {case}",
+        "read-row": f"Verificar referencia de la fila · {case}",
         "note": f"Añadir párrafo · {summary}",
         "create": f"Crear documento · {title}",
         "find": f"Buscar por referencia · {case}",
@@ -293,7 +298,7 @@ def prepare(
     }
     if fixture and draft["mode"] == "real":
         data["providerFixture"] = True
-    if body.tool == "row" and draft["mode"] == "real":
+    if body.tool in ("row", "read-row") and draft["mode"] == "real":
         data["change"] += f" · pestaña {data['pins']['tab']}"
     # One mutation per case and tool, including retries from another tab.
     prefix = wid + ":gl:" + uuid4().hex + ":" if body.tool in READS else write_prefix(wid, draft, body.tool)
@@ -346,6 +351,10 @@ def simulated(db, wid, data, key):
             if any(d["case"] == case and d["tool"] == "draft" for d in previous)
             else "Sin borrador confirmado para este caso"
         )
+    if tool in ("read-doc", "read-row"):
+        source = "note" if tool == "read-doc" else "row"
+        exists = any(d["tool"] == source and d["case"] == case for d in previous)
+        return ("Referencia verificada" if exists else "Referencia ausente") + " · " + case
     if tool == "find":
         files = [
             d["result"]
@@ -499,6 +508,10 @@ async def real(db, wid, data, key):
             or "Sin fichas para esta referencia"
         )
     await check_file(target, TOOLS[tool][2], pins["folder"], headers)
+    if tool == "read-doc":
+        return await doc_case(target, draft["case"], headers)
+    if tool == "read-row":
+        return await sheet_case(target, pins["tab"], draft["case"], headers)
     if tool == "note":
         requests = [
             {"insertText": {"endOfSegmentLocation": {}, "text": "\n" + data["change"].split(" · ", 1)[1]}}

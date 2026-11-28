@@ -484,3 +484,109 @@ def test_workspace_grant_is_explicit_owner_only_and_nonproduction(lab):
     s.acceptance_availability_only = False
     s.environment = "production"
     assert PREFIX + "gmail.compose" not in oauth_config("calendar")["scope"]
+
+
+def test_authorized_document_and_sheet_reads_return_only_case_status(lab):
+    c, state = lab
+    case = state["draft"]["case"]
+    other = account("other-reads@example.com")
+    with respx.mock(assert_all_called=False) as mock:
+        files(mock)
+        doc = mock.get("https://docs.googleapis.com/v1/documents/doc").respond(
+            200,
+            json={
+                "documentId": "doc",
+                "body": {
+                    "content": [
+                        {
+                            "paragraph": {
+                                "elements": [
+                                    {"textRun": {"content": "contenido privado: " + case[:4]}},
+                                    {"textRun": {"content": case[4:] + "\n"}},
+                                ]
+                            }
+                        },
+                    ]
+                },
+            },
+        )
+        grid = {
+            "sheetId": 123,
+            "startRowIndex": 0,
+            "endRowIndex": 200,
+            "startColumnIndex": 0,
+            "endColumnIndex": 1,
+        }
+        sheet = mock.post(
+            "https://sheets.googleapis.com/v4/spreadsheets/sheet/values:batchGetByDataFilter"
+        ).respond(
+            200,
+            json={
+                "spreadsheetId": "sheet",
+                "valueRanges": [
+                    {
+                        "dataFilters": [{"gridRange": grid}],
+                        "valueRange": {
+                            "majorDimension": "ROWS",
+                            "values": [["=secret()"], [case]],
+                        },
+                    },
+                ],
+            },
+        )
+        for tool, expected in (
+            ("read-doc", "Referencia verificada en el documento"),
+            ("read-row", "Referencia verificada en fila 2"),
+        ):
+            p = review(c, state, tool).json()
+            assert run(other, p).status_code == 404
+            response = run(c, p)
+            assert response.is_success, response.text
+            assert response.json()["result"] == f"{expected} · {case}"
+            assert "contenido privado" not in response.text
+            assert "=secret()" not in response.text
+        assert doc.call_count == sheet.call_count == 1
+        assert json.loads(sheet.calls.last.request.content) == {
+            "dataFilters": [{"gridRange": grid}],
+            "majorDimension": "ROWS",
+            "valueRenderOption": "FORMULA",
+        }
+
+
+def test_doc_and_sheet_read_denies_altered_drive_parent_before_content_read(lab):
+    c, state = lab
+    with respx.mock(assert_all_called=False) as mock:
+        files(mock, parent="other-folder")
+        for tool in ("read-doc", "read-row"):
+            p = review(c, state, tool).json()
+            assert run(c, p).status_code == 403
+        assert all(call.request.url.host == "www.googleapis.com" for call in mock.calls)
+
+
+def test_document_read_refuses_oversized_provider_reply(lab):
+    c, state = lab
+    with respx.mock(assert_all_called=False) as mock:
+        files(mock)
+        mock.get("https://docs.googleapis.com/v1/documents/doc").respond(200, content=b"x" * (256 * 1024 + 1))
+        response = run(c, review(c, state, "read-doc").json())
+        assert response.status_code == 409
+        assert "xxxx" not in response.text
+
+
+def test_sheet_read_fails_closed_if_provider_does_not_confirm_numeric_tab(lab):
+    c, state = lab
+    with respx.mock(assert_all_called=False) as mock:
+        files(mock)
+        mock.post("https://sheets.googleapis.com/v4/spreadsheets/sheet/values:batchGetByDataFilter").respond(
+            200,
+            json={
+                "spreadsheetId": "sheet",
+                "valueRanges": [
+                    {
+                        "dataFilters": [{"gridRange": {"sheetId": 42}}],
+                        "valueRange": {"values": [[state["draft"]["case"]]]},
+                    }
+                ],
+            },
+        )
+        assert run(c, review(c, state, "read-row").json()).status_code == 409

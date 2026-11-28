@@ -52,3 +52,22 @@ En Configurar → Workspace de esta sesión se ve el ID autenticado y si el serv
 Para la primera lectura elegir la referencia `LAB-20261128-1312-af4b71`, el inicio `2026-11-30T10:00:00-05:00`, modo real y solamente **Consultar horario**. Cotejar el ID completo del calendario que aparece en la revisión con el inventario. Confirmar la consulta. Registrar el workspace, el destino, el intervalo, el ID del recibo de Studio y el resultado **Horario ocupado**. El cotejo independiente de Calendar debe devolver un solo evento privado, sin asistentes ni recordatorios. El correo anterior describe la simulación realizada antes de esa reserva.
 
 Si Drive pierde la respuesta al crear una ficha nativa, abrir la operación incierta en Probar y elegir **Buscar documento de esta operación**. Studio busca con la propiedad privada de la operación, el título y el tipo nativo en la carpeta aprobada. Comprueba privacidad, pertenencia y una sola coincidencia en un resultado completo. Si hay ambigüedad conserva la operación en revisión. Los documentos creados con versiones anteriores que carecen de esa propiedad requieren revisión manual.
+
+## Aceptación de lectura de Docs y Sheets
+
+Para un caso único de laboratorio, registra una referencia sintética en el
+documento privado fijado y en la columna A de la pestaña fijada. **Verificar
+referencia del documento** exige que Drive confirme el tipo, padre, privacidad y
+estado de papelera antes de consultar Google Docs. El recibo solo incluye si
+apareció la referencia; no incorpora el contenido del documento. **Verificar
+fila de recepción** consulta una sola columna de las primeras 200 filas por ID
+numérico de pestaña, sin devolver el valor calculado de fórmulas. Si existe
+exactamente una coincidencia literal, el recibo contiene únicamente el número de
+fila y la referencia sintética. Una coincidencia ambigua o una respuesta demasiado
+grande no se considera éxito. No se amplía el consentimiento `drive.file` ni se
+habilita un acceso universal a los archivos para probar estos casos.
+
+Para cerrar la aceptación real hacen falta archivos privados autorizados para
+la app OAuth de Studio y recibos desde la sesión autenticada del workspace
+fijado. Las pruebas locales usan respuestas simuladas; no son evidencia de
+acceso real de Google.
