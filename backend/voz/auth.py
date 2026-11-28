@@ -191,7 +191,9 @@ def oauth_config(provider):
         "google-migration": {**google, "scope": "openid email"},
         "calendar": {
             **google,
-            "scope": "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy",
+            "scope": ("openid email https://www.googleapis.com/auth/calendar.freebusy"
+                      if s.acceptance_environment and s.acceptance_availability_only else
+                      "openid email https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.freebusy"),
         },
         "gmail": {**google, "scope": "openid email https://www.googleapis.com/auth/gmail.send"},
         "microsoft": {
@@ -461,7 +463,9 @@ async def oauth_callback(
     if result.status_code != 200:
         raise HTTPException(400, "El proveedor no completó la autorización. Inténtalo de nuevo.")
     tokens = result.json()
-    if provider in ("google", "google-link", "google-migration"):
+    google_login = provider in ("google", "google-link", "google-migration")
+    lab_calendar = provider == "calendar" and settings().acceptance_environment and settings().acceptance_availability_only
+    if google_login or lab_calendar:
         try:
             jwks = jwt.PyJWKClient("https://www.googleapis.com/oauth2/v3/certs")
             key = jwks.get_signing_key_from_jwt(tokens["id_token"]).key
@@ -477,6 +481,14 @@ async def oauth_callback(
                 raise ValueError("invalid claims")
         except (jwt.PyJWTError, ValueError, KeyError):
             raise HTTPException(401, "Google no confirmó tu identidad.")
+    if lab_calendar:
+        if not record.user_id or str(claims.get("email", "")).lower() != user.email.lower():
+            raise HTTPException(403, "El calendario debe vincularse con la cuenta propietaria.")
+        granted = set(tokens.get("scope", "").split())
+        busy = "https://www.googleapis.com/auth/calendar.freebusy"
+        if busy not in granted or granted - {busy, "email", "openid", "https://www.googleapis.com/auth/userinfo.email"}:
+            raise HTTPException(403, "La conexión del laboratorio requiere únicamente identidad y disponibilidad.")
+    if google_login:
         if provider == "google-link":
             other = db.scalar(select(User).where(User.google_sub == claims["sub"]))
             if other and other.id != user.id:

@@ -1,0 +1,178 @@
+"""Start an owner-only acceptance copy. All state and credentials stay in the private lab directory."""
+
+import argparse
+import base64
+import json
+import os
+import secrets
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+OWNER = "oscar.bahamonde.dev@gmail.com"
+APP = "http://127.0.0.1:19492"
+ISSUER = "http://localhost:19491"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state", required=True, type=Path)
+    parser.add_argument("--ob-auth-package", required=True, type=Path)
+    parser.add_argument("--inventory", required=True, type=Path)
+    args = parser.parse_args()
+    os.umask(0o077)
+    state = args.state.resolve()
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if state.stat().st_mode & 0o077:
+        raise SystemExit("The acceptance directory must be private.")
+    if (state / ".env").exists():
+        raise SystemExit("Use a dedicated directory without an inherited .env.")
+    inventory = json.loads(args.inventory.read_text())
+    if (
+        inventory["propietario"] != OWNER
+        or inventory["calendar"]["primary"]
+        or not inventory["calendar"]["id"].endswith("@group.calendar.google.com")
+    ):
+        raise SystemExit("Lab inventory mismatch")
+    reg = state / "registration.json"
+    if not reg.exists():
+        with reg.open("x") as f:
+            json.dump(
+                {
+                    "clientId": "ob-voz-studio-lab",
+                    "owner": OWNER,
+                    "subject": str(uuid.uuid4()),
+                    "secret": secrets.token_urlsafe(32),
+                    "sessionKey": secrets.token_urlsafe(32),
+                    "encryption": base64.urlsafe_b64encode(
+                        secrets.token_bytes(32)
+                    ).decode(),
+                },
+                f,
+            )
+    private = json.loads(reg.read_text())
+    if private["owner"] != OWNER:
+        raise SystemExit("Wrong owner")
+    # Services inherit no cloud profile, proxy, production client or default credentials.
+    env = {
+        "PATH": os.environ["PATH"],
+        "LANG": "en_US.UTF-8",
+        "PYTHONPATH": str(ROOT / "backend"),
+    }
+    backend = dict(
+        env,
+        DATABASE_URL="sqlite:///" + str(state / "studio.sqlite"),
+        APP_URL=APP,
+        API_URL=APP,
+        ACCEPTANCE_ENVIRONMENT="true",
+        ACCEPTANCE_AVAILABILITY_ONLY="true",
+        ACCEPTANCE_SUBJECTS=private["subject"],
+        ACCEPTANCE_CALENDAR_ID=inventory["calendar"]["id"],
+        ACCEPTANCE_GOOGLE_FOLDER=inventory["drive"]["id"],
+        ACCEPTANCE_GMAIL_RECIPIENT=OWNER,
+        OB_AUTH_DOMAIN=ISSUER,
+        OB_AUTH_CLIENT_ID=private["clientId"],
+        OB_AUTH_ENABLED="true",
+        OB_AUTH_NITRO_ORIGIN="http://127.0.0.1:19493",
+        REGISTRATION_ENABLED="true",
+        ENCRYPTION_KEY=private["encryption"],
+    )
+    web_file = state / "google-web.json"
+    if web_file.exists():
+        if web_file.stat().st_mode & 0o077:
+            raise SystemExit("Google client file must be private")
+        web = json.loads(web_file.read_text())["web"]
+        if not {
+            ISSUER + "/google/callback",
+            APP + "/api/v1/oauth/calendar/callback",
+        } <= set(web.get("redirect_uris", [])):
+            raise SystemExit("Missing exact laboratory redirects")
+        backend.update(
+            GOOGLE_CLIENT_ID=web["client_id"], GOOGLE_CLIENT_SECRET=web["client_secret"]
+        )
+    subprocess.run(
+        [sys.executable, "-m", "voz.admin", "init-db"],
+        cwd=state,
+        env=backend,
+        check=True,
+    )
+    with sqlite3.connect(state / "studio.sqlite") as db:
+        owner = db.execute(
+            """select w.id from workspaces w join users u on w.owner_id=u.id
+            join ob_auth_identities i on i.user_id=u.id where i.issuer=? and i.subject=? and lower(u.email)=?""",
+            (ISSUER, private["subject"], OWNER),
+        ).fetchone()
+    if owner:
+        backend["ACCEPTANCE_GOOGLE_WORKSPACE"] = owner[0]
+    nitro = dict(
+        env,
+        NITRO_HOST="127.0.0.1",
+        NITRO_PORT="19493",
+        NUXT_OB_AUTH_DOMAIN=ISSUER,
+        NUXT_OB_AUTH_CLIENT_ID=private["clientId"],
+        NUXT_OB_AUTH_CLIENT_SECRET=private["secret"],
+        NUXT_OB_AUTH_SESSION_KEY=private["sessionKey"],
+        NUXT_OB_AUTH_APP_ORIGIN=APP,
+        NUXT_OB_AUTH_ENABLED="true",
+    )
+    node = shutil.which("node")
+    if not node:
+        raise SystemExit("Node is required")
+    jobs = [
+        (
+            [
+                node,
+                str(HERE / "issuer.mjs"),
+                str(state),
+                str(args.ob_auth_package.resolve()),
+            ],
+            env,
+        ),
+        ([node, str(ROOT / "frontend/.output/server/index.mjs")], nitro),
+        (
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "voz.main:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "19494",
+                "--no-access-log",
+            ],
+            backend,
+        ),
+        ([node, str(HERE / "proxy.mjs")], env),
+    ]
+    services = []
+
+    def stop(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        for cmd, settings in jobs:
+            services.append(subprocess.Popen(cmd, env=settings, cwd=state))
+        while all(s.poll() is None for s in services):
+            time.sleep(0.5)
+        raise SystemExit("A laboratory service stopped.")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for s in services:
+            if s.poll() is None:
+                s.terminate()
+        for s in services:
+            s.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    main()

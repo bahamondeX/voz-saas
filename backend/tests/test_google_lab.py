@@ -363,3 +363,71 @@ def test_changed_calendar_after_approval_never_contacts_google(lab):
     with respx.mock as routes:
         assert run(c, pending).status_code == 409
         assert not routes.calls
+
+
+def test_owner_readonly_lab_requests_freebusy_and_blocks_real_writes(lab):
+    from voz.auth import oauth_config
+
+    client, state = lab
+    settings().acceptance_availability_only = True
+    scopes = set(oauth_config("calendar")["scope"].split())
+    assert scopes == {"openid", "email", PREFIX + "calendar.freebusy"}
+    assert review(client, state, "availability").is_success
+    for write in ("book", "create", "draft"):
+        assert review(client, state, write).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "email,extra,expected",
+    [
+        ("one@example.com", "", 302),
+        ("other@example.com", "", 403),
+        ("one@example.com", " " + PREFIX + "calendar.events", 403),
+    ],
+)
+def test_readonly_calendar_verifies_account_and_grant(env, monkeypatch, email, extra, expected):
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs, urlsplit
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    c = account()
+    settings().acceptance_environment = True
+    settings().acceptance_availability_only = True
+    start = c.get("/api/v1/oauth/calendar/start", follow_redirects=False)
+    request = parse_qs(urlsplit(start.headers["location"]).query)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(
+        jwt.PyJWKClient, "get_signing_key_from_jwt", lambda *_: SimpleNamespace(key=key.public_key())
+    )
+    now = int(time.time())
+    claims = {
+        "aud": request["client_id"][0],
+        "iss": "https://accounts.google.com",
+        "sub": "fixture-user",
+        "exp": now + 300,
+        "iat": now,
+        "nonce": request["nonce"][0],
+        "email_verified": True,
+        "email": email,
+    }
+    with respx.mock as mock:
+        mock.post("https://oauth2.googleapis.com/token").respond(
+            200,
+            json={
+                "access_token": "fixture",
+                "scope": request["scope"][0] + extra,
+                "id_token": jwt.encode(claims, key, algorithm="RS256"),
+            },
+        )
+        response = c.get(
+            "/api/v1/oauth/calendar/callback",
+            params={"code": "test", "state": request["state"][0]},
+            follow_redirects=False,
+        )
+        assert response.status_code == expected
+    with env() as db:
+        assert (db.scalar(select(Connection).where(Connection.provider == "calendar")) is not None) == (
+            expected == 302
+        )

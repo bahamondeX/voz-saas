@@ -151,6 +151,8 @@ def destination(db, wid, mode, tool):
     if not pins.get(key):
         raise HTTPException(409, "Falta un destino autorizado en este espacio.")
     if mode == "real":
+        if settings().acceptance_availability_only and tool != "availability":
+            raise HTTPException(403, "Esta copia solo permite consultar disponibilidad.")
         if key == "calendar":
             google_calendar_id(pins[key])
             if tool == "book":
