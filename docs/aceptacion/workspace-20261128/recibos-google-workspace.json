@@ -1,0 +1,378 @@
+{
+  "generado_utc": "2026-11-28T23:31:05.843907+00:00",
+  "rama": "lab/voz-google-workspace-e2e",
+  "base": "0ae39996af6c623780ec2a5719751e8f2d70bc87",
+  "commit_final_probado": "e9b64d63af9e986a4f308382096290a7af2ae8a8",
+  "workspace_sha256": "1939b5eb715b7f5eb849f8f358a7948e2494a3d2f7144683e22a799677de405f",
+  "proyecto": "esoteric-ripple-516120-a4",
+  "origen": "Studio autenticado en loopback, sesión OB Auth del propietario",
+  "consentimiento": {
+    "principal": "identidad de Oscar",
+    "herramientas": [
+      "calendar.freebusy",
+      "calendar.events",
+      "drive.file",
+      "gmail.readonly"
+    ],
+    "gmail_compose": false
+  },
+  "preflight": {
+    "arbol_inicial": "c94c81545f884cfcfb7659ef1c945086dc6ef363",
+    "diff_inicial_limpio": true,
+    "base_PostgreSQL": "51 passed",
+    "base_SQLite": "50 passed, 1 skipped (bloqueo de filas)",
+    "final_PostgreSQL": "54 passed",
+    "typecheck": "OK en base y descendiente",
+    "build": "OK en base y descendiente"
+  },
+  "acceso_original_drive": {
+    "drive": 404,
+    "docs": 404,
+    "sheets": 404
+  },
+  "fixtures_privadas_studio": {
+    "drive": "0c7fccf0c0f09078cc5ab2715c8dc7c1081ddf9eccfaa3decebabf18ab0dcfa8",
+    "docs": "1102323ae3f2e664e1c332c3d849ddba5ec1c2003a8c6f2044beb3fe442c09be",
+    "sheets": "5525c5a7ccbd12707e0f5b845d47ed8f998d353ac056693ae1baf73b11882189"
+  },
+  "limpieza_calendar": {
+    "misma_cita_sha256": "adf31f3247fdae33b658bb859174640366f0b54ea0d3740b4a9e0418ce8a478e",
+    "creadas": 1,
+    "reprogramadas": 1,
+    "eliminadas": 1,
+    "ambas_ventanas_libres_al_final": true,
+    "verificaciones_pre_mutacion": [
+      "private",
+      "sin asistentes",
+      "sin recordatorios",
+      "marcador privado de esta reserva"
+    ],
+    "notificaciones": "sendUpdates=none"
+  },
+  "sheets": {
+    "pestana_fijada": 0,
+    "filas_anexadas": 1,
+    "posicion_releida": 1
+  },
+  "aislamiento": {
+    "cuenta": "segundo workspace autenticado local con base desechable",
+    "HTTP": {
+      "availability": 409,
+      "book": 409,
+      "reschedule": 409,
+      "cleanup": 409,
+      "row": 409,
+      "note": 409,
+      "read-doc": 409,
+      "read-row": 409,
+      "draft": 409,
+      "followup": 409,
+      "mail_thread": 409,
+      "mail_reply": 409,
+      "create": 409,
+      "find": 409,
+      "slide": 409
+    },
+    "solicitudes_google": 0
+  },
+  "gmail": "Hilo y ancla verificados en Gmail. Respuesta pendiente en Studio. Falta el guardado como borrador en Gmail.",
+  "catalogo": {
+    "Tasks": "Sin operación en el conector de aceptación",
+    "Meet": "Sin operación de conferencia en el conector de aceptación"
+  },
+  "recibos": [
+    {
+      "commit_probado": "0ae39996af6c623780ec2a5719751e8f2d70bc87",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "0cf656ce57ff431f691cb1e4fc852f1513d48a71c5d622144f9dc85b8c6c09ff",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T14:00:00-05:00",
+      "resultado": "Horario disponible",
+      "contenido_redactado_sha256": "e6f758639cf0a7ecbd94041e7b634795dc4c49c0486bbac6c36d46ce94cde11b"
+    },
+    {
+      "commit_probado": "0ae39996af6c623780ec2a5719751e8f2d70bc87",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "29e8376a744f3d6d100b4adc5874c064afe4fb65c10e7b2f968fada4626e3ab1",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T15:00:00-05:00",
+      "resultado": "Horario disponible",
+      "contenido_redactado_sha256": "36082049f3bc1d21f6cf6e5926910d136f1714788541eac78f585ae94acb3bd7"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Consulta preparada sin ejecución",
+      "id_recibo_sha256": "ca62cf6340c9c364d2db3c9df120ab1eebe48021f8e00896557f109d77cad967",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T14:00:00-05:00",
+      "contenido_redactado_sha256": "2c33bd77c353bd309eddb55d7430d89274b09fc53b8363373aade9a7ed6bf6d3"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "05013ea018062277cbb3f75afbe20f5d83322484ceef8c5de2630a4ef6b4bb8b",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T14:00:00-05:00",
+      "resultado": "Horario disponible",
+      "contenido_redactado_sha256": "230dce597acc1022110067ab6380f35897d6e17ad1dbde1e93c8b6a8ce9003de"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "book",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "fc16d3330146d1ecc52851abdcb8f098efa2a238f17d2af7fa0069ec839ea540",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T14:00:00-05:00",
+      "evento_sha256": "adf31f3247fdae33b658bb859174640366f0b54ea0d3740b4a9e0418ce8a478e",
+      "resultado": "Creado",
+      "contenido_redactado_sha256": "592ca9219094c7d2e95a696b1e353945d41e50c99be7c8d3ade3ebd937df4a0d"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Consulta preparada sin ejecución",
+      "id_recibo_sha256": "5f096d6fdcf550c09b98608e61863befbea5efd90c2062d7f5c1da075b1bdec5",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T14:00:00-05:00",
+      "contenido_redactado_sha256": "fc83a75f1fd8f1428744c1dbb39309f2985ddf0fd405427541c76a0c909f0b6e"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "e5dac8765b61a4b468f2176e2614d95f754ce73130b1e9f776ca91fc8a2fcdfe",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T14:00:00-05:00",
+      "resultado": "Horario ocupado",
+      "contenido_redactado_sha256": "d72fe09edd5ec22bbebba27bb06715b509a6d5a6c397e5ef311157e22df9e9c9"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "dfe3eed895934b0c4a7d6c6b9350b841976b0ac8b9ddf5b91a05c8a7fc359a34",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T15:00:00-05:00",
+      "resultado": "Horario disponible",
+      "contenido_redactado_sha256": "cab418a8fba1ef44e784390a11583a4f3a4c123acbca2fda1aa9fe5ce1aeb4d8"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "reschedule",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "5055142ca28a0bde5fb48c7ad93ae58511222b6a02dc85b98cd36027103fcab8",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T15:00:00-05:00",
+      "evento_sha256": "adf31f3247fdae33b658bb859174640366f0b54ea0d3740b4a9e0418ce8a478e",
+      "resultado": "Reprogramado",
+      "contenido_redactado_sha256": "55fe50eaf91f6c7937773a90cb6498a1a75381501ebf82be7ed2194428d63e54"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "18e87bde8dcd74df40fa809c7efd199740b635f2edb6b22300b4aed2f91d4956",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T15:00:00-05:00",
+      "resultado": "Horario ocupado",
+      "contenido_redactado_sha256": "9ffa8b9c633ab572e82636f35c0a32c7e2d509239ca9e0b298c70091c3532969"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "280d7f6e3cefddcb2ef7c208fb01d30b20396df1a931d1934c8813f1facd51d7",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T14:00:00-05:00",
+      "resultado": "Horario disponible",
+      "contenido_redactado_sha256": "ad5ae8c77f500a636c4597ddc182cba145dd6e3470f9c6a4bdce1da221245e03"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "cleanup",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "7e46619bcd42cb5fe1a14fa46e73cf7e0d9518dc874ffaf2ba4d4f7fef82ffa6",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T15:00:00-05:00",
+      "evento_sha256": "adf31f3247fdae33b658bb859174640366f0b54ea0d3740b4a9e0418ce8a478e",
+      "resultado": "Eliminado",
+      "contenido_redactado_sha256": "95e65cff6bb02128935dda5260a8ddc76ca1c7f7b7e3772bcfaab9280da0f3c0"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "b36a0232ac4f5f8406d1fbc76302aa7af49a4d726704fa202c1bbe6b79df0a7b",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T15:00:00-05:00",
+      "resultado": "Horario disponible",
+      "contenido_redactado_sha256": "959467e8cb706524a2024782f472dfe4fee0e5769ce9545583b9abcee84b8b43"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "availability",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "90c3e9c9cd04b7caa331fff24664704e710847dcc6c822b873459bb92368c1b9",
+      "destino_sha256": "e7fd807ccc99ab491c582474da5a21a791d03f018b935bfecf1568b3cea30281",
+      "inicio": "2026-12-03T14:00:00-05:00",
+      "resultado": "Horario disponible",
+      "contenido_redactado_sha256": "1263c4b236af9c5541a1e48333557d1f03494ac51b0abbd419a97c51194ce121"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "mail_thread",
+      "referencia_sintetica": "LAB-20261128-1312-af4b71",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "a81d40e899eac738e111c8bb4bd0671b4862a5ff4ed6a2838a75789739f9c324",
+      "destino_sha256": "c1d6c871347f8ef9f4788e11488170836fd8dce040dc1dd781d36057596ad217",
+      "resultado": "Hilo de prueba encontrado · referencia verificada en el mensaje",
+      "contenido_redactado_sha256": "5bebe83d0922ca2f80aba38de11408d40d7abd1621cb60b44c0658a67e913d68"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "find",
+      "referencia_sintetica": "LAB-20261128-1312-af4b71",
+      "estado": "Lectura sin validar",
+      "id_recibo_sha256": "cada9af0a0987a5a284cbb7caaf0aa3c6dcef5ced6c8f247107269a49509f54f",
+      "destino_sha256": "68d8254da84894c7452c0951f4f7083daafe6a19c272e5de9d989ef1ab41884a",
+      "contenido_redactado_sha256": "1a4f6e6e1c418300476efa7f3eda00740b1102ebba2905e0696d8e8c264750df"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "read-doc",
+      "referencia_sintetica": "LAB-20261128-1312-af4b71",
+      "estado": "Lectura sin validar",
+      "id_recibo_sha256": "a730e35ca62a43f88ad96851969e8ae206030101c6e28417d73abca4bdae8765",
+      "destino_sha256": "2d37977f2739bd4af443ebc1f47f634e660c5445e5acc564fd30b0c7aae58b50",
+      "contenido_redactado_sha256": "887ef66213eefce4b047a69614f1e8a510f2c44f16d44b5881e54685ad4c8199"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "read-row",
+      "referencia_sintetica": "LAB-20261128-1312-af4b71",
+      "estado": "Lectura sin validar",
+      "id_recibo_sha256": "fef19bc1f6615df3e0ffea4198069d28e83eea416c613a85a7ca9bb4147ec2ff",
+      "destino_sha256": "7f9df34a62a9215c2a6fe4c0793461788481548f71fdfe5106f1a662a1012283",
+      "contenido_redactado_sha256": "c6e858a6fbf39b224e0e9943440efa440494d1a3a8e6b56343107047843ea448"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "find",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "837e477d6102bf3a767ead9af81a7ff4649d6a82e16ad26fcd0e6df7679af0ab",
+      "destino_sha256": "0c7fccf0c0f09078cc5ab2715c8dc7c1081ddf9eccfaa3decebabf18ab0dcfa8",
+      "resultado": "Documento y hoja fijados encontrados",
+      "contenido_redactado_sha256": "daf9870ead701361a6fb181e37b3728c0647072540290db977c673860c6d09eb"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "read-doc",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "3e1e532386e867c143852a884db47f0c3250210f6f35057eaa41e6c486e2fef2",
+      "destino_sha256": "1102323ae3f2e664e1c332c3d849ddba5ec1c2003a8c6f2044beb3fe442c09be",
+      "resultado": "Referencia verificada en el documento",
+      "contenido_redactado_sha256": "28103041b539d68a74e2667a978fc9ec819dd4fa49be5a7dd09017beb5741640"
+    },
+    {
+      "commit_probado": "c6834d2bd17ed7a367accb002dabc4c32f468446",
+      "operacion": "read-row",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Lectura sin validar",
+      "id_recibo_sha256": "f106d5ee85c9d658a219f4b25d6bc7ac2c8ae74e7ffba06b13477784da919d77",
+      "destino_sha256": "5525c5a7ccbd12707e0f5b845d47ed8f998d353ac056693ae1baf73b11882189",
+      "contenido_redactado_sha256": "279ab286eccdb23b8b0b5c041ca2f39deffcec01d7e31d5f50be0fe31b709bf1"
+    },
+    {
+      "commit_probado": "e9b64d63af9e986a4f308382096290a7af2ae8a8",
+      "operacion": "find",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "f824cf2901407cbe76a01d214fa64ca9f0960017b9f91ed6048b2e3939da233b",
+      "destino_sha256": "0c7fccf0c0f09078cc5ab2715c8dc7c1081ddf9eccfaa3decebabf18ab0dcfa8",
+      "resultado": "Documento y hoja fijados encontrados",
+      "contenido_redactado_sha256": "28409b8ff79cb018c03ab3e9411b187854eb170724f7a0fa7b16dea7abb740fd"
+    },
+    {
+      "commit_probado": "e9b64d63af9e986a4f308382096290a7af2ae8a8",
+      "operacion": "read-doc",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "5a895a257e354bc7a3488edbfe0cde423472abbf931a20fde65852639747d387",
+      "destino_sha256": "1102323ae3f2e664e1c332c3d849ddba5ec1c2003a8c6f2044beb3fe442c09be",
+      "resultado": "Referencia verificada en el documento",
+      "contenido_redactado_sha256": "0140e9975dec27677994df10fa52395e1ac8963f6024445896a0bc0da46d666e"
+    },
+    {
+      "commit_probado": "e9b64d63af9e986a4f308382096290a7af2ae8a8",
+      "operacion": "read-row",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "db147740547cda9102f45021e72fa3905fcb8b2bd467491c176ae2ebbc4a7238",
+      "destino_sha256": "5525c5a7ccbd12707e0f5b845d47ed8f998d353ac056693ae1baf73b11882189",
+      "resultado": "Referencia ausente de las primeras 200 filas",
+      "contenido_redactado_sha256": "ed69141b503898456e4c204eb1cf214707cc34cf2a31515b755631ea12750f4b"
+    },
+    {
+      "commit_probado": "e9b64d63af9e986a4f308382096290a7af2ae8a8",
+      "operacion": "row",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "3499df29bc385cad30d4b4f6eaa0ab8a753ffac4ae4ab27470e61b14a1de0d68",
+      "destino_sha256": "5525c5a7ccbd12707e0f5b845d47ed8f998d353ac056693ae1baf73b11882189",
+      "resultado": "Una fila anexada",
+      "contenido_redactado_sha256": "01d6ed8ae652ac00e55aa52ef094ab89b6f12034b58556b8b27f5d25047d8f65"
+    },
+    {
+      "commit_probado": "e9b64d63af9e986a4f308382096290a7af2ae8a8",
+      "operacion": "read-row",
+      "referencia_sintetica": "LAB-WS-20261128-1815",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "d4cd835c608108335876d90c875e047868f2cd5555f4f0cd25e38d1df1494dd1",
+      "destino_sha256": "5525c5a7ccbd12707e0f5b845d47ed8f998d353ac056693ae1baf73b11882189",
+      "resultado": "Referencia verificada en fila 1",
+      "contenido_redactado_sha256": "edc2c74ad42243ea262d2f8988c628f3c530088c429dd30325213c33ec384bc0"
+    },
+    {
+      "commit_probado": "e9b64d63af9e986a4f308382096290a7af2ae8a8",
+      "operacion": "mail_thread",
+      "referencia_sintetica": "LAB-20261128-1312-af4b71",
+      "estado": "Proveedor real · Completada",
+      "id_recibo_sha256": "191fad48586e41283207b4a73dd905f85458c78e2e1a2c136e6bbdc455e54697",
+      "destino_sha256": "c1d6c871347f8ef9f4788e11488170836fd8dce040dc1dd781d36057596ad217",
+      "resultado": "Hilo de prueba encontrado · referencia verificada en el mensaje",
+      "contenido_redactado_sha256": "2ba0d7937377e1f73210f2fb07b0eaf4d56ac39dc772285eb6bf88a5fe3da9aa"
+    },
+    {
+      "commit_probado": "e9b64d63af9e986a4f308382096290a7af2ae8a8",
+      "operacion": "mail_reply",
+      "referencia_sintetica": "LAB-20261128-1312-af4b71",
+      "estado": "Pendiente de aprobación · borrador local de Studio",
+      "id_recibo_sha256": "d218e1950cc1f3b11dc0a88b503bf1eb3a273ee1243a170126e580c673740570",
+      "destino_sha256": "c1d6c871347f8ef9f4788e11488170836fd8dce040dc1dd781d36057596ad217",
+      "sent": false,
+      "deliveryStatus": "pending_approval",
+      "borrador_guardado_en_gmail": false,
+      "contenido_redactado_sha256": "027b568a984b5e8437f9c82c646091c90bccaaa07997ad46ac2c617b41d0bfe1"
+    }
+  ]
+}
