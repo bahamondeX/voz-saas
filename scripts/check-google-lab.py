@@ -81,6 +81,60 @@ def test_google_workspace(label, width, height, env, monkeypatch):  # noqa: F811
             card.screenshot(path=OUT / f"configurar-{label}.png", animations="disabled")
             card.get_by_role("button", name="Guardar herramientas").click()
             card.get_by_role("button", name="Probar herramientas").click()
+            # Capture hardware identity and track state only. Audio stays on the device.
+            mic = page.locator(".local-mic")
+            physical = label == "escritorio" and os.getenv("VOZ_LAB_PHYSICAL_CHROMIUM")
+            mic_ctx = ctx
+            if physical:
+                physical_browser = pw.chromium.launch(
+                    executable_path=physical,
+                    args=[
+                        "--disable-background-networking",
+                        "--disable-component-update",
+                    ],
+                )
+                mic_ctx = physical_browser.new_context(
+                    permissions=["microphone"],
+                    viewport={"width": width, "height": height},
+                )
+                mic_ctx.add_cookies(ctx.cookies())
+                mic_page = mic_ctx.new_page()
+                mic_page.goto(ORIGIN + "/panel/")
+                mic_page.get_by_role("button", name="Probar", exact=True).click()
+                mic = mic_page.locator(".local-mic")
+            else:
+                mic_ctx.grant_permissions(["microphone"], origin=ORIGIN)
+                mic_page = page
+            mic_page.evaluate("""() => {
+                const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                navigator.mediaDevices.getUserMedia=async (constraints)=>{
+                    const stream=await original(constraints);
+                    window.labMicTracks=stream.getTracks();
+                    return stream;
+                };
+            }""")
+            mic.get_by_role("button", name="Probar solo mi micrófono").click()
+            expect(mic).to_contain_text("entrada local abierta")
+            tracks = mic_page.evaluate(
+                "window.labMicTracks.map(t=>({device:t.label,state:t.readyState}))"
+            )
+            assert all(t["state"] == "live" for t in tracks)
+            if physical:
+                assert all("fake" not in t["device"].lower() for t in tracks)
+            mic.screenshot(path=OUT / f"microfono-{label}.png", animations="disabled")
+            mic.get_by_role("button", name="Terminar prueba local").click()
+            assert mic_page.evaluate(
+                "window.labMicTracks.every(t=>t.readyState==='ended')"
+            )
+            print(
+                "Micrófono",
+                label,
+                "físico" if physical else "fixture",
+                tracks,
+                "pistas cerradas",
+            )
+            if physical:
+                physical_browser.close()
             for tool, receipt in [
                 ("Consultar horario", "Horario disponible"),
                 ("Reservar sin invitados", "Reserva confirmada"),
