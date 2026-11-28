@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     encryption_key: str = ""  # Fernet key; required when tokens or subaccounts are persisted.
     session_hours: int = 24
     acceptance_environment: bool = False
+    acceptance_calendar_id: str = ""
+    acceptance_gmail_recipient: str = ""
     acceptance_subjects: str = ""
     ob_auth_enabled: bool = False
     ob_auth_domain: str = "https://auth.oscarbahamonde.com"
@@ -78,6 +80,11 @@ class Settings(BaseSettings):
     mcp_issuer: str = ""
     mcp_jwks_url: str = ""
     mcp_audience: str = ""
+
+    @property
+    def restricted_calendar(self):
+        # Acceptance always fails closed. A local fixture may also pin its own target.
+        return self.acceptance_environment or bool(self.acceptance_calendar_id)
 
     @property
     def secure(self):

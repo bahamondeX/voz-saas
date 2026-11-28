@@ -14,6 +14,7 @@ from sqlalchemy import select
 from test_platform import account, activate, env, headers  # noqa: F401
 
 from voz import preview
+from voz.config import settings
 from voz.db import Connection, Number, Operation, PreviewSession, ToolCredential
 from voz.security import digest, seal
 
@@ -147,9 +148,13 @@ def test_preview_history_scoped_and_redacted(env, monkeypatch):
 
 @pytest.mark.parametrize("mail_status,receipt", [(503, {}), (200, {}), (200, {"id": "mail-fixture"})])
 @respx.mock
-def test_competing_appointments_expired_consent_and_failed_mail(env, mail_status, receipt):
+@pytest.mark.parametrize("lab", [False, True])
+def test_competing_appointments_expired_consent_and_failed_mail(env, mail_status, receipt, lab):
     client = account()
     wid = activate(env)
+    target = "fixture@group.calendar.google.com" if lab else "primary"
+    settings().acceptance_environment = lab
+    settings().acceptance_calendar_id = target if lab else ""
     now = datetime.now(UTC)
     slot = {
         "action": "meeting",
@@ -182,6 +187,13 @@ def test_competing_appointments_expired_consent_and_failed_mail(env, mail_status
             )
         )
         db.commit()
+    if lab:
+        for forbidden in ("primary", "other@group.calendar.google.com"):
+            for action in ("meeting", "availability"):
+                response = client.post("/agent-tools/" + wid + "/request",
+                    headers={"x-voz-tool-key": "fixture-tool"},
+                    json={**slot, "title": "Cita", "action": action, "calendarId": forbidden})
+                assert response.status_code == 403
     ids = {}
     for name, data in (
         ("a", {**slot, "title": "Cita A"}),
@@ -197,17 +209,26 @@ def test_competing_appointments_expired_consent_and_failed_mail(env, mail_status
     with env() as db:
         db.scalar(select(Connection).where(Connection.provider == "gmail")).expires = 0
         db.commit()
-    respx.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(
-        200, json={"calendars": {"primary": {"busy": []}}}
+    query = respx.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(
+        200, json={"calendars": {target: {"busy": []}}}
     )
     calendar = respx.post(
-        url__startswith="https://www.googleapis.com/calendar/v3/calendars/primary/events"
+        url__startswith="https://www.googleapis.com/calendar/v3/calendars/"
     ).respond(200, json={"id": "lab"})
 
     def approve(key):
         return client.post(
             "/api/v1/actions/" + ids[key] + "/execute", headers=headers(client), json={"confirm": True, "calendarInvite": False}
         )
+
+    if lab:
+        path = "/api/v1/actions/" + ids["a"] + "/execute"
+        assert client.post(path, headers=headers(client), json={"confirm": True}).status_code == 403
+        for changed, status in (("", 503), ("primary", 503), ("other@group.calendar.google.com", 403)):
+            settings().acceptance_calendar_id = changed
+            assert approve("a").status_code == status
+        settings().acceptance_calendar_id = target
+        assert not query.called and not calendar.called
 
     if env.kw["bind"].dialect.name == "postgresql":
         with ThreadPoolExecutor(2) as pool:
@@ -217,8 +238,15 @@ def test_competing_appointments_expired_consent_and_failed_mail(env, mail_status
     assert sorted(r.status_code for r in results) == [200, 409]
     winner = "a" if results[0].is_success else "b"
     assert approve(winner).is_success and calendar.call_count == 1
+    assert all(json.loads(call.request.content)["items"] == [{"id": target}] for call in query.calls)
+    assert calendar.calls.last.request.url.path == f"/calendar/v3/calendars/{target}/events"
     assert "attendees" not in json.loads(calendar.calls.last.request.content)
     assert calendar.calls.last.request.url.params["sendUpdates"] == "none"
+    if lab:
+        assert approve("mail").status_code == 403
+        settings().acceptance_gmail_recipient = "other@example.com"
+        assert approve("mail").status_code == 403
+        settings().acceptance_gmail_recipient = mail["email"]
     assert approve("mail").status_code == 409
     with env() as db:
         db.scalar(select(Connection).where(Connection.provider == "gmail")).expires = int(time.time()) + 4000

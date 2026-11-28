@@ -155,10 +155,14 @@ def test_insufficient_workspace_budget_and_concurrency_are_independent(env):
         preview.reserve(db, second, plan(), 90)
 
 
-def test_authorized_primary_calendar_graph_and_workspace_isolation(env):
+@pytest.mark.parametrize("lab", [False, True])
+def test_authorized_primary_calendar_graph_and_workspace_isolation(env, lab):
     client = account()
     account("two@example.com")
     wid, other = activate(env), activate(env, "two@example.com")
+    target = "fixture@group.calendar.google.com" if lab else "primary"
+    settings().acceptance_environment = lab
+    settings().acceptance_calendar_id = target if lab else ""
     scope = "https://www.googleapis.com/auth/calendar.freebusy"
     start = datetime.now(UTC) + timedelta(days=1)
     params = {"start": start.isoformat(), "end": (start + timedelta(hours=1)).isoformat()}
@@ -180,11 +184,19 @@ def test_authorized_primary_calendar_graph_and_workspace_isolation(env):
         base = {"db": db, "params": params}
         with respx.mock as mock:
             query = mock.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(
-                200, json={"calendars": {"primary": {"busy": []}}})
+                200, json={"calendars": {target: {"busy": []}}})
             assert asyncio.run(preview.calendar_graph.ainvoke({**base, "session": row}))["result"]["available"] is True
-            assert json.loads(query.calls.last.request.content)["items"] == [{"id":"primary"}]
+            assert json.loads(query.calls.last.request.content)["items"] == [{"id":target}]
             with pytest.raises(HTTPException):
                 asyncio.run(preview.calendar_graph.ainvoke({**base, "session": forged}))
+            if lab:
+                for wrong in ("primary", "other@group.calendar.google.com"):
+                    with pytest.raises(HTTPException):
+                        asyncio.run(preview.calendar_graph.ainvoke({**base, "session": row,
+                            "params": {**params, "calendarId": wrong}}))
+                settings().acceptance_calendar_id = "changed@group.calendar.google.com"
+                with pytest.raises(HTTPException):
+                    asyncio.run(preview.calendar_graph.ainvoke({**base, "session": row}))
             assert query.call_count == 1
         assert db.get(Workspace, wid).agent_id == existing_agent
     assert client.get("/api/v1/state").json()["agentReady"]

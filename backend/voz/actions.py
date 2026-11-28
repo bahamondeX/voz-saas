@@ -4,11 +4,13 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import time
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from typing import Literal
+from urllib.parse import quote
 from uuid import NAMESPACE_URL, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -29,6 +31,7 @@ router = APIRouter()
 class Action(BaseModel):
     action: Literal["availability", "meeting", "email", "contact"]
     provider: Literal["calendar", "gmail", "microsoft", "hubspot"]
+    calendarId: str | None = Field(default=None, max_length=512)
     start: datetime | None = None
     end: datetime | None = None
     title: str = Field(default="", max_length=180)
@@ -131,7 +134,27 @@ async def provision_tool(db, workspace):
     return row.tool_id
 
 
+def google_calendar_id(requested=None):
+    config = settings()
+    allowed = "primary"
+    if config.restricted_calendar:
+        allowed = config.acceptance_calendar_id
+        if not re.fullmatch(r"[A-Za-z0-9_.+-]+@group\.calendar\.google\.com", allowed):
+            raise HTTPException(503, "Configura el ID del calendario secundario Voz Lab.")
+    if requested is not None and requested != allowed:
+        raise HTTPException(403, "Este calendario está fuera del alcance autorizado.")
+    return allowed
+
+
+def calendar_target(action):
+    if action.provider == "calendar":
+        return google_calendar_id(action.calendarId)
+    if settings().restricted_calendar and action.action in ("availability", "meeting"):
+        raise HTTPException(403, "El laboratorio solo permite el calendario Voz Lab.")
+
+
 async def availability(db, w, a):
+    target = calendar_target(a)
     token = await connection_token(db, w.id, a.provider)
     headers = {"Authorization": "Bearer " + token}
     if a.provider == "calendar":
@@ -142,10 +165,10 @@ async def availability(db, w, a):
             payload={
                 "timeMin": a.start.isoformat(),
                 "timeMax": a.end.isoformat(),
-                "items": [{"id": "primary"}],
+                "items": [{"id": target}],
             },
         )
-        cal = data.get("calendars", {}).get("primary", {})
+        cal = data.get("calendars", {}).get(target, {})
         if cal.get("errors") or "busy" not in cal:
             raise HTTPException(502, "El calendario no confirmó disponibilidad.")
         free = not cal["busy"]
@@ -189,12 +212,16 @@ async def tool_request(workspace_id: str, body: Action, request: Request, db: DB
         legacy = connection and body.provider in ("microsoft", "hubspot") and "legacy:" + body.provider in allowed
         if not legacy and (body.action not in allowed or not permits_google_action(connection, body.action)):
             raise HTTPException(403, "La capacidad requiere permiso en el agente publicado y en la conexión.")
+    target = calendar_target(body)
+    if settings().restricted_calendar and target:
+        body.calendarId = target
     throttle(db, "tool:" + w.id, 60, 3600)
     if body.action == "availability":
         return await availability(db, w, body)
     # Verify current consent; no external mutation here.
     await connection_token(db, w.id, body.provider)
-    payload = body.model_dump_json()
+    # Preserve idempotency keys created before the optional target was introduced.
+    payload = body.model_dump_json(exclude={"calendarId"} if body.calendarId is None else set())
     key = w.id + ":action:" + hashlib.sha256(payload.encode()).hexdigest()[:24]
     op = db.get(Operation, key)
     if not op:
@@ -263,6 +290,15 @@ async def execute_action(
         a = Action.model_validate_json(op.data)
     except ValidationError:
         raise HTTPException(409, "Revisa la solicitud y el horario antes de aprobar.") from None
+    if settings().restricted_calendar and a.action == "meeting" and (
+        a.provider != "calendar" or not a.calendarId or body.calendarInvite
+    ):
+        raise HTTPException(403, "Aprueba una reserva de Voz Lab sin invitación de Calendar.")
+    if settings().acceptance_environment and a.action == "email" and (
+        a.provider != "gmail" or str(a.email) != settings().acceptance_gmail_recipient
+    ):
+        raise HTTPException(403, "El destinatario de laboratorio debe estar confirmado.")
+    target = calendar_target(a)
     token = await connection_token(db, w.id, a.provider)
     if a.action == "meeting" and not (await availability(db, w, a))["available"]:
         raise HTTPException(409, "El horario ya está ocupado. No se creó la cita.")
@@ -290,7 +326,7 @@ async def execute_action(
         if a.provider == "calendar":
             receipt = await remote(
                 "POST",
-                "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates="
+                f"https://www.googleapis.com/calendar/v3/calendars/{quote(target, safe='')}/events?sendUpdates="
                 + ("all" if body.calendarInvite else "none"),
                 headers=headers,
                 payload={

@@ -140,6 +140,8 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
     monkeypatch.setitem(app.dependency_overrides, simulated_providers, lambda: True)
     monkeypatch.setattr(settings(), "preview_daily_workspace_limit", 8)
     monkeypatch.setattr(settings(), "preview_workspace_budget_cents", 100)
+    lab_calendar = "fixture@group.calendar.google.com"
+    monkeypatch.setattr(settings(), "acceptance_calendar_id", lab_calendar)
     phases = {key: threading.Event() for key in ("listen", "think", "calendar")}
     fault = {"cut": False}
     monkeypatch.setattr(
@@ -199,9 +201,10 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                     "signed_url": "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=fixture"
                 },
             )
-            async def free_busy(_request):
+            async def free_busy(request):
+                assert json.loads(request.content)["items"] == [{"id": lab_calendar}]
                 await asyncio.to_thread(phases["calendar"].wait, 6)
-                return httpx.Response(200, json={"calendars": {"primary": {"busy": []}}})
+                return httpx.Response(200, json={"calendars": {lab_calendar: {"busy": []}}})
 
             free = mock.post("https://www.googleapis.com/calendar/v3/freeBusy").mock(side_effect=free_busy)
             thread.start()

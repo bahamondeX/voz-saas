@@ -12,13 +12,14 @@ from urllib.parse import urlencode, urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from langgraph.graph import END, START, StateGraph
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
+from .actions import google_calendar_id
 from .config import settings
 from .db import Connection, Operation, PreviewBudgetLock, PreviewSession, SessionLocal, StudioEvent, uid
 from .providers import eleven
@@ -41,10 +42,12 @@ class PreviewPlan(BaseModel):
     draft_digest: str
     document_digest: str
     calendar_connection: str | None = None
+    calendar_id: str | None = None
 
 
 class Window(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    calendarId: str | None = Field(default=None, max_length=512)
     start: AwareDatetime
     end: AwareDatetime
 
@@ -80,7 +83,8 @@ def compile_plan(db, workspace_id, profile, knowledge, calendar_enabled):
     if calendar_enabled and not calendar_permitted(row):
         raise HTTPException(409, "Conecta Google Calendar con acceso a disponibilidad para incluirlo en la prueba.")
     return PreviewPlan(draft_digest=digest(json.dumps(profile, sort_keys=True)), document_digest=digest(knowledge),
-                       calendar_connection=row.id if row else None)
+                       calendar_connection=row.id if row else None,
+                       calendar_id=google_calendar_id() if row else None)
 
 
 def attach_calendar(config, plan):
@@ -88,7 +92,7 @@ def attach_calendar(config, plan):
         return
     prompt = config["conversation_config"]["agent"]["prompt"]
     prompt["prompt"] += (" Para comprobar disponibilidad, llama a consultar_disponibilidad. "
-                         "Es una consulta real al calendario principal autorizado. Las escrituras son simuladas.")
+                         "Es una consulta real al calendario autorizado. Las escrituras son simuladas.")
     prompt["tools"] = [{
         "type": "client", "name": TOOL, "description": "Consulta disponibilidad real. No crea ni modifica eventos.",
         "expects_response": True, "response_timeout_secs": 10,
@@ -204,7 +208,13 @@ def authorized_calendar(state):
     ).with_for_update()) if plan.calendar_connection else None
     if not calendar_permitted(connection) or connection.workspace_id != row.workspace_id or plan.version != 1:
         raise HTTPException(403, "Calendario no autorizado.")
-    return {"workspace_id": row.workspace_id, "window": Window.model_validate(state["params"])}
+    if settings().restricted_calendar and not plan.calendar_id:
+        raise HTTPException(403, "La prueba carece del ID de Voz Lab.")
+    target = google_calendar_id(plan.calendar_id)
+    window = Window.model_validate(state["params"])
+    google_calendar_id(window.calendarId)
+    window.calendarId = target
+    return {"workspace_id": row.workspace_id, "window": window}
 
 
 async def query_calendar(state):
@@ -214,7 +224,7 @@ async def query_calendar(state):
     db = state["db"]
     window = state["window"]
     result = await availability(db, db.get(Workspace, state["workspace_id"]),
-                                CalendarRequest(provider="calendar", start=window.start, end=window.end))
+                                CalendarRequest(provider="calendar", **window.model_dump()))
     session = state["session"]
     db.add(Operation(id="preview-read:" + uid(), workspace_id=session.workspace_id, kind="preview-read",
                      status="done", data=json.dumps({"preview": session.id, "version": 1,

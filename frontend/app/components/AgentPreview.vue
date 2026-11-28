@@ -123,7 +123,7 @@ onBeforeUnmount(()=>{void stop().catch(()=>{});});
     <p>Prueba la voz, el saludo, las instrucciones y la información de tu negocio aquí mismo, antes de publicar.</p>
     <div class="preview-indicator" aria-live="polite">{{status==='connecting'?connectingPhase:status==='connected'?(speaking?'Respondiendo':toolRunning?'Ejecutando herramienta':processing?'Procesando':muted?'Micrófono silenciado':'Escuchando'):finished?'Finalizada':!profile.voiceId?'Falta elegir una voz':budgetAvailable===false?'Sin cuota disponible':'Listo'}}</div>
     <p v-if="connected" class="micro">Tiempo restante · {{seconds}} s</p>
-    <p v-if="calendarAvailable" class="micro">{{simulation?'Consulta simulada de disponibilidad.':'Permiso de lectura disponible para el calendario principal.'}}</p>
+    <p v-if="calendarAvailable" class="micro">{{simulation?'Consulta simulada de disponibilidad.':'Permiso de lectura disponible para el calendario autorizado.'}}</p>
     <label v-if="devices.length" class="field"><span>Micrófono</span><select v-model="micId" :disabled="status!=='idle'"><option value="">Predeterminado del dispositivo</option><option v-for="(d,i) in devices" :key="d.deviceId" :value="d.deviceId">{{d.label || 'Micrófono '+(i+1)}}</option></select></label>
     <label class="consent"><input v-model="keepTranscript" type="checkbox" :disabled="status!=='idle'"/> Guardar fragmentos de esta prueba durante siete días. Usa datos ficticios.</label>
     <template v-if="connected"><div v-if="(!muted && inputLevel>0) || outputLevel>0" class="levels"><label v-if="!muted && inputLevel>0">Entrada <meter min="0" max="1" :value="inputLevel"/></label><label v-if="outputLevel>0">Salida <meter min="0" max="1" :value="outputLevel"/></label></div>
