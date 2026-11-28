@@ -2,6 +2,12 @@
 
 La entrada es **Panel → Agentes → Crear**. Cada espacio conserva un borrador y su agente de producción. «En blanco» y «Recepción y agenda» proponen cambios al borrador del espacio. El propietario revisa los campos actuales y propuestos, puede editarlos y aplica la propuesta explícitamente. La voz, los archivos, las conexiones y los números permanecen asociados al espacio.
 
+La revisión posterior a `377ee8a` amplía las propuestas con identidad del negocio, voz, modelo, turnos, permisos y número de referencia del espacio. La selección dentro de la propuesta se guarda al aplicar. El editor manual sigue usando autoguardado. Las expresiones breves de asentimiento se configuran con `turn.interruption_ignore_terms` según el idioma.
+
+El laboratorio identifica sus proveedores sintéticos en el panel y en los eventos. Si se cancela antes de conceder el micrófono, el intento termina sin ticket ni historial. Si FastAPI ya emitió un ticket y el SDK aún no lo consumió, la cancelación lo invalida y libera la reserva de concurrencia. El registro interno conserva el intento para la contabilidad de cuota. Una conversación que ya llegó al proveedor conserva su historial y requiere conciliación. [Guion de aceptación real](aceptacion-voz-studio.md)
+
+[Resultados y capturas de la revisión](evidence/studio/pulido/revision.md)
+
 ## Demo de 90 segundos
 
 | Tiempo | Acción | Qué comprobar |
@@ -37,7 +43,7 @@ El commit funcional es `5a5b3d1792103bc2093995b1beec46164ea4e826`. En la regresi
 
 - El entero `_revision` vive en el JSON del perfil. Una escritura de Studio envía `baseVersion`. FastAPI bloquea el espacio, verifica la versión y actualiza condicionalmente. Un conflicto conserva la edición de la pestaña y ofrece cargar explícitamente la guardada. La caché temporal por espacio y pestaña cubre una recarga durante el autoguardado.
 - El configurador usa POST con SSE autenticado, ID de solicitud y versión. El cliente reconoce `tool.status`, `text.delta`, `draft.proposed`, `error` y `done`. Las propuestas pendientes son privadas del espacio y vencen a las 24 horas. Aplicar o descartar dos veces conserva el resultado. La edición directa funciona aunque falle el modelo.
-- Sin modelo local, una descripción libre se propone literalmente como instrucción. Las plantillas funcionan en FastAPI. Para ensayar inferencia, establecer `STUDIO_LOCAL_MODEL` al nombre de un modelo instalado en un Ollama de laboratorio en `127.0.0.1:11434`. El proveedor recibe los cuatro campos editables del borrador y la petición, con esquema cerrado. Una respuesta inválida se descarta.
+- Sin modelo local, una descripción libre se propone literalmente como instrucción. Las plantillas funcionan en FastAPI. Para ensayar inferencia, establecer `STUDIO_LOCAL_MODEL` al nombre de un modelo instalado en un Ollama de laboratorio en `127.0.0.1:11434`. El modelo recibe el borrador revisable, las opciones y permisos del espacio y la petición, con esquema cerrado. Una respuesta inválida se descarta.
 - `STUDIO_VOICE_MODELS` permite habilitar, tras validar precio y acceso de la cuenta, `gpt-4o-mini` y/o `gpt-4.1-mini` separados por coma. Por defecto se conserva el modelo de plataforma. El control de ritmo usa `turn.turn_eagerness`, que determina cuánto espera el agente para responder. El SDK informa de las interrupciones observadas. El contrato consultado carece de un umbral numérico de sensibilidad de interrupción. [Contrato de ElevenLabs](https://api.elevenlabs.io/openapi.json)
 - Las herramientas de Google requieren consentimiento, capacidad habilitada y alcance compatible. El preview solo admite disponibilidad del calendario principal. Las llamadas publicadas pueden preparar citas y seguimientos para aprobación en el panel. Una conexión registrada por sí sola no acredita ejecución. Las capacidades publicadas anteriores de Microsoft y HubSpot requieren conservar su asociación al agente.
 - Una cita aprobada reclama el intervalo en PostgreSQL antes del efecto externo. Las solicitudes concurrentes del mismo espacio y proveedor no pueden tomar intervalos solapados. La solicitud conserva su ID. Un resultado incierto queda en revisión y mantiene la protección del intervalo. Un fallo de Gmail conserva la cita. Un acuse de Gmail acredita aceptación del envío, sin garantía de entrega al destinatario.

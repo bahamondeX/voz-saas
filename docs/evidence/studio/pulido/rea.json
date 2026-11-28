@@ -1,0 +1,174 @@
+[
+  {
+    "etapa": "antes",
+    "revision": "377ee8a",
+    "pantalla": "escritorio",
+    "evidence_id": "ev_d06d90ae35f2c8ce25d377d5356f425a9f01fb5fbe8b345b33c80c509427dcaf",
+    "navegador": "159.0.8154.13",
+    "pasos": [
+      {
+        "id": "scenario_start",
+        "accion": "goto_start",
+        "estado": "completed"
+      },
+      {
+        "id": "open",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "template",
+        "accion": "wait_for",
+        "estado": "completed"
+      },
+      {
+        "id": "saldo",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "checkout",
+        "accion": "wait_for",
+        "estado": "completed"
+      }
+    ],
+    "cobertura": {
+      "status": "incomplete",
+      "equality_eligible": false,
+      "missing_sections": [
+        "events"
+      ],
+      "truncated_sections": []
+    },
+    "eventos": 4
+  },
+  {
+    "etapa": "antes",
+    "revision": "377ee8a",
+    "pantalla": "móvil",
+    "evidence_id": "ev_4f873cfb8a582778027f349e757c57128e2ded6989aafc241b3f15c4ba83015a",
+    "navegador": "159.0.8154.13",
+    "pasos": [
+      {
+        "id": "scenario_start",
+        "accion": "goto_start",
+        "estado": "completed"
+      },
+      {
+        "id": "open",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "template",
+        "accion": "wait_for",
+        "estado": "completed"
+      },
+      {
+        "id": "saldo",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "checkout",
+        "accion": "wait_for",
+        "estado": "completed"
+      }
+    ],
+    "cobertura": {
+      "status": "incomplete",
+      "equality_eligible": false,
+      "missing_sections": [
+        "events"
+      ],
+      "truncated_sections": []
+    },
+    "eventos": 4
+  },
+  {
+    "etapa": "despues",
+    "revision": "90953a4",
+    "pantalla": "escritorio",
+    "evidence_id": "ev_0e9a58a217f8eead5965bc6a4b0b84ea40adbfdb5c244a1655536218bbde335d",
+    "navegador": "159.0.8154.13",
+    "pasos": [
+      {
+        "id": "scenario_start",
+        "accion": "goto_start",
+        "estado": "completed"
+      },
+      {
+        "id": "open",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "template",
+        "accion": "wait_for",
+        "estado": "completed"
+      },
+      {
+        "id": "probar",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "activar",
+        "accion": "click",
+        "estado": "completed"
+      }
+    ],
+    "cobertura": {
+      "status": "incomplete",
+      "equality_eligible": false,
+      "missing_sections": [
+        "events"
+      ],
+      "truncated_sections": []
+    },
+    "eventos": 4
+  },
+  {
+    "etapa": "despues",
+    "revision": "90953a4",
+    "pantalla": "móvil",
+    "evidence_id": "ev_2ef1da5d847bf3cbeade6759c5627db2f5b11e1d57b42e8458040bfd269ade02",
+    "navegador": "159.0.8154.13",
+    "pasos": [
+      {
+        "id": "scenario_start",
+        "accion": "goto_start",
+        "estado": "completed"
+      },
+      {
+        "id": "open",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "template",
+        "accion": "wait_for",
+        "estado": "completed"
+      },
+      {
+        "id": "probar",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "activar",
+        "accion": "click",
+        "estado": "completed"
+      }
+    ],
+    "cobertura": {
+      "status": "incomplete",
+      "equality_eligible": false,
+      "missing_sections": [
+        "events"
+      ],
+      "truncated_sections": []
+    },
+    "eventos": 4
+  }
+]
