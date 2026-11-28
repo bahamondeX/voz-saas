@@ -1,5 +1,6 @@
 """Playwright verification against the compiled panel and disposable FastAPI database."""
 
+import json
 import os
 import re
 import sys
@@ -7,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 import respx
 import uvicorn
@@ -16,8 +18,12 @@ from starlette.staticfiles import StaticFiles
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests")]
 from test_platform import account, env  # noqa: F401
-from voz.config import settings
+from voz.config import Settings, settings
+from voz.db import Connection
+from voz.google_lab import DRIVE, PREFIX
 from voz.main import app
+from voz.security import seal
+from voz.workspaces import simulated_providers
 
 ORIGIN = "http://127.0.0.1:3089"
 OUT = Path(os.environ.get("VOZ_CAPTURE_DIR", ROOT / "docs/evidence/google-lab"))
@@ -29,6 +35,19 @@ OUT = Path(os.environ.get("VOZ_CAPTURE_DIR", ROOT / "docs/evidence/google-lab"))
 def test_google_workspace(label, width, height, env, monkeypatch):  # noqa: F811
     if env.kw["bind"].dialect.name != "postgresql":
         pytest.skip("Use the disposable PostgreSQL platform test database.")
+    inventory_path = os.getenv("VOZ_LAB_INVENTORY")
+    inventory = json.loads(Path(inventory_path).read_text()) if inventory_path else None
+    fixture_folder = "carpeta-fixture"
+    fixture_calendar = "fixture@group.calendar.google.com"
+    if inventory:
+        configured = Settings(_env_file=ROOT / "deploy/.env.acceptance")
+        assert configured.acceptance_environment
+        assert configured.acceptance_calendar_id == inventory["calendar"]["id"]
+        assert configured.acceptance_google_folder == inventory["drive"]["id"]
+        fixture_folder, fixture_calendar = (
+            configured.acceptance_google_folder,
+            configured.acceptance_calendar_id,
+        )
     client = account()
     monkeypatch.setattr(settings(), "studio_workspace_lab", True)
     monkeypatch.setattr(settings(), "app_url", ORIGIN)
@@ -75,7 +94,13 @@ def test_google_workspace(label, width, height, env, monkeypatch):  # noqa: F811
             page.get_by_role("button", name="Recepción y agenda", exact=True).click()
             ref = card.get_by_label("Referencia", exact=True)
             expect(ref).to_be_visible()
-            ref.fill("LAB-RECEPCION-" + label.upper())
+            ref.fill(
+                inventory["caso"] if inventory else "LAB-RECEPCION-" + label.upper()
+            )
+            if inventory:
+                card.get_by_label("Inicio con zona horaria").fill(
+                    inventory["calendar"]["inicio"]
+                )
             expect(card.get_by_label("Nombre ficticio")).to_have_value("Elena Prado")
             expect(card.locator("input:checked")).to_have_count(9)
             card.screenshot(path=OUT / f"configurar-{label}.png", animations="disabled")
@@ -121,6 +146,9 @@ def test_google_workspace(label, width, height, env, monkeypatch):  # noqa: F811
             assert all(t["state"] == "live" for t in tracks)
             if physical:
                 assert all("fake" not in t["device"].lower() for t in tracks)
+            if not physical:
+                expect(mic.locator("meter")).to_be_visible()
+                assert mic.locator("meter").evaluate("(m)=>m.value > 0")
             mic.screenshot(path=OUT / f"microfono-{label}.png", animations="disabled")
             mic.get_by_role("button", name="Terminar prueba local").click()
             assert mic_page.evaluate(
@@ -149,7 +177,7 @@ def test_google_workspace(label, width, height, env, monkeypatch):  # noqa: F811
                 card.get_by_role("button", name=re.compile(tool)).click()
                 preview = card.locator(".lab-review")
                 expect(preview).to_contain_text("Datos simulados")
-                expect(preview).to_contain_text("Por confirmar")
+                expect(preview).to_contain_text("Pendiente de confirmar")
                 if tool == "Reservar sin invitados":
                     expect(preview).to_contain_text("sin invitados ni notificaciones")
                     preview.screenshot(
@@ -173,7 +201,125 @@ def test_google_workspace(label, width, height, env, monkeypatch):  # noqa: F811
                 card.get_by_role("button", name=re.compile("Reservar sin invitados"))
             ).to_be_disabled()
             expect(card).to_contain_text("Falta un destino autorizado")
+            expect(card).to_contain_text("Bloqueado")
+            card.screenshot(path=OUT / f"bloqueado-{label}.png", animations="disabled")
             assert len(upstream.calls) == 0
+            monkeypatch.setitem(
+                app.dependency_overrides, simulated_providers, lambda: True
+            )
+            # Exercise the real-adapter UI with intercepted HTTP in an isolated test workspace.
+            wid = client.get("/api/v1/state").json()["workspaceId"]
+            monkeypatch.setattr(settings(), "acceptance_environment", True)
+            monkeypatch.setattr(settings(), "acceptance_google_workspace", wid)
+            monkeypatch.setattr(settings(), "acceptance_google_folder", fixture_folder)
+            monkeypatch.setattr(
+                settings(),
+                "acceptance_calendar_id",
+                fixture_calendar,
+            )
+            with env() as db:
+                db.add(
+                    Connection(
+                        workspace_id=wid,
+                        provider="calendar",
+                        scopes=PREFIX + "drive.file " + PREFIX + "calendar.freebusy",
+                        expires=int(time.time()) + 3000,
+                        tokens=seal({"access_token": "fixture"}),
+                    )
+                )
+                db.commit()
+
+            def busy_window(request):
+                body = json.loads(request.content)
+                assert body["items"] == [{"id": settings().acceptance_calendar_id}]
+                return httpx.Response(
+                    200,
+                    json={
+                        "calendars": {
+                            settings().acceptance_calendar_id: {
+                                "busy": [
+                                    {"start": body["timeMin"], "end": body["timeMax"]}
+                                ]
+                            }
+                        }
+                    },
+                )
+
+            upstream.post("https://www.googleapis.com/calendar/v3/freeBusy").mock(
+                side_effect=busy_window
+            )
+            upstream.get(DRIVE + "/" + fixture_folder).respond(
+                200,
+                json={
+                    "id": fixture_folder,
+                    "trashed": False,
+                    "shared": False,
+                    "mimeType": "application/vnd.google-apps.folder",
+                },
+            )
+            lost = upstream.post(DRIVE).respond(503)
+
+            def found(_request):
+                payload = json.loads(lost.calls.last.request.content)
+                return httpx.Response(
+                    200,
+                    json={
+                        "files": [
+                            {
+                                **payload,
+                                "id": "documento-fixture",
+                                "shared": False,
+                                "trashed": False,
+                            }
+                        ]
+                    },
+                )
+
+            upstream.get(DRIVE).mock(side_effect=found)
+            page.reload()
+            page.get_by_role("button", name="Probar", exact=True).click()
+            card.get_by_role("button", name=re.compile("Consultar horario")).click()
+            preview = card.locator(".lab-review")
+            preview.get_by_role("button", name="Confirmar operación").click()
+            expect(preview).to_contain_text("Horario ocupado")
+            expect(preview).to_contain_text("Proveedor simulado (fixture)")
+            if inventory:
+                assert settings().acceptance_calendar_id == inventory["calendar"]["id"]
+                busy_call = upstream.calls.last
+                body = json.loads(busy_call.request.content)
+                assert (
+                    body["timeMin"] == inventory["calendar"]["inicio"]
+                    and body["timeMax"] == inventory["calendar"]["fin"]
+                )
+                (OUT / f"consulta-fixture-{label}.json").write_text(
+                    json.dumps(
+                        {
+                            "origen": "Studio con sesión y proveedor de fixture",
+                            "metodo": busy_call.request.method,
+                            "ruta": busy_call.request.url.path,
+                            "peticion": body,
+                            "resultado": "Horario ocupado",
+                        },
+                        indent=2,
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
+            preview.screenshot(
+                path=OUT / f"consulta-fixture-{label}.png", animations="disabled"
+            )
+            card.get_by_role("button", name=re.compile("Crear ficha")).click()
+            preview.get_by_role("button", name="Confirmar operación").click()
+            expect(preview).to_contain_text("Resultado incierto")
+            preview.get_by_role(
+                "button", name="Buscar documento de esta operación"
+            ).click()
+            expect(preview).to_contain_text("Documento localizado · documento-fixture")
+            expect(preview).to_contain_text("Proveedor simulado (fixture)")
+            assert lost.call_count == 1
+            preview.screenshot(
+                path=OUT / f"fixture-conciliado-{label}.png", animations="disabled"
+            )
             assert not errors, errors
             ctx.close()
     finally:

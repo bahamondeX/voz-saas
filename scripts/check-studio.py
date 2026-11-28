@@ -373,6 +373,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                     "El calendario de laboratorio está disponible.", exact=False
                 )
             ).to_be_visible(timeout=20000)
+            expect(page.get_by_role("log", name="Conversación de prueba")).to_contain_text("Consulta un horario de laboratorio.")
             # Resolve both old requests while the replacement is already speaking.
             page.evaluate("Object.values(gates).forEach(g => g.resolve())")
             page.wait_for_function("Object.values(gates).every(g=>g.tracks.every(t=>t.readyState==='ended'))")

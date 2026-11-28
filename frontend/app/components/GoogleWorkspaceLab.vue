@@ -23,10 +23,18 @@ type Run = {
   target: string;
   change: string;
   result?: string;
+  providerFixture?: boolean;
   status: string;
   revision: number;
 };
-type State = { draft: Draft; revision: number; cards: Card[]; history: Run[] };
+type State = {
+  workspaceId: string;
+  bound: boolean;
+  draft: Draft;
+  revision: number;
+  cards: Card[];
+  history: Run[];
+};
 const props = defineProps<{ step: number }>();
 const emit = defineEmits<{ navigate: [step: number] }>();
 const state = ref<State>(),
@@ -95,13 +103,13 @@ async function prepare(card: Card) {
     reviewEl.value?.focus();
   });
 }
-async function execute() {
+async function execute(action: "execute" | "reconcile" = "execute") {
   const p = proposal.value;
   if (!p) return;
   await perform(async () => {
     try {
       const result = await api<Run>(
-        base + "/" + encodeURIComponent(p.id) + "/execute",
+        base + "/" + encodeURIComponent(p.id) + "/" + action,
         { body: { confirm: true } },
       );
       proposal.value = result;
@@ -121,6 +129,13 @@ const selected = computed(
 const previewTitle = computed(
   () => state.value?.cards.find((c) => c.id === proposal.value?.tool)?.label,
 );
+const statusText: Record<string, string> = {
+  pending: "Pendiente de confirmar",
+  done: "Completada",
+  review: "Resultado incierto",
+  executing: "En curso",
+  blocked: "Bloqueado",
+};
 </script>
 
 <template>
@@ -145,6 +160,17 @@ const previewTitle = computed(
         <p>
           Prepara un caso de recepción y elige qué podrá hacer cada herramienta.
         </p>
+        <details class="workspace-identity">
+          <summary>Workspace de esta sesión</summary>
+          <p>
+            <code>{{ state.workspaceId }}</code
+            ><br />{{
+              state.bound
+                ? "Vinculado al laboratorio"
+                : "Sin vínculo con los destinos reales"
+            }}
+          </p>
+        </details>
         <button v-if="!editing" class="button outline" @click="editing = true">
           {{
             state.revision
@@ -250,7 +276,7 @@ const previewTitle = computed(
               ><small>{{ c.service }}</small
               ><b>{{ c.label }}</b
               ><small>{{
-                c.blocked ||
+                (c.blocked && "Bloqueado · " + c.blocked) ||
                 (c.writes ? "Revisar escritura" : "Revisar consulta")
               }}</small></span
             >
@@ -264,26 +290,47 @@ const previewTitle = computed(
           aria-live="polite"
         >
           <h3>{{ previewTitle }}</h3>
-          <small
-            >{{
-              proposal.mode === "real" ? "Proveedor real" : "Datos simulados"
-            }}
-            ·
-            {{
-              proposal.status === "pending"
-                ? "Por confirmar"
-                : proposal.status === "done"
-                  ? "Completada"
-                  : "Requiere revisión"
-            }}</small
+          <div class="review-state">
+            <span>{{
+              proposal.providerFixture
+                ? "Proveedor simulado (fixture)"
+                : proposal.mode === "real"
+                  ? "Proveedor real"
+                  : "Datos simulados"
+            }}</span>
+            <strong>{{ statusText[proposal.status] }}</strong>
+          </div>
+          <dl class="review-fields">
+            <dt>
+              {{
+                state.cards.find((c) => c.id === proposal?.tool)?.writes
+                  ? "Cambio solicitado"
+                  : "Consulta"
+              }}
+            </dt>
+            <dd>{{ proposal.change }}</dd>
+            <dt>Destino aprobado</dt>
+            <dd>
+              <code>{{ proposal.target }}</code>
+            </dd>
+          </dl>
+          <button
+            v-if="
+              proposal.tool === 'create' &&
+              proposal.mode === 'real' &&
+              ['review', 'executing'].includes(proposal.status)
+            "
+            class="button outline small"
+            :disabled="busy"
+            @click="execute('reconcile')"
           >
-          <p>{{ proposal.change }}</p>
-          <p><b>Destino</b> · {{ proposal.target }}</p>
+            Buscar documento de esta operación
+          </button>
           <button
             v-if="proposal.status === 'pending'"
             class="button primary small"
             :disabled="busy"
-            @click="execute"
+            @click="execute()"
           >
             Confirmar operación
           </button>
@@ -296,13 +343,23 @@ const previewTitle = computed(
           <ul>
             <li v-for="r in state.history" :key="r.id">
               {{ state.cards.find((c) => c.id === r.tool)?.label }} ·
-              {{ r.mode === "real" ? "Real" : "Simulación" }} ·
               {{
-                r.result ||
-                (r.status === "pending"
-                  ? "Por confirmar"
-                  : "Revisión necesaria")
+                r.mode === "real" && !r.providerFixture ? "Real" : "Simulación"
               }}
+              · {{ statusText[r.status] }} {{ r.result }}
+              <button
+                v-if="
+                  r.tool === 'create' &&
+                  ['review', 'executing'].includes(r.status)
+                "
+                class="text-link"
+                @click="
+                  proposal = r;
+                  nextTick(() => reviewEl?.focus());
+                "
+              >
+                Revisar documento
+              </button>
             </li>
           </ul>
         </details>
@@ -395,5 +452,39 @@ const previewTitle = computed(
 }
 .workspace-lab details {
   margin-top: 0.8rem;
+}
+.review-state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.review-state strong {
+  background: white;
+  border: 1px solid #b9cbb9;
+  border-radius: 0.4rem;
+  padding: 0.2rem 0.55rem;
+}
+.review-fields {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+}
+.review-fields dt {
+  font-size: 0.8rem;
+  color: #496257;
+}
+.review-fields dd {
+  margin: 0 0 0.5rem;
+  white-space: pre-line;
+}
+.review-fields code,
+.workspace-identity code {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .lab-review button {
+    width: 100%;
+  }
 }
 </style>

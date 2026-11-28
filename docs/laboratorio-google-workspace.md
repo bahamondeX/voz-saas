@@ -44,3 +44,11 @@ python -m pytest -q scripts/check-google-lab.py
 ```
 
 Para la concurrencia y Playwright, usar la base PostgreSQL desechable `voz_platform_test` en `TEST_VOZ_PLATFORM_DATABASE_URL`. La fixture reinicializa sus tablas. `VOZ_LAB_CDP` admite un Chrome de laboratorio en loopback y `VOZ_CAPTURE_DIR` indica dónde guardar las capturas. Las pruebas usan una cuenta temporal y bloquean las solicitudes a proveedores externos.
+
+## Aceptación de lectura desde la sesión del propietario
+
+En Configurar → Workspace de esta sesión se ve el ID autenticado y si el servidor lo ha vinculado al laboratorio. La copia necesita un cliente OB Auth de aceptación operativo, un callback de esa copia y un sujeto permitido. El laboratorio P0 del 26 de noviembre se retiró y su cliente quedó desactivado. [Registro del retiro](aceptacion-p0-20261126.md#retiro-del-laboratorio-y-límites)
+
+Para la primera lectura elegir la referencia `LAB-20261128-1312-af4b71`, el inicio `2026-11-30T10:00:00-05:00`, modo real y solamente **Consultar horario**. Cotejar el ID completo del calendario que aparece en la revisión con el inventario. Confirmar la consulta. Registrar el workspace, el destino, el intervalo, el ID del recibo de Studio y el resultado **Horario ocupado**. El cotejo independiente de Calendar debe devolver un solo evento privado, sin asistentes ni recordatorios. El correo anterior describe la simulación realizada antes de esa reserva.
+
+Si Drive pierde la respuesta al crear una ficha nativa, abrir la operación incierta en Probar y elegir **Buscar documento de esta operación**. Studio busca con la propiedad privada de la operación, el título y el tipo nativo en la carpeta aprobada. Comprueba privacidad, pertenencia y una sola coincidencia en un resultado completo. Si hay ambigüedad conserva la operación en revisión. Los documentos creados con versiones anteriores que carecen de esa propiedad requieren revisión manual.
