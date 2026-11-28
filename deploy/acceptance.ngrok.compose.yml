@@ -1,0 +1,7 @@
+# Apply on top of acceptance.compose.yml only. TLS and owner OAuth terminate at ngrok.
+services:
+  caddy:
+    environment:
+      ACCEPTANCE_SCHEME: http
+    ports: !override
+      - "127.0.0.1:19490:80"

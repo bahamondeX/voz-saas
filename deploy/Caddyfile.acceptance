@@ -1,4 +1,4 @@
-{$ACCEPTANCE_HOST} {
+{$ACCEPTANCE_SCHEME:https}://{$ACCEPTANCE_HOST} {
 	header {
 		X-Robots-Tag "noindex, nofollow"
 		Permissions-Policy "camera=(), microphone=(self), geolocation=()"
@@ -7,11 +7,14 @@
 	@api path /api/* /health
 	handle @api {
 		reverse_proxy api:8000 {
+			header_up X-Forwarded-Proto https
 			header_up X-VOZ-Proxy-Secret {$PROXY_SECRET}
 			header_up -X-VOZ-Client-IP
 		}
 	}
 	handle {
-		reverse_proxy auth:3000
+		reverse_proxy auth:3000 {
+			header_up X-Forwarded-Proto https
+		}
 	}
 }

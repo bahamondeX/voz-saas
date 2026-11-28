@@ -92,3 +92,5 @@ Con autorización específica para conversación de voz, abrir una preview HTTPS
 La candidata es local. Para salir del ensayo, detener el servidor de pruebas y volver a la base en una copia limpia. Mantener los datos de laboratorio separados. Para iniciar otra base de laboratorio, la operación existente `python -m voz.admin init-db` crea las tablas aditivas `studio_meeting_claims` y `studio_preview_events`. La estructura anterior de números y movimientos se conserva.
 
 Si más adelante se prueba una publicación de agentes con permisos de Studio, conservar el backend que reconoce `published-tools`, las reclamaciones de horarios y las operaciones en revisión al revertir el frontend. Una versión antigua del backend desconoce esas restricciones. Conciliar las solicitudes inciertas con sus proveedores antes de cualquier repetición. La reversión de código no revierte una cita ni un envío ya aceptados.
+
+El sprint de recepción añade un recorrido de Google Workspace y una verificación específica de escritorio y móvil. [Guion, destinos y pruebas del laboratorio](laboratorio-google-workspace.md)
