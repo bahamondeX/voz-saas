@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     acceptance_availability_only: bool = False
     acceptance_workspace_consent: bool = False
     acceptance_gmail_recipient: str = ""
+    acceptance_gmail_thread_consent: bool = False
+    acceptance_gmail_thread: str = ""
+    acceptance_gmail_anchor: str = ""
+    acceptance_gmail_case: str = ""
+    acceptance_gmail_subject: str = ""
     studio_workspace_lab: bool = False
     acceptance_google_workspace: str = ""
     acceptance_google_folder: str = ""

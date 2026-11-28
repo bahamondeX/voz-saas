@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from . import microsoft
 from .config import settings
 from .db import CommercePolicy, Connection, MicrosoftAccount, OAuthState, Session, User, Workspace, get_db
+from .google_lab_gmail import fixture as gmail_lab_fixture
 from .ob_auth import bind_identity, identity_for, require_ob_user
 from .security import (
     check_password,
@@ -191,6 +192,13 @@ def workspace_lab_consent(s):
     )
 
 
+def workspace_lab_scopes(s):
+    if s.acceptance_gmail_thread_consent:
+        gmail_lab_fixture(s)  # Do not request the Gmail grant without a valid private fixture.
+        return GOOGLE_LAB_WORKSPACE_SCOPES | {"https://www.googleapis.com/auth/gmail.readonly"}
+    return GOOGLE_LAB_WORKSPACE_SCOPES
+
+
 def oauth_config(provider):
     s = settings()
     if provider in ("google", "google-link"):
@@ -211,7 +219,7 @@ def oauth_config(provider):
         "calendar": {
             **google,
             "scope": "openid email " + " ".join(sorted(
-                GOOGLE_LAB_WORKSPACE_SCOPES if workspace_lab_consent(s) else
+                workspace_lab_scopes(s) if workspace_lab_consent(s) else
                 {GOOGLE_LAB_BASE_SCOPE} if s.acceptance_environment and s.acceptance_availability_only else
                 {GOOGLE_LAB_BASE_SCOPE, "https://www.googleapis.com/auth/calendar.events"}
             )),
@@ -305,9 +313,12 @@ def oauth_start(provider: str, request: Request, db: DB = Depends(get_db)):
         raise HTTPException(405, "Usa el flujo de vinculación de VOZ.")
     config = oauth_config(provider)
     user = None if provider == "google" else current_user(request, db)
-    if provider == "calendar" and workspace_lab_consent(settings()):
-        if workspace_for(db, user).id != settings().acceptance_google_workspace:
-            raise HTTPException(403, "La autorización del laboratorio no corresponde a este espacio.")
+    if (
+        provider == "calendar"
+        and workspace_lab_consent(settings())
+        and workspace_for(db, user).id != settings().acceptance_google_workspace
+    ):
+        raise HTTPException(403, "La autorización del laboratorio no corresponde a este espacio.")
     return start_oauth(provider, request, db, config, user_id=user.id if user else None)
 
 
@@ -514,7 +525,7 @@ async def oauth_callback(
         if lab_workspace and workspace_for(db, user).id != settings().acceptance_google_workspace:
             raise HTTPException(403, "La autorización del laboratorio no corresponde a este espacio.")
         granted = set(tokens.get("scope", "").split())
-        expected = GOOGLE_LAB_WORKSPACE_SCOPES if lab_workspace else {GOOGLE_LAB_BASE_SCOPE}
+        expected = workspace_lab_scopes(settings()) if lab_workspace else {GOOGLE_LAB_BASE_SCOPE}
         if granted - GOOGLE_IDENTITY_SCOPES != expected:
             raise HTTPException(403, "Google no concedió exactamente los permisos de este laboratorio.")
     if google_login:

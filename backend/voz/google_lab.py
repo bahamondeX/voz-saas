@@ -22,6 +22,7 @@ from .db import Connection, Operation, User, Workspace, get_db
 from .google_lab_reads import doc_case, sheet_case
 from .google_lab_calendar import MAINTENANCE, maintenance
 from .google_lab_calendar import source as calendar_source
+from .google_lab_gmail import MAIL_TOOLS, fixture_signature, run_pinned
 from .providers import remote
 from .security import current_user
 from .workspaces import lock_draft, simulated_providers
@@ -39,11 +40,13 @@ TOOLS = {
     "read-row": ("Sheets", "Verificar fila de recepción", "sheet", "drive.file"),
     "draft": ("Gmail", "Preparar borrador", "recipient", "gmail.compose"),
     "followup": ("Gmail", "Consultar seguimiento", "recipient", "gmail.compose"),
+    "mail_thread": ("Gmail", "Buscar y leer hilo de prueba", "recipient", "gmail.readonly"),
+    "mail_reply": ("Gmail", "Preparar respuesta sin enviar", "recipient", "gmail.compose"),
     "create": ("Drive", "Crear ficha", "folder", "drive.file"),
     "find": ("Drive", "Buscar fichas", "folder", "drive.file"),
     "slide": ("Slides", "Generar diapositiva", "slides", "drive.file"),
 }
-READS = {"availability", "find", "followup", "read-doc", "read-row"}
+READS = {"availability", "find", "followup", "read-doc", "read-row", "mail_thread"}
 PREFIX = "https://www.googleapis.com/auth/"
 DRIVE = "https://www.googleapis.com/drive/v3/files"
 MIME = {"folder": "folder", "doc": "document", "sheet": "spreadsheet", "slides": "presentation"}
@@ -134,6 +137,16 @@ def targets(wid, mode):
 def grant(db, wid, tool):
     required = PREFIX + TOOLS[tool][3]
     accepted = {required}
+    if tool in MAIL_TOOLS:
+        if not workspace_lab_consent(settings()) or not settings().acceptance_gmail_thread_consent:
+            raise HTTPException(403, "El acceso al hilo no está habilitado en esta copia privada.")
+        row = db.scalar(
+            select(Connection).where(Connection.workspace_id == wid, Connection.provider == "calendar")
+        )
+        required_scopes = {PREFIX + "gmail.readonly", required}
+        if not row or not required_scopes <= set(row.scopes.split()):
+            raise HTTPException(403, "Falta consentimiento específico para el Gmail de laboratorio.")
+        return "calendar"
     if tool in {"book", "availability", *MAINTENANCE}:
         accepted.add(PREFIX + "calendar")
     if tool == "availability":
@@ -177,6 +190,8 @@ def destination(db, wid, mode, tool):
             not pins["folder"] or not all(re.fullmatch(r"[\w-]+", pins[k]) for k in (key, "folder"))
         ):
             raise HTTPException(409, "La carpeta o el archivo de laboratorio no están fijados.")
+        if tool in MAIL_TOOLS:
+            fixture_signature(settings(), config(db, wid)["draft"]["case"])
         if tool in ("row", "read-row") and (pins["tab"] is None or pins["tab"] < 0):
             raise HTTPException(409, "Falta identificar la pestaña de registro.")
         grant(db, wid, tool)
@@ -261,6 +276,8 @@ def describe(tool, draft):
     summary = f"{name} solicitó {service}. Referencia {case}."
     return {
         "followup": f"Consultar el borrador de seguimiento · {case}",
+        "mail_thread": f"Buscar y verificar el mensaje del hilo autorizado · {case}",
+        "mail_reply": f"Guardar una respuesta en el hilo autorizado · {case} · no se envía\n\n{summary}",
         "availability": f"Consultar disponibilidad · {span}",
         "book": f"Reservar {title} · {span} · sin invitados ni notificaciones",
         "reschedule": f"Reprogramar la reserva de {case} a {span} · sin notificaciones",
@@ -306,6 +323,12 @@ def prepare(
         "change": describe(body.tool, draft),
         "draft": draft,
     }
+    if body.tool == "mail_reply":
+        data.update(sent=False, deliveryStatus="pending_approval")
+    if body.tool in MAIL_TOOLS and draft["mode"] == "real":
+        data["mailFixture"] = fixture_signature(settings(), draft["case"])
+        if body.tool == "mail_reply":
+            data["change"] = "Asunto · " + settings().acceptance_gmail_subject + "\n" + data["change"]
     if fixture and draft["mode"] == "real":
         data["providerFixture"] = True
     if body.tool in ("row", "read-row") and draft["mode"] == "real":
@@ -371,6 +394,8 @@ def simulated(db, wid, data, key):
             raise HTTPException(409, "No hay una reserva simulada activa de este caso para cambiar.")
         if tool != "cleanup" and occupied:
             raise HTTPException(409, "El horario ya está ocupado.")
+    if tool in MAIL_TOOLS:
+        return "Hilo simulado" if tool == "mail_thread" else "Respuesta simulada · no enviada"
     if tool == "followup":
         return (
             "Borrador sin enviar"
@@ -469,6 +494,8 @@ async def real(db, wid, data, key):
     headers = {"Authorization": "Bearer " + token}
     if tool in MAINTENANCE:
         return await maintenance(db, wid, data, key, headers)
+    if tool in MAIL_TOOLS:
+        return await run_pinned(settings(), tool, data, headers)
     if tool == "draft":
         msg = EmailMessage()
         msg["To"], msg["Subject"] = target, title

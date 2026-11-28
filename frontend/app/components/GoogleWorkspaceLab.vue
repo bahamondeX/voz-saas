@@ -25,6 +25,7 @@ type Run = {
   change: string;
   result?: string;
   providerFixture?: boolean;
+  deliveryStatus?: "pending_approval";
   status: string;
   revision: number;
 };
@@ -137,6 +138,11 @@ const statusText: Record<string, string> = {
   executing: "En curso",
   blocked: "Bloqueado",
 };
+function labStatus(run: Run) {
+  return run.deliveryStatus === "pending_approval" && ["pending", "done"].includes(run.status)
+    ? "Pendiente de aprobación"
+    : statusText[run.status];
+}
 </script>
 
 <template>
@@ -303,10 +309,12 @@ const statusText: Record<string, string> = {
               proposal.providerFixture
                 ? "Proveedor simulado (fixture)"
                 : proposal.mode === "real"
-                  ? "Proveedor real"
+                  ? proposal.tool.startsWith("mail_") && proposal.status !== "done"
+                    ? "Sin ejecución verificada"
+                    : "Proveedor real"
                   : "Datos simulados"
             }}</span>
-            <strong>{{ statusText[proposal.status] }}</strong>
+            <strong>{{ labStatus(proposal) }}</strong>
           </div>
           <dl class="review-fields">
             <dt>
@@ -340,7 +348,7 @@ const statusText: Record<string, string> = {
             :disabled="busy"
             @click="execute()"
           >
-            Confirmar operación
+            {{ proposal.tool === "mail_reply" ? "Guardar borrador sin enviar" : "Confirmar operación" }}
           </button>
           <p v-if="proposal.result" class="lab-result">
             Resultado · {{ proposal.result }}
@@ -352,9 +360,11 @@ const statusText: Record<string, string> = {
             <li v-for="r in state.history" :key="r.id">
               {{ state.cards.find((c) => c.id === r.tool)?.label }} ·
               {{
-                r.mode === "real" && !r.providerFixture ? "Real" : "Simulación"
+                r.mode === "real" && !r.providerFixture
+                  ? r.tool.startsWith("mail_") && r.status !== "done" ? "Sin ejecución verificada" : "Real"
+                  : "Simulación"
               }}
-              · {{ statusText[r.status] }} {{ r.result }}
+              · {{ labStatus(r) }} {{ r.result }}
               <button
                 v-if="
                   r.tool === 'create' &&

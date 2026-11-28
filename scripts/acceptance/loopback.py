@@ -4,6 +4,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -30,7 +31,11 @@ def main():
     parser.add_argument("--inventory", required=True, type=Path)
     parser.add_argument("--workspace-acceptance", action="store_true",
                         help="Require a fresh, owner-approved Google Workspace grant in this private copy.")
+    parser.add_argument("--gmail-thread-acceptance", action="store_true",
+                        help="Opt into a fresh Gmail read-only grant for an inventoried synthetic thread.")
     args = parser.parse_args()
+    if args.gmail_thread_acceptance and not args.workspace_acceptance:
+        parser.error("--gmail-thread-acceptance also requires --workspace-acceptance")
     os.umask(0o077)
     state = args.state.resolve()
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -103,6 +108,24 @@ def main():
             ACCEPTANCE_GOOGLE_SHEET=inventory["sheets"]["id"],
             ACCEPTANCE_GOOGLE_SHEET_TAB=str(inventory["sheets"]["sheetId"]),
             ACCEPTANCE_GOOGLE_SLIDES=inventory["slides"]["id"],
+        )
+    if args.gmail_thread_acceptance:
+        gmail = inventory.get("gmailThread", {})
+        expected = {"threadId", "messageId", "case", "subject"}
+        if (
+            not isinstance(gmail, dict)
+            or not expected <= gmail.keys()
+            or any(not isinstance(gmail[key], str) or not gmail[key] for key in expected)
+            or not all(re.fullmatch(r"[A-Za-z0-9_-]{1,128}", gmail[key]) for key in ("threadId", "messageId"))
+            or not re.fullmatch(r"LAB-[A-Za-z0-9-]{3,45}", gmail["case"])
+        ):
+            raise SystemExit("Gmail acceptance requires the synthetic thread and message inventory.")
+        backend.update(
+            ACCEPTANCE_GMAIL_THREAD_CONSENT="true",
+            ACCEPTANCE_GMAIL_THREAD=gmail["threadId"],
+            ACCEPTANCE_GMAIL_ANCHOR=gmail["messageId"],
+            ACCEPTANCE_GMAIL_CASE=gmail["case"],
+            ACCEPTANCE_GMAIL_SUBJECT=gmail["subject"],
         )
     web_file = state / "google-web.json"
     if web_file.exists():
