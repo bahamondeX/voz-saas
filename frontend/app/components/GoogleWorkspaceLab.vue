@@ -13,6 +13,7 @@ type Draft = {
   name: string;
   service: string;
   start: string;
+  availabilityMinutes: 5 | 15;
   mode: "simulation" | "real";
   tools: string[];
 };
@@ -52,7 +53,7 @@ defineExpose({ editProposal });
 const base = "studio/google-lab";
 function display(s: State) {
   state.value = s;
-  form.value = structuredClone(s.draft);
+  form.value = { ...structuredClone(s.draft), availabilityMinutes: s.draft.availabilityMinutes ?? 15 };
 }
 async function perform(task: () => Promise<void>) {
   if (busy.value) return;
@@ -201,6 +202,13 @@ const statusText: Record<string, string> = {
             <label class="field"
               >Inicio con zona horaria<input v-model.trim="form.start" required
             /></label>
+            <label v-if="form.tools.includes('availability')" class="field">
+              Duración de la consulta
+              <select v-model.number="form.availabilityMinutes">
+                <option :value="5">5 minutos</option>
+                <option :value="15">15 minutos</option>
+              </select>
+            </label>
             <label class="field"
               >Entorno de ejecución<select v-model="form.mode">
                 <option value="simulation">Simulación privada</option>

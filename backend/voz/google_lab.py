@@ -48,6 +48,7 @@ class Draft(BaseModel):
     name: str = Field(min_length=1, max_length=80, pattern=r"^[^\r\n]+$")
     service: str = Field(min_length=1, max_length=126, pattern=r"^[^\r\n]+$")
     start: AwareDatetime
+    availabilityMinutes: Literal[5, 15] = 15
     mode: Literal["simulation", "real"] = "simulation"
     tools: list[str] = Field(min_length=1, max_length=len(TOOLS))
 
@@ -235,10 +236,14 @@ def save(
     return snapshot(db, wid)
 
 
+def slot_duration(tool, draft):
+    return timedelta(minutes=draft.get("availabilityMinutes", 15) if tool == "availability" else 15)
+
+
 def describe(tool, draft):
     case, service, name = draft["case"], draft["service"], draft["name"]
     window = datetime.fromisoformat(draft["start"])
-    span = f"{window.isoformat()} – {(window + timedelta(minutes=15)).isoformat()}"
+    span = f"{window.isoformat()} – {(window + slot_duration(tool, draft)).isoformat()}"
     title = f"{case} · {service}"
     summary = f"{name} solicitó {service}. Referencia {case}."
     return {
@@ -388,7 +393,7 @@ async def real(db, wid, data, key):
             action="availability" if tool in READS else "meeting",
             provider="calendar",
             start=start,
-            end=start + timedelta(minutes=15),
+            end=start + slot_duration(tool, draft),
             title=title,
             email=pins["recipient"] if tool == "book" else None,
             calendarId=target,

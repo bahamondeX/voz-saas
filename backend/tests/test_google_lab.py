@@ -431,3 +431,24 @@ def test_readonly_calendar_verifies_account_and_grant(env, monkeypatch, email, e
         assert (db.scalar(select(Connection).where(Connection.provider == "calendar")) is not None) == (
             expected == 302
         )
+
+
+@pytest.mark.parametrize("minutes", [5, 15])
+def test_availability_window_sent_to_calendar(lab, minutes):
+    from datetime import datetime, timedelta
+
+    client, state = lab
+    draft = {**state["draft"], "availabilityMinutes": minutes}
+    state = client.put(BASE, headers=headers(client), json={**draft, "revision": state["revision"]}).json()
+    proposal = review(client, state, "availability").json()
+    expected_end = datetime.fromisoformat(draft["start"]) + timedelta(minutes=minutes)
+    assert expected_end.isoformat() in proposal["change"]
+    calendar = settings().acceptance_calendar_id
+    with respx.mock() as mock:
+        req = mock.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(
+            200, json={"calendars": {calendar: {"busy": []}}}
+        )
+        assert run(client, proposal).json()["result"] == "Horario disponible"
+        payload = json.loads(req.calls.last.request.content)
+        assert payload["items"] == [{"id": calendar}]
+        assert datetime.fromisoformat(payload["timeMax"]) == expected_end

@@ -14,6 +14,8 @@ import time
 import uuid
 from pathlib import Path
 
+import certifi
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OWNER = "oscar.bahamonde.dev@gmail.com"
@@ -68,6 +70,7 @@ def main():
     }
     backend = dict(
         env,
+        SSL_CERT_FILE=certifi.where(),
         DATABASE_URL="sqlite:///" + str(state / "studio.sqlite"),
         APP_URL=APP,
         API_URL=APP,
