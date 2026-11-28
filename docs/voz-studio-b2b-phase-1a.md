@@ -56,3 +56,10 @@ uv run --offline ruff check voz/b2b_lab.py voz/b2b_connectors.py tests/test_b2b_
 cd ../frontend
 npm run typecheck
 ```
+
+For a HubSpot MCP installation that grants the mandatory account metadata scope
+`oauth`, verify the installing portal and the full scope set with the official
+token endpoint or its introspection endpoint. Pin the designated portal in
+`hubspot_portal` and record the independently verified portal in `hubspot.portal`.
+The connector accepts the additional metadata scope only when both portal IDs
+match. It rejects additional scopes before making any provider request.

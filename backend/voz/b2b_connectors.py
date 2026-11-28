@@ -17,10 +17,15 @@ class Grant(BaseModel):
     scopes: frozenset[str]
 
 
+class HubSpotGrant(Grant):
+    portal: str = Field(default="", pattern=r"^([0-9]{1,24})?$")
+
+
 class Sandbox(BaseModel):
     model_config = ConfigDict(extra="forbid")
     workspace: str = Field(min_length=1, max_length=64)
-    hubspot: Grant | None = None
+    hubspot: HubSpotGrant | None = None
+    hubspot_portal: str = Field(default="", pattern=r"^([0-9]{1,24})?$")
     hubspot_contact: str = Field(default="", pattern=r"^([0-9]{1,24})?$")
     zendesk: Grant | None = None
     zendesk_subdomain: str = Field(default="", pattern=r"^([a-z0-9][a-z0-9-]{0,60}[a-z0-9]|[a-z0-9])?$")
@@ -155,6 +160,14 @@ async def mcp_read(client, url, auth, tool, arguments):
         ):
             raise ConnectorFailure("protocol")
         if tool == "get_crm_objects":
+            ids = properties["objectIds"]
+            if ids.get("type") != "array":
+                raise ConnectorFailure("protocol")
+            item_type = ids.get("items", {}).get("type")
+            if item_type == "integer":
+                arguments = {**arguments, "objectIds": [int(value) for value in arguments["objectIds"]]}
+            elif item_type != "string":
+                raise ConnectorFailure("protocol")
             object_type = properties["objectType"]
             if choices := object_type.get("enum"):
                 allowed = next((item for item in ("contacts", "CONTACT", "0-1") if item in choices), None)
@@ -193,6 +206,12 @@ class HubSpot:
     async def read(self, client, lab):
         if not lab.hubspot_contact:
             raise ConnectorFailure("blocked")
+        scopes = frozenset({"crm.objects.contacts.read"})
+        if lab.hubspot and (lab.hubspot.portal or lab.hubspot_portal or "oauth" in lab.hubspot.scopes):
+            if not lab.hubspot_portal or lab.hubspot.portal != lab.hubspot_portal:
+                raise ConnectorFailure("denied")
+            if "oauth" in lab.hubspot.scopes:
+                scopes = scopes | {"oauth"}
         arguments = {
             "objectType": "contacts",
             "objectIds": [lab.hubspot_contact],
@@ -201,7 +220,7 @@ class HubSpot:
         data = await mcp_read(
             client,
             "https://mcp.hubspot.com/",
-            authorization(lab.hubspot, frozenset({"crm.objects.contacts.read"})),
+            authorization(lab.hubspot, scopes),
             "get_crm_objects",
             arguments,
         )

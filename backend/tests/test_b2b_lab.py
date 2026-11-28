@@ -67,7 +67,11 @@ def hubspot_rpc(request, *, mismatch=False):
             assert request.headers["Mcp-Session-Id"] == "lab-session"
             return httpx.Response(202)
         case "tools/list":
-            properties = {k: {"type": "string"} for k in ("objectType", "objectIds", "properties")}
+            properties = {
+                "objectType": {"type": "string"},
+                "objectIds": {"type": "array", "items": {"type": "integer"}},
+                "properties": {"type": "array", "items": {"type": "string"}},
+            }
             result = {
                 "tools": [
                     {"name": "get_crm_objects", "inputSchema": {"type": "object", "properties": properties}}
@@ -78,7 +82,7 @@ def hubspot_rpc(request, *, mismatch=False):
         case "tools/call":
             assert body["params"] == {
                 "name": "get_crm_objects",
-                "arguments": {"objectType": "contacts", "objectIds": ["101"], "properties": ["hs_object_id"]},
+                "arguments": {"objectType": "contacts", "objectIds": [101], "properties": ["hs_object_id"]},
             }
             result = {
                 "structuredContent": {
@@ -202,3 +206,30 @@ def test_unreviewed_mcp_schema_never_calls_tool(env):
         assert res["receipts"][0]["status"] == "No completada"
         assert res["receipts"][1]["outcome"] == "Sin coincidencia"
         assert hubspot.call_count == 3
+
+
+def test_hubspot_grant_is_bound_to_verified_portal(env):
+    client = account()
+    enable(client)
+    settings_obj = settings()
+    config = json.loads(settings_obj.acceptance_b2b_json.get_secret_value())
+    config["hubspot"].update(portal="52384355", scopes=["oauth", "crm.objects.contacts.read"])
+    for target, extra_scope, allowed in (
+        ("", None, False),
+        ("52384354", None, False),
+        ("52384355", "crm.objects.contacts.write", False),
+        ("52384355", None, True),
+    ):
+        config["hubspot_portal"] = target
+        config["hubspot"]["scopes"] = ["oauth", "crm.objects.contacts.read"]
+        if extra_scope:
+            config["hubspot"]["scopes"].append(extra_scope)
+        settings_obj.acceptance_b2b_json = SecretStr(json.dumps(config))
+        with respx.mock(assert_all_called=False) as mock:
+            hub = mock.post(HUBSPOT).mock(side_effect=hubspot_rpc)
+            mock.delete(HUBSPOT).respond(204)
+            mock.get(ZENDESK).respond(200, json={"ticket": {"id": 101}})
+            mock.get(SLACK).mock(side_effect=slack_read)
+            receipt = read(client, "sandbox").json()["receipts"][0]
+            assert hub.call_count == (4 if allowed else 0)
+            assert (receipt["outcome"] == "Encontrado") == allowed
