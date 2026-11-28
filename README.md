@@ -69,6 +69,8 @@ Cada negocio define su información y sus reglas. Las acciones que dependen de a
 
 ### Atención con la identidad del negocio
 
+La candidata local Voz Studio incorpora propuestas de borrador, prueba web e historial por espacio. [Demo, pruebas y reversión](docs/voz-studio.md)
+
 El panel permite definir nombre del asistente, saludo, servicios, instrucciones, voz y zona horaria. La configuración generada por VOZ identifica al agente como asistente virtual con IA y establece límites para sus respuestas y acciones.
 
 La telefonía utiliza números estadounidenses disponibles mediante Twilio y agentes de ElevenLabs. El cliente gestiona su servicio desde VOZ; las claves de plataforma permanecen en el backend.

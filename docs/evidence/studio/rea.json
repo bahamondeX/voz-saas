@@ -1,0 +1,61 @@
+{
+  "fecha": "2026-11-28",
+  "entorno": "Loopback, datos sintéticos, Chromium 156, PostgreSQL 17.9",
+  "base": {
+    "sha": "91a2b0ad18e8fef37b5b9eeae76538172ba455d1",
+    "tree": "b38be588b1b90311a497587b9e3a6fd2f49744a3",
+    "rea": "ev_6684fae1c1afd3ed5ac702ead976c6ce87617eca7d3ad6472d7956c7d9d5059a",
+    "digest": {
+      "sha256": "30bc78bb928e2434ea18bc411a427375fca3960b4535e4fa56975e465110eff5"
+    },
+    "herramienta": "analyze_javascript_application",
+    "limite": "Inventario estático de frontend/app. Las plantillas Vue se siguieron adicionalmente en el código fuente."
+  },
+  "navegador": {
+    "rea": "ev_8495c1e639e4617b6aed51c61537332cdfb533971171ca8748c8e5abae006eba",
+    "herramienta": "capture_browser_scenario",
+    "pasos": [
+      {
+        "id": "scenario_start",
+        "accion": "goto_start",
+        "estado": "completed"
+      },
+      {
+        "id": "open",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "template",
+        "accion": "wait_for",
+        "estado": "completed"
+      },
+      {
+        "id": "saldo",
+        "accion": "click",
+        "estado": "completed"
+      },
+      {
+        "id": "checkout",
+        "accion": "wait_for",
+        "estado": "completed"
+      }
+    ],
+    "peticiones_api_observadas": [
+      "GET /api/v1/billing",
+      "GET /api/v1/state",
+      "GET /api/v1/studio/proposals",
+      "GET /api/v1/voices/v-studio"
+    ],
+    "registros_de_eventos": 69,
+    "cobertura": {
+      "status": "incomplete",
+      "equality_eligible": false,
+      "missing_sections": [
+        "events"
+      ],
+      "truncated_sections": []
+    },
+    "limite": "Ventana de navegación por CDP. Sin cuerpos ni valores de cabecera. No se inició una transacción."
+  }
+}
