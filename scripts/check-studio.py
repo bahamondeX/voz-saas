@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import httpx
 import pytest
 import respx
 import uvicorn
@@ -35,13 +36,15 @@ from voz.config import settings
 from voz.db import Connection, Number, PreviewSession, WalletEntry, Workspace
 from voz.main import app
 from voz.security import seal
+from voz.workspaces import simulated_providers
 
 ORIGIN = "http://127.0.0.1:3089"
-OUT = ROOT / "docs/evidence/studio"
+OUT = Path(os.getenv("VOZ_CAPTURE_DIR", ROOT / "docs/evidence/studio"))
 
 
 class SpeechFixture:
-    def __init__(self, cut=False):
+    def __init__(self, cut=False, phases=None):
+        self.phases = phases
         self.cut = cut
         self.ready = asyncio.Event()
         self.read = asyncio.Event()
@@ -71,6 +74,11 @@ class SpeechFixture:
                 },
             }
         )
+        if self.phases:
+            await asyncio.to_thread(self.phases["listen"].wait, 10)
+            yield json.dumps({"type": "user_transcript", "user_transcription_event": {
+                "user_transcript": "Consulta un horario de laboratorio."}})
+            await asyncio.to_thread(self.phases["think"].wait, 10)
         await asyncio.sleep(0.25)
         start = datetime.now(UTC) + timedelta(days=1)
         yield json.dumps(
@@ -129,9 +137,13 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
     monkeypatch.setattr(
         billing, "configured", lambda: True
     )  # Checkout presentation only.
+    monkeypatch.setitem(app.dependency_overrides, simulated_providers, lambda: True)
+    monkeypatch.setattr(settings(), "preview_daily_workspace_limit", 8)
+    monkeypatch.setattr(settings(), "preview_workspace_budget_cents", 100)
+    phases = {key: threading.Event() for key in ("listen", "think", "calendar")}
     fault = {"cut": False}
     monkeypatch.setattr(
-        preview, "connect", lambda *_a, **_kw: SpeechFixture(fault["cut"])
+        preview, "connect", lambda *_a, **_kw: SpeechFixture(fault["cut"], phases)
     )
     with env() as db:
         db.get(Workspace, wid).purchase_enabled = True
@@ -187,9 +199,11 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                     "signed_url": "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=fixture"
                 },
             )
-            free = mock.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(
-                200, json={"calendars": {"primary": {"busy": []}}}
-            )
+            async def free_busy(_request):
+                await asyncio.to_thread(phases["calendar"].wait, 6)
+                return httpx.Response(200, json={"calendars": {"primary": {"busy": []}}})
+
+            free = mock.post("https://www.googleapis.com/calendar/v3/freeBusy").mock(side_effect=free_busy)
             thread.start()
             for _ in range(100):
                 if server.started:
@@ -240,7 +254,17 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             page.keyboard.press("Enter")
             button("Recepción y agenda").click()
             page.get_by_label("Nombre propuesto").fill("Alba")
-            page.screenshot(path=OUT / f"propuesta-{label}.png")
+            page.get_by_label("Tiempo de respuesta").select_option("patient")
+            page.get_by_label("Continuar hablando", exact=False).first.check()
+            button("Revisar voces y muestras").click()
+            button("Escuchar muestra: Alba de laboratorio").click()
+            button("Elegir voz: Alba de laboratorio").click()
+            expect(page.get_by_text("Voz propuesta · Alba de laboratorio")).to_be_visible()
+            draft = client.get("/api/v1/state").json()
+            assert draft["draftVersion"] == 0 and not draft["profile"]["voiceId"]
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            page.locator(".studio-review").screenshot(path=OUT / f"propuesta-{label}.png",
+                style=".sidebar {visibility:hidden} .studio-review {background:white}")
             button("Aplicar al borrador").click()
             expect(page.get_by_label("Nombre del asistente")).to_have_value("Alba")
             page.get_by_label("Nombre del negocio").fill("Taller del barrio")
@@ -259,10 +283,10 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             button("Descartar mis cambios y cargar versión guardada").click()
             expect(page.get_by_label("Nombre del asistente")).to_have_value("Luz")
             other.close()
-            button("Elegir voz").click()
+            button("Cambiar voz").click()
             button("Escuchar muestra: Alba de laboratorio").click()
             expect(button("Detener muestra: Alba de laboratorio")).to_be_visible()
-            button("Elegir voz: Alba de laboratorio").click()
+            button("Voz elegida: Alba de laboratorio").click()
             button("Volver al borrador").click()
             button("Herramientas").click()
             page.get_by_label("Consultar disponibilidad en Google Calendar").check()
@@ -272,6 +296,10 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                 "Diseña la conversación", exact=True
             ).scroll_into_view_if_needed()
             page.screenshot(path=OUT / f"studio-{label}.png")
+            button("Herramientas").click()
+            expect(page.get_by_text("Simulación de laboratorio", exact=True)).to_be_visible()
+            page.locator(".integration-grid").screenshot(path=OUT / f"herramientas-{label}.png")
+            button("Configurar").click()
             button("Probar mi agente").click()
             requests = []
             page.on(
@@ -288,13 +316,70 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             ).to_be_visible()
             with env() as db:
                 assert not db.scalar(select(PreviewSession))
+            # Hold browser-owned streams at two distinct boundaries. The first preflight
+            # returns two tracks. The second gate is inside the real SDK before its socket.
+            page.evaluate("""() => {
+                const media=navigator.mediaDevices, acquire=media.getUserMedia.bind(media);
+                window.gates={};
+                window.holdMic=(key, count)=>{
+                  let remaining=count;
+                  media.getUserMedia=async options=>{
+                    const hold=--remaining===0;
+                    const stream=await acquire(options);
+                    if(hold){
+                      if(key==='permission'){
+                        const clone=stream.getAudioTracks()[0].clone();
+                        stream.addTrack(clone);
+                        window.labTracks.push(clone);
+                      }
+                      await new Promise(resolve=>{window.gates[key]={tracks:stream.getTracks(),resolve}});
+                    }
+                    return stream;
+                  };
+                };
+            }""")
+            admission_path = "/api/v1/agent/preview"
+            page.evaluate("holdMic('permission', 1)")
+            button("Iniciar prueba web").click()
+            page.wait_for_function("!!window.gates.permission")
+            button("Cancelar").click()
+            assert requests.count(admission_path) == 0
+            with env() as db:
+                assert not db.scalar(select(PreviewSession))
+            assert client.get("/api/v1/studio/history").json()["sessions"] == []
+
+            page.evaluate("holdMic('sdk', 2)")
+            button("Iniciar prueba web").click()
+            page.wait_for_function("!!window.gates.sdk")
+            assert requests.count(admission_path) == 1
+            with page.expect_response(lambda r: r.url.endswith("/cancel") and r.ok):
+                button("Cancelar").click()
+            assert client.get("/api/v1/studio/history").json()["sessions"] == []
             page.get_by_label("Guardar fragmentos", exact=False).check()
             button("Iniciar prueba web").click()
+            indicator = page.locator(".preview-indicator")
+            expect(indicator).to_have_text("Escuchando")
+            phases["listen"].set()
+            expect(indicator).to_have_text("Procesando")
+            phases["think"].set()
+            expect(indicator).to_have_text("Ejecutando herramienta")
+            phases["calendar"].set()
+            expect(indicator).to_have_text("Respondiendo")
             expect(
                 page.get_by_text(
                     "El calendario de laboratorio está disponible.", exact=False
                 )
             ).to_be_visible(timeout=20000)
+            # Resolve both old requests while the replacement is already speaking.
+            page.evaluate("Object.values(gates).forEach(g => g.resolve())")
+            page.wait_for_function("Object.values(gates).every(g=>g.tracks.every(t=>t.readyState==='ended'))")
+            assert requests.count(admission_path) == 2
+            history = client.get("/api/v1/studio/history").json()["sessions"]
+            assert len(history) == 1 and history[0]["started"]
+            with env() as db:
+                cancelled = db.scalar(select(PreviewSession).where(PreviewSession.status == "cancelled"))
+                assert cancelled and not cancelled.started and not cancelled.conversation_id
+            expect(page.get_by_role("log", name="Eventos de herramientas")).to_contain_text("Calendario consultado")
             button("Silenciar micrófono").click()
             expect(button("Activar micrófono")).to_have_attribute(
                 "aria-pressed", "true"
@@ -304,7 +389,10 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             page.wait_for_function(
                 "window.labTracks.length > 0 && window.labTracks.every(t=>t.readyState==='ended')"
             )
-            button("Revisar historial").click()
+            button("Activar").click()
+            expect(page.get_by_text("Falta un número activo", exact=False)).to_be_visible()
+            page.get_by_role("heading", name="Activar llamadas").locator("..").screenshot(path=OUT / f"activar-{label}.png")
+            button("Historial").click()
             summary = page.locator("details summary").first
             summary.click()
             expect(page.get_by_text("Consulta confirmada", exact=True)).to_be_visible()
@@ -316,7 +404,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             # A second bounded admission tests cleanup on section exit. Only the
             # fixture supplies the terminal provider result for the first session.
             with env() as db:
-                row = db.scalar(select(PreviewSession))
+                row = db.scalar(select(PreviewSession).where(PreviewSession.started.is_not(None)))
                 assert preview.settle_preview(
                     row,
                     row.conversation_id,
@@ -329,16 +417,49 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                 )
                 db.commit()
             button("Agentes").click()
-            button("Probar mi agente").click()
+            button("Probar").click()
+            # Let an obsolete SDK handshake SUCCEED after the replacement is live.
+            # Only the obsolete socket and its admission are fixtures in this scenario.
+            late = {}
+            def accept_late(socket):
+                late["socket"] = socket
+                socket.on_message(lambda _: late.update(initiated=True))
+                socket.on_close(lambda *_: late.update(closed=True))
+
+            page.route_web_socket("**/stream/late-sdk*", accept_late)
+            page.route("**/api/v1/agent/preview", lambda route: route.fulfill(
+                json={"sessionId": "late-sdk", "ticket": "x"*43, "maxSeconds": 90}
+            ), times=1)
+            button("Iniciar prueba web").click()
+            expect(button("Cancelar")).to_be_visible()
+            for _ in range(100):
+                if late.get("initiated"):
+                    break
+                page.wait_for_timeout(50)
+            assert late.get("initiated")
+            old_count = page.evaluate("labTracks.length")
+            with page.expect_response(lambda r: r.url.endswith("/late-sdk/cancel") and r.ok):
+                button("Cancelar").click()
             button("Iniciar prueba web").click()
             expect(button("Silenciar micrófono")).to_be_visible(timeout=15000)
+            before_release = page.evaluate("labTracks.length")
+            late["socket"].send(json.dumps({
+                "type": "conversation_initiation_metadata",
+                "conversation_initiation_metadata_event": {"conversation_id": "conv_late",
+                    "user_input_audio_format": "pcm_16000", "agent_output_audio_format": "pcm_16000"}
+            }))
+            page.wait_for_function("""([old, boundary])=>labTracks.length>boundary &&
+                labTracks.slice(0,old).concat(labTracks.slice(boundary)).every(t=>t.readyState==='ended') &&
+                labTracks.slice(old,boundary).some(t=>t.readyState==='live')""", arg=[old_count, before_release])
+            expect(button("Silenciar micrófono")).to_be_visible()
+            assert late.get("closed")
             page.get_by_role("link", name="Ver página principal").click()
             page.wait_for_url(ORIGIN + "/")
             page.wait_for_function("window.labTracks.every(t=>t.readyState==='ended')")
             if label == "escritorio":
                 with env() as db:
                     row = db.scalar(
-                        select(PreviewSession).where(PreviewSession.status != "settled")
+                        select(PreviewSession).where(PreviewSession.status.not_in(("settled", "cancelled")))
                     )
                     assert preview.settle_preview(
                         row,
@@ -365,7 +486,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                 for path in requests
             )
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-            if os.getenv("VOZ_LAB_REA") and endpoint and label == "escritorio":
+            if os.getenv("VOZ_LAB_REA") and endpoint:
                 session = context.new_cdp_session(page)
                 target = session.send("Target.getTargetInfo")["targetInfo"]["targetId"]
                 scenario = {
@@ -396,23 +517,22 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                             "state": "visible",
                         },
                         {
-                            "step_id": "saldo",
+                            "step_id": "probar",
                             "action": "click",
                             "locator": {
                                 "kind": "role",
                                 "role": "button",
-                                "name": "Saldo",
+                                "name": "Probar",
                             },
                         },
                         {
-                            "step_id": "checkout",
-                            "action": "wait_for",
+                            "step_id": "activar",
+                            "action": "click",
                             "locator": {
                                 "kind": "role",
                                 "role": "button",
-                                "name": "Continuar a Mercado Pago",
+                                "name": "Activar",
                             },
-                            "state": "visible",
                         },
                     ],
                     "capture": {

@@ -242,6 +242,7 @@ def list_actions(user=Depends(current_user), db: DB = Depends(get_db)):
 
 class Approval(BaseModel):
     confirm: bool = False
+    calendarInvite: bool = True
 
 
 @router.post("/api/v1/actions/{action_id}/execute")
@@ -289,7 +290,8 @@ async def execute_action(
         if a.provider == "calendar":
             receipt = await remote(
                 "POST",
-                "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all",
+                "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates="
+                + ("all" if body.calendarInvite else "none"),
                 headers=headers,
                 payload={
                     "id": hashlib.sha256(op.id.encode()).hexdigest(),
@@ -297,7 +299,7 @@ async def execute_action(
                     "description": a.message,
                     "start": {"dateTime": a.start.isoformat()},
                     "end": {"dateTime": a.end.isoformat()},
-                    "attendees": [{"email": str(a.email)}],
+                    **({"attendees": [{"email": str(a.email)}]} if body.calendarInvite else {}),
                 },
             )
         else:

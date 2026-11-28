@@ -96,7 +96,7 @@ class Fixture:
             case "state", _:
                 result = {
                     "obAuth": False, "user": {"name": "Alba", "email": "alba@example.test", "emailVerified": True},
-                    "workspaceId": "catalog-lab", "profile": self.profile, "draftVersion": self.version, "activated": True,
+                    "studioSimulation": True, "workspaceId": "catalog-lab", "profile": self.profile, "draftVersion": self.version, "activated": True,
                     "numbers": self.numbers, "connections": [], "balancePenCents": self.balance,
                     "previewBudget": {"available": True, "maxSeconds": 90}, "rates": {"minutePen": "0.4992"},
                 }

@@ -8,12 +8,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
 import respx
 from sqlalchemy import select
 from test_platform import account, activate, env, headers  # noqa: F401
 
 from voz import preview
-from voz.db import Connection, Operation, PreviewSession, ToolCredential
+from voz.db import Connection, Number, Operation, PreviewSession, ToolCredential
 from voz.security import digest, seal
 
 
@@ -49,6 +50,33 @@ def test_two_tabs_explicit_apply_retry_and_owner(env):
     assert a.post(path, headers=headers(a), json={"action": "cancel"}).status_code == 200
     assert a.get("/api/v1/state").json()["profile"]["assistant"] == "Sol"
     assert not a.get("/api/v1/state").json()["agentReady"]
+
+
+def test_proposal_catalog_and_tool_boundaries(env):
+    from voz.providers import agent_config
+
+    owner, other = account(), account("two@example.com")
+    wid = owner.get("/api/v1/state").json()["workspaceId"]
+    foreign = other.get("/api/v1/state").json()["workspaceId"]
+    with env() as db:
+        for workspace, number in ((wid, "+15550000001"), (foreign, "+15550000002")):
+            db.add(Number(sid=workspace, workspace_id=workspace, number=number, status="active", monthly_cents=0))
+        db.commit()
+    proposal = propose(owner)
+    path = "/api/v1/studio/proposals/" + proposal["id"]
+    def apply(changes):
+        return owner.post(path, headers=headers(owner), json={"action": "apply", "changes": changes})
+    for change in ({"reviewNumber": "+15550000002"}, {"allowMail": True}, {"model": "not-enabled"},
+                   {"ignoreAcknowledgements": "on"}):
+        assert apply(change).status_code == 422
+    result = apply({"reviewNumber": "+15550000001", "ignoreAcknowledgements": True, "turnPace": "patient"})
+    assert result.is_success
+    profile = result.json()["profile"]
+    assert profile["reviewNumber"] == "+15550000001"
+    assert agent_config(profile)["conversation_config"]["turn"] == {
+        "turn_eagerness": "patient", "interruption_ignore_terms": ["ajá", "entiendo"]
+    }
+    assert not owner.get("/api/v1/state").json()["agentReady"]
 
 
 def test_simultaneous_edits_and_model_failure(env, monkeypatch):
@@ -117,8 +145,9 @@ def test_preview_history_scoped_and_redacted(env, monkeypatch):
     assert b.get("/api/v1/studio/history").json()["sessions"] == []
 
 
+@pytest.mark.parametrize("mail_status,receipt", [(503, {}), (200, {}), (200, {"id": "mail-fixture"})])
 @respx.mock
-def test_competing_appointments_expired_consent_and_failed_mail(env):
+def test_competing_appointments_expired_consent_and_failed_mail(env, mail_status, receipt):
     client = account()
     wid = activate(env)
     now = datetime.now(UTC)
@@ -177,7 +206,7 @@ def test_competing_appointments_expired_consent_and_failed_mail(env):
 
     def approve(key):
         return client.post(
-            "/api/v1/actions/" + ids[key] + "/execute", headers=headers(client), json={"confirm": True}
+            "/api/v1/actions/" + ids[key] + "/execute", headers=headers(client), json={"confirm": True, "calendarInvite": False}
         )
 
     if env.kw["bind"].dialect.name == "postgresql":
@@ -188,16 +217,19 @@ def test_competing_appointments_expired_consent_and_failed_mail(env):
     assert sorted(r.status_code for r in results) == [200, 409]
     winner = "a" if results[0].is_success else "b"
     assert approve(winner).is_success and calendar.call_count == 1
+    assert "attendees" not in json.loads(calendar.calls.last.request.content)
+    assert calendar.calls.last.request.url.params["sendUpdates"] == "none"
     assert approve("mail").status_code == 409
     with env() as db:
         db.scalar(select(Connection).where(Connection.provider == "gmail")).expires = int(time.time()) + 4000
         db.commit()
-    send = respx.post("https://gmail.googleapis.com/gmail/v1/users/me/messages/send").respond(503, json={})
-    assert not approve("mail").is_success
-    assert approve("mail").status_code == 409 and send.call_count == 1
+    send = respx.post("https://gmail.googleapis.com/gmail/v1/users/me/messages/send").respond(mail_status, json=receipt)
+    assert approve("mail").is_success == bool(receipt)
+    assert approve("mail").status_code == (200 if receipt else 409)
+    assert send.call_count == 1
     with env() as db:
         assert db.get(Operation, ids[winner]).status == "done"
-        assert db.get(Operation, ids["mail"]).status == "executing"
+        assert db.get(Operation, ids["mail"]).status == ("done" if receipt else "executing")
     payload = json.dumps(
         {
             "type": "post_call_transcription",

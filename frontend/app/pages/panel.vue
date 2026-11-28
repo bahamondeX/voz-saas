@@ -4,7 +4,7 @@ import { createAuthClient, type AuthUser } from '@oscarbahamonde/auth/core';
 import { languageLabel, languageName, voiceDescription, type CatalogVoice } from '~/utils/voiceText';
 
 type Profile = {
-  model?: string; turnPace?: string; calendarRead?: boolean; allowMeeting?: boolean; allowMail?: boolean;
+  ignoreAcknowledgements?:boolean; reviewNumber?:string; model?: string; turnPace?: string; calendarRead?: boolean; allowMeeting?: boolean; allowMail?: boolean;
   business: string; assistant: string; segment: string; greeting: string; services: string;
   instructions: string; voiceId: string; timezone: string; language: string; hours: string; fallback: string;
 };
@@ -22,7 +22,7 @@ type Billing = {
 };
 type State = {
   obAuth: boolean; user: { name: string; email: string; googleLinked: boolean; emailVerified: boolean };
-  studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
+  canPublish?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
   telephonyActive: boolean; activated: boolean; balancePenCents: number; rates: Rates;
   previewBudget?: { available: boolean; maxSeconds: number };
   promotion?: { status: string; remainingCents: number; remainingSeconds: number; expires: number } | null;
@@ -40,7 +40,7 @@ const menu = [
   { id: 'cuenta', label: 'Mi cuenta', icon: UserRound },
 ] as const;
 const journey = [{id:2,title:'Configurar'},{id:5,title:'Probar'},{id:6,title:'Activar'}];
-const composer=ref<{begin:()=>Promise<void>}>();
+const composer=ref<{selectVoice:(voice:CatalogVoice)=>void;begin:()=>Promise<void>}>();
 async function beginCreation(){step.value=2;await nextTick();await composer.value?.begin();}
 const revision=ref(0), locked=ref(false), conflict=ref(false);
 const route = useRoute();
@@ -54,6 +54,7 @@ const busy = ref('');
 const notice = ref('');
 const error = ref(false);
 const draftStatus = ref('');
+const separateConfirmation=ref<Record<string,boolean>>({});
 const actions = ref<Action[]>([]);
 const calls = ref<Call[]>([]);
 const leads = ref<Lead[]>([]);
@@ -86,6 +87,7 @@ const selectedVoice = ref<CatalogVoice>();
 const sample = shallowRef<HTMLAudioElement>();
 const playing = ref('');
 const sampleError = ref('');
+const reviewingVoice = ref(false);
 const catalogView = ref<CatalogView>('voices');
 const catalogDialog = ref<HTMLDialogElement>();
 const catalogTitle = ref<HTMLElement>();
@@ -123,7 +125,18 @@ let write = Promise.resolve();
 let hydrated = false;
 
 const heading = computed(() => menu.find(item => item.id === tab.value)?.label || 'Herramientas avanzadas');
-const activeNumber = computed(() => state.value?.numbers.find(item => item.status === 'active'));
+const activeNumber = computed(() => {
+  const active = state.value?.numbers.filter(item=>item.status==='active') || [];
+  return active.find(item=>item.number===profile.value?.reviewNumber) || active[0];
+});
+const toolDefinitions = [
+  {key:'calendarRead', label:'Consultar disponibilidad', flag:'canPreview'},
+  {key:'allowMeeting', label:'Preparar citas para aprobación', flag:'canBook'},
+  {key:'allowMail', label:'Preparar correos para aprobación', flag:'canNotify'},
+] as const;
+const capabilities = computed(() => toolDefinitions.map(tool => ({
+  ...tool, available:!!state.value?.connections.some(c=>!c.tokenExpired && c[tool.flag])
+})));
 const service = computed(() => activeNumber.value?.service);
 const dateLabel = (stamp:number) => new Date(stamp*1000).toLocaleDateString('es-PE',{timeZone:'America/Lima'});
 const validAmount = computed(() => Number.isInteger(amount.value) && amount.value >= 20 && amount.value <= 5000);
@@ -212,6 +225,12 @@ function saveDraft() {
 function applied(version:number, changes:Partial<Profile>) {
   if (!profile.value) return;
   Object.assign(profile.value,changes);
+  if(selectedVoice.value?.id!==profile.value.voiceId){
+    const id=profile.value.voiceId;
+    selectedVoice.value=voiceCatalog.items.value.find(v=>v.id===id);
+    if(id && !selectedVoice.value) void api<CatalogVoice>('voices/'+encodeURIComponent(id))
+      .then(v=>{if(profile.value?.voiceId===id)selectedVoice.value=v;}).catch(()=>{});
+  }
   revision.value=version;
   savedDraft=JSON.stringify(profile.value);
   cacheDraft();
@@ -261,6 +280,7 @@ function closeCatalog() {
 }
 
 function afterCatalogClose() {
+  reviewingVoice.value=false;
   stopSample();
   catalogTrigger?.focus();
 }
@@ -301,6 +321,11 @@ function stopSample() {
 
 async function chooseVoice(voice: CatalogVoice) {
   if (!profile.value) return;
+  if(reviewingVoice.value){
+    composer.value?.selectVoice(voice);
+    closeCatalog();
+    return;
+  }
   profile.value.voiceId = voice.id;
   selectedVoice.value = voice;
   await saveDraft().catch(() => {});
@@ -376,7 +401,7 @@ function goToBalance() {
 }
 
 async function loadActions() { actions.value = (await api<{ actions: Action[] }>('actions')).actions; }
-async function approve(id: string) { await api('actions/' + encodeURIComponent(id) + '/execute', { body: { confirm: true } }); await loadActions(); }
+async function approve(id: string) { await api('actions/' + encodeURIComponent(id) + '/execute', { body: { confirm: true, calendarInvite: !separateConfirmation.value[id] } }); await loadActions(); }
 async function reject(id: string) { await api('actions/' + encodeURIComponent(id), { method: 'DELETE' }); await loadActions(); }
 async function refreshCalls() { calls.value = (await api<{ calls: Call[] }>('calls')).calls; }
 async function refreshLeads() { leads.value = (await api<{ leads: Lead[] }>('leads')).leads; }
@@ -456,7 +481,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
     </aside>
     <div class="app-main">
       <header class="app-header">
-        <b>{{ heading }}</b>
+        <b>{{ heading }}<small v-if="state?.studioSimulation"> · Simulación de laboratorio</small></b>
         <div><span v-if="state" class="pilot-pill"><i/>{{ state.telephonyActive ? 'Telefonía activa' : 'En configuración' }}</span>
         <NuxtLink to="/" class="icon-link" aria-label="Ver página principal"><ExternalLink :size="17"/></NuxtLink></div>
       </header>
@@ -472,7 +497,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
             <button v-for="item in journey" :key="item.id" type="button" :aria-current="(step===item.id || (item.id===2 && [3,4].includes(step)) || (item.id===6 && step===1))?'step':undefined" @click="step=item.id">{{item.title}}</button>
             <button @click="tab='actividad'">Historial</button>
           </nav>
-          <div class="agent-decisions">
+          <div v-if="step!==5 && step!==6" class="agent-decisions">
             <section class="card decision">
               <div><Volume2 :size="19" aria-hidden="true"/><h2>Voz</h2></div>
               <p>{{ selectedVoice?.name || (profile.voiceId ? 'Voz guardada' : 'Todavía sin voz') }}</p>
@@ -489,7 +514,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
               <button class="button outline small" type="button" @click="openCatalog('numbers')">{{activeNumber?'Ver números':quote?'Cambiar número':'Elegir número'}}</button>
             </section>
           </div>
-          <nav class="agent-steps" aria-label="Pasos de configuración">
+          <nav v-if="step!==5 && step!==6" class="agent-steps" aria-label="Pasos de configuración">
             <button v-for="item in [{id:2,title:'Borrador'},{id:3,title:'Archivos'},{id:4,title:'Herramientas'},{id:1,title:'Números'}]" :key="item.id" class="button outline small" :aria-current="step===item.id?'page':undefined" @click="step=item.id">{{item.title}}</button>
           </nav>
           <section v-if="step===1" class="card form-card">
@@ -506,11 +531,11 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
             <button class="button outline" type="button" @click="openCatalog(quote && !activeNumber ? 'confirm' : 'numbers')">{{quote && !activeNumber?'Revisar selección':activeNumber?'Ver inventario':'Elegir número'}}</button>
           </section>
 
-          <div v-if="step===2 || step===5" class="studio-columns">
+          <div v-if="step===2 || step===5" :class="step===2?'studio-columns':'studio-test'">
           <div v-if="step===2" class="studio-editor">
-          <StudioComposer ref="composer" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied"/>
+          <StudioComposer ref="composer" :key="state.workspaceId" :models="state.studioModels || []" :numbers="state.numbers.filter(n=>n.status==='active').map(n=>n.number)" :tools="capabilities" :simulation="state.studioSimulation" :voice="selectedVoice" @catalog="reviewingVoice=true;openCatalog('voices')" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied"/>
           <fieldset :disabled="locked" class="card form-card">
-            <div class="card-heading"><h2>Configura tu agente</h2><span role="status" class="micro">{{draftStatus}}</span></div>
+            <div class="card-heading"><h2>Editor manual</h2><span role="status" class="micro">{{draftStatus}}</span></div>
             <div class="field-grid">
               <label class="field"><span>Nombre del negocio</span><input v-model="profile.business" maxlength="120" required/></label>
               <label class="field"><span>Nombre del asistente</span><input v-model="profile.assistant" maxlength="80" required/></label>
@@ -528,38 +553,43 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
               <label class="field"><span>Modelo de conversación</span><select v-model="profile.model"><option value="default">Predeterminado de VOZ</option><option v-for="model in state.studioModels" :key="model" :value="model">{{model}}</option></select></label>
               <label class="field"><span>Cuándo responder</span><select v-model="profile.turnPace"><option value="default">Predeterminado de VOZ</option><option value="patient">Esperar una pausa clara</option><option value="normal">Ritmo normal</option><option value="eager">Responder antes</option></select></label>
             </div>
+            <label class="consent"><input type="checkbox" v-model="profile.ignoreAcknowledgements"/>Continuar hablando ante expresiones breves de asentimiento</label>
             <button v-if="conflict" class="button outline small" @click="run('restore',reloadDraft)">Descartar mis cambios y cargar versión guardada</button>
             <button v-else-if="draftStatus==='No se pudo guardar el borrador'" class="button outline small" @click="run('save',saveDraft)">Reintentar guardado</button>
           </fieldset>
           </div>
-          <AgentPreview  :profile="profile" :version="revision" :flush="saveDraft" @history="tab='actividad'"
-            :calendar-available="!!profile.calendarRead && state.connections.some(c=>c.canPreview)"
+          <AgentPreview :key="state.workspaceId" :simulation="state.studioSimulation" :profile="profile" :version="revision" :flush="saveDraft" @history="tab='actividad'"
+            :calendar-available="!!profile.calendarRead && state.connections.some(c=>!c.tokenExpired && c.canPreview)"
             :budget-available="state.previewBudget?.available" :max-seconds="state.previewBudget?.maxSeconds"
             @completed="tested=true"/>
           </div>
           <section v-if="step===3" class="card form-card"><KnowledgeFiles @changed="tested=false"/></section>
-          <template v-if="tab==='agente' && step===4"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>Tu acceso a VOZ</h3><p>{{state.user.googleLinked?'Tu acceso con Google está vinculado.':'Vincula tu cuenta de Google para entrar sin escribir tu contraseña.'}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">Vincular acceso con Google</a><span v-else class="status">Google vinculado</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>Solicitudes para tu aprobación</h3><span class="status pending">{{actions.length}} pendientes</span></div><p>Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{{meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action]||a.action}} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?'Revisión necesaria':'Pendiente'}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">Para: {{a.email}}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">Confirmar y ejecutar</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">Descartar</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.</p></div><div class="integration-grid"><section v-for="(c,i) in state?.connections" :key="c.id" class="card integration-card"><div class="text-between"><span class="integration-logo" :style="{background:['#4285f4','#db4a3b','#0078d4','#ff7a59'][i]}">{{['31','M','O','H'][i]}}</span><span :class="['status',{pending:!c.available}]">{{c.tokenExpired?'Autorización por renovar':c.canPreview?'Lista para probar':c.connected?'Conectado':c.available?'Requiere conexión':'No disponible aquí'}}</span></div><h3>{{c.name}}</h3><p>{{c.description}}</p><a v-if="c.available&&(!c.connected||c.tokenExpired)" class="button outline full" :href="'/api/v1/oauth/'+c.id+'/start'">{{c.tokenExpired?'Volver a autorizar':'Conectar con'}} {{c.name}} <ArrowUpRight :size="15"/></a><button v-else-if="c.connected" class="button outline full" :disabled="!!busy" @click="run('disconnect',async()=>{await api('connections/'+c.id,{method:'DELETE'});await load();},'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.')">Desconectar</button></section></div></template>
+          <template v-if="tab==='agente' && step===4"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>Tu acceso a VOZ</h3><p>{{state.user.googleLinked?'Tu acceso con Google está vinculado.':'Vincula tu cuenta de Google para entrar sin escribir tu contraseña.'}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">Vincular acceso con Google</a><span v-else class="status">Google vinculado</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>Solicitudes para tu aprobación</h3><span class="status pending">{{actions.length}} pendientes</span></div><p>Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{{meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action]||a.action}} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?'Revisión necesaria':'Pendiente'}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">Para: {{a.email}}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><label v-if="a.action==='meeting' && a.provider==='calendar' && a.status==='approval'" class="consent"><input type="checkbox" v-model="separateConfirmation[a.id]"/>Reservar sin invitar por Calendar. Aprobaré la confirmación por Gmail por separado.</label><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">Confirmar y ejecutar</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">Descartar</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.</p></div><div class="integration-grid"><section v-for="(c,i) in state?.connections" :key="c.id" class="card integration-card"><div class="text-between"><span class="integration-logo" :style="{background:['#4285f4','#db4a3b','#0078d4','#ff7a59'][i]}">{{['31','M','O','H'][i]}}</span><span :class="['status',{pending:!c.available}]">{{state.studioSimulation && c.connected?'Simulación de laboratorio':c.tokenExpired?'Autorización por renovar':c.canPreview?'Lista para probar':c.connected?'Conectado':c.available?'Requiere conexión':'No disponible aquí'}}</span></div><h3>{{c.name}}</h3><p>{{c.description}}</p><a v-if="c.available&&(!c.connected||c.tokenExpired)" class="button outline full" :href="'/api/v1/oauth/'+c.id+'/start'">{{c.tokenExpired?'Volver a autorizar':'Conectar con'}} {{c.name}} <ArrowUpRight :size="15"/></a><button v-else-if="c.connected" class="button outline full" :disabled="!!busy" @click="run('disconnect',async()=>{await api('connections/'+c.id,{method:'DELETE'});await load();},'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.')">Desconectar</button></section></div></template>
 
           <section v-if="step===4" class="card form-card">
             <h2>Permisos del borrador</h2><p>La prueba web solo admite consultas. Publica el borrador para cambiar los permisos de las llamadas.</p>
-            <label class="consent"><input type="checkbox" v-model="profile.calendarRead" :disabled="!state.connections.some(c=>c.canPreview)"/> Consultar disponibilidad en Google Calendar</label>
-            <label class="consent"><input type="checkbox" v-model="profile.allowMeeting" :disabled="!state.connections.some(c=>c.canBook)"/> Preparar una cita para mi aprobación</label>
-            <label class="consent"><input type="checkbox" v-model="profile.allowMail" :disabled="!state.connections.some(c=>c.canNotify)"/> Preparar un seguimiento en Gmail para mi aprobación</label>
+            <label class="consent"><input type="checkbox" v-model="profile.calendarRead" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canPreview)"/> Consultar disponibilidad en Google Calendar</label>
+            <label class="consent"><input type="checkbox" v-model="profile.allowMeeting" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canBook)"/> Preparar una cita para mi aprobación</label>
+            <label class="consent"><input type="checkbox" v-model="profile.allowMail" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canNotify)"/> Preparar un seguimiento en Gmail para mi aprobación</label>
           </section>
           <VozAppCatalog v-if="step===4" @changed="tested=false"/>
           <section v-if="step===6" class="card form-card">
             <h2>{{activeNumber ? 'Actualizar agente' : 'Activar llamadas'}}</h2>
-            <p v-if="!profile.voiceId">Elige una voz para continuar.</p>
-            <p v-if="!tested">Puedes escuchar primero al agente en Prueba web.</p>
+            <p>Borrador v{{revision}} · {{state.agentReady?'Existe una versión publicada':'Aún sin publicar'}}</p>
+            <p v-if="!profile.voiceId">Falta elegir una voz en Configurar.</p>
+            <p v-if="!activeNumber">Falta un número activo asignado al espacio. Puedes completar la prueba web ahora.</p>
+            <p v-if="profile.reviewNumber">Número revisado en el borrador · {{phoneDisplay(profile.reviewNumber)}}</p>
+            <p>{{tested?'Prueba del borrador completada en esta visita.':'La prueba de voz es opcional. Puedes escuchar el borrador antes de publicar.'}}</p>
+            <p v-if="conflict">Resuelve el conflicto del borrador en el editor manual.</p>
+            <p v-if="state.platformReady===false">Falta configurar el proveedor de telefonía.</p>
+            <p v-if="state.canPublish===false && state.platformReady!==false">El espacio necesita habilitación de telefonía.</p>
             <template v-if="activeNumber">
-              <p>{{phoneDisplay(activeNumber.number)}} seguirá conectado al asistente de este espacio.</p>
+              <p>Publicar actualiza el agente del espacio. Número de referencia · {{phoneDisplay(activeNumber.number)}}.</p>
+              <p v-if="service && !['active','promotional'].includes(service.state)">La recepción de este número está pendiente o suspendida. Revisa Telefonía para conocer su estado.</p>
               <label class="consent"><input v-model="consent" type="checkbox"/>Confirmo actualizar el agente que atiende mi número.</label>
-              <button class="button primary" :disabled="!consent || !profile.voiceId || !!busy" @click="run('activate',activate,'Tu configuración está publicada.')">Publicar cambios</button>
+              <button class="button primary" :disabled="!consent || !profile.voiceId || !!busy || conflict || state.platformReady===false || state.canPublish===false" @click="run('activate',activate,'Tu configuración está publicada.')">Publicar cambios</button>
             </template>
-            <template v-else>
-              <p v-if="quote">{{phoneDisplay(quote.number)}} · {{soles(quote.monthlyCents)}} al mes · {{minute(quote.minutePen)}} por minuto.</p>
-              <button class="button primary" type="button" @click="openCatalog(quote?'confirm':'numbers')">{{quote?'Revisar selección':'Elegir número'}}</button>
-            </template>
+            <button v-else class="button outline small" @click="openPreview">Volver a la prueba</button>
           </section>
           <dialog ref="catalogDialog" class="catalog-dialog" aria-labelledby="catalog-title"
             @close="afterCatalogClose" @cancel="busy === 'activate' && $event.preventDefault()">

@@ -1,21 +1,42 @@
 <script setup lang="ts">
-type Field = 'assistant' | 'greeting' | 'instructions' | 'language';
-type Changes = Partial<Record<Field,string>>;
+import type { CatalogVoice } from '~/utils/voiceText';
+type Field = 'business' | 'assistant' | 'greeting' | 'instructions' | 'language';
+type Tool = 'calendarRead' | 'allowMeeting' | 'allowMail';
+type Changes = Partial<Record<Field | 'voiceId' | 'model' | 'turnPace' | 'reviewNumber',string>
+  & Record<Tool | 'ignoreAcknowledgements',boolean>>;
+type Capability = { key:Tool; label:string; available:boolean };
+
 type Proposal = {id:string;baseVersion:number;status:string;changes:Changes};
 type Frame = {type:'text.delta';text:string} | {type:'draft.proposed';proposal:Proposal}
   | {type:'error';message:string} | {type:'done'} | {type:'tool.status';text:string};
-const props = defineProps<{version:number;current:Changes;flush:()=>Promise<void>}>();
-const emit = defineEmits<{applied:[version:number,changes:Changes]; locking:[locked:boolean]}>();
-const labels:Record<Field,string> = {assistant:'Nombre',greeting:'Saludo',instructions:'Instrucciones',language:'Idioma'};
+const props = defineProps<{version:number;current:Changes;models:string[];tools:Capability[];numbers:string[];voice?:CatalogVoice;simulation?:boolean;flush:()=>Promise<void>}>();
+const emit = defineEmits<{applied:[version:number,changes:Changes]; locking:[locked:boolean]; catalog:[]}>();
+const labels:Record<Field,string> = {business:'Negocio',assistant:'Nombre',greeting:'Saludo',instructions:'Instrucciones',language:'Idioma'};
 const title=ref<HTMLElement>();
 async function begin(){creating.value=!proposal.value;await nextTick();title.value?.focus();}
-defineExpose({begin});
+const reviewVoice=ref<CatalogVoice>();
+function selectVoice(voice:CatalogVoice){
+  if(!proposal.value)return;
+  reviewVoice.value=voice;
+  edits.value.voiceId=voice.id;
+}
+defineExpose({begin,selectVoice});
 const idea = ref(''), message = ref(''), busy = ref(false), creating = ref(false);
 const proposal = ref<Proposal>(), edits = ref<Changes>({});
 let attempt: {key:string;id:string} | undefined;
 const abort=shallowRef<AbortController>();
 function show(value?:Proposal) {
+  if(value?.status==='pending'){
+    const fields = value.changes;
+    const booleans = ['calendarRead','allowMeeting','allowMail','ignoreAcknowledgements'];
+    const strings = [...Object.keys(labels),'voiceId','model','turnPace','reviewNumber'];
+    if(typeof value.id!=='string' || !Number.isInteger(value.baseVersion) || !fields ||
+       !Object.entries(fields).every(([k,v])=>booleans.includes(k)?typeof v==='boolean':strings.includes(k) && typeof v==='string')){
+      throw new Error('La propuesta recibida es inválida. Puedes usar el editor manual.');
+    }
+  }
   proposal.value = value?.status === 'pending' ? value : undefined;
+  reviewVoice.value=props.voice?.id===value?.changes.voiceId ? props.voice : undefined;
   edits.value = {...proposal.value?.changes};
 }
 async function recover() {
@@ -65,8 +86,14 @@ async function decide(action:'apply'|'cancel') {
   emit('locking',true);
   try {
     if(action==='apply') await props.flush();
+    // Legacy manual text may contain links. Only submit fields being changed for validation.
+    const differences=Object.fromEntries(Object.entries(edits.value).filter(([k,v])=>props.current[k as keyof Changes]!==v));
+    if(action==='apply' && !Object.keys(differences).length){
+      const key=Object.keys(edits.value)[0] as keyof Changes;
+      if(key) differences[key]=edits.value[key]!;
+    }
     const res = await api<{version:number;profile:Changes}>('studio/proposals/'+encodeURIComponent(proposal.value.id),
-      {body:{action,changes:action==='apply'?edits.value:undefined}});
+      {body:{action,changes:action==='apply'?differences:undefined}});
     if(action==='apply') emit('applied',res.version,res.profile);
     show(); attempt=undefined;
     message.value = action==='apply'?'Cambios guardados en el borrador.':'Propuesta descartada.';
@@ -92,12 +119,28 @@ onBeforeUnmount(()=>abort.value?.abort());
   </form>
   <div v-else class="studio-review">
     <h3>Revisar propuesta · versión {{proposal.baseVersion}}</h3>
+    <fieldset :disabled="busy" class="review-card"><legend>Identidad y conversación</legend>
     <template v-for="(label,key) in labels" :key="key">
-      <label v-if="key in edits" class="field"><span>{{label}} propuesto</span><small>Actual · {{current[key]}}</small>
+      <label v-if="key in edits" class="field"><span>{{label}} {{key==='instructions'?'propuestas':'propuesto'}}</span><small>Actual · {{current[key]}}</small>
         <select v-if="key==='language'" v-model="edits[key]"><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option></select>
-        <textarea v-else v-model="edits[key]" :rows="key==='assistant'?1:2" :maxlength="key==='assistant'?80:key==='greeting'?600:8000" :disabled="busy"/>
+        <textarea v-else v-model="edits[key]" :rows="key==='assistant'?1:2" :maxlength="key==='business'?120:key==='assistant'?80:key==='greeting'?600:8000" :disabled="busy"/>
       </label>
     </template>
+    </fieldset>
+    <fieldset v-if="'voiceId' in edits" :disabled="busy" class="review-card"><legend>Voz y turnos</legend>
+      <p>Voz propuesta · {{reviewVoice?.name || edits.voiceId || 'Sin elegir'}}</p>
+      <button class="button outline small" @click="emit('catalog')">Revisar voces y muestras</button>
+      <label class="field"><span>Modelo propuesto</span><select v-model="edits.model"><option value="default">Predeterminado de VOZ</option><option v-for="model in models" :key="model">{{model}}</option></select></label>
+      <label class="field"><span>Tiempo de respuesta</span><select v-model="edits.turnPace"><option value="default">Predeterminado de VOZ</option><option value="patient">Esperar una pausa clara</option><option value="normal">Ritmo normal</option><option value="eager">Responder antes</option></select></label>
+      <label class="consent"><input v-model="edits.ignoreAcknowledgements" type="checkbox"/>Continuar hablando ante expresiones breves de asentimiento</label>
+    </fieldset>
+    <fieldset v-if="'calendarRead' in edits" :disabled="busy" class="review-card"><legend>Herramientas</legend>
+      <label v-for="tool in tools" :key="tool.key" class="consent"><input type="checkbox" v-model="edits[tool.key]" :disabled="!tool.available && !edits[tool.key]"/><span>{{tool.label}}<small>{{tool.available ? (simulation?'Permiso simulado':'Permiso disponible') : 'Requiere autorización'}}</small></span></label>
+    </fieldset>
+    <fieldset v-if="'reviewNumber' in edits" :disabled="busy" class="review-card"><legend>Telefonía</legend>
+      <label class="field"><span>Número de referencia para revisar la activación</span><select v-model="edits.reviewNumber"><option value="">{{numbers.length?'Sin seleccionar':'Sin números activos en este espacio'}}</option><option v-for="number in numbers" :key="number">{{number}}</option></select></label>
+      <small>Esta selección se guarda en el borrador. Las llamadas conservan su ruta actual.</small>
+    </fieldset>
     <p v-if="version!==proposal.baseVersion" role="status">El borrador cambió. Descarta esta propuesta y prepara otra.</p>
     <button class="button primary small" :disabled="busy || version!==proposal.baseVersion" @click="decide('apply')">Aplicar al borrador</button>
     <button class="button outline small" :disabled="busy" @click="decide('cancel')">Descartar</button>
@@ -107,4 +150,5 @@ onBeforeUnmount(()=>abort.value?.abort());
 </template>
 <style scoped>
 .composer form,.studio-review{display:grid;gap:.85rem}.composer form button{justify-self:start}.studio-start{margin-block:1rem}.studio-start button+button{margin-left:.35rem}
+.studio-review,.review-card{grid-template-columns:minmax(0,1fr)}.review-card select{width:100%;min-width:0}.review-card{margin:0;min-width:0;border:1px solid #cdd8ca;border-radius:.8rem;padding:1rem;display:grid;gap:.7rem}.review-card legend{font-weight:700;padding:0 .4rem}.review-card small{display:block;color:#486052}.review-card button{justify-self:start}
 </style>

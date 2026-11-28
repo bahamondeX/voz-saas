@@ -12,22 +12,33 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from . import preview
 from .config import settings
-from .db import Operation, get_db
+from .db import Connection, Number, Operation, get_db
 from .security import current_user, throttle, workspace_for
-from .workspaces import Profile, draft_version, get_profile, lock_draft, write_profile
+from .workspaces import Profile, approved_models, draft_version, get_profile, lock_draft, write_profile
 
 router = APIRouter(prefix="/api/v1/studio")
 
 
 class Changes(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    business: str | None = Field(default=None, min_length=1, max_length=120)
     assistant: str | None = Field(default=None, min_length=1, max_length=80)
     greeting: str | None = Field(default=None, min_length=1, max_length=600)
     instructions: str | None = Field(default=None, min_length=1, max_length=8000)
     language: Literal["es", "en", "pt"] | None = None
 
-    @field_validator("assistant", "greeting", "instructions")
+    voiceId: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{0,120}$")
+    model: Literal["default", "gpt-4o-mini", "gpt-4.1-mini"] | None = None
+    turnPace: Literal["default", "patient", "normal", "eager"] | None = None
+    ignoreAcknowledgements: bool | None = Field(default=None, strict=True)
+    calendarRead: bool | None = Field(default=None, strict=True)
+    allowMeeting: bool | None = Field(default=None, strict=True)
+    allowMail: bool | None = Field(default=None, strict=True)
+    reviewNumber: str | None = Field(default=None, max_length=32)
+
+    @field_validator("business", "assistant", "greeting", "instructions")
     @classmethod
     def plain_text(cls, value):
         if value and any(
@@ -45,7 +56,17 @@ class Idea(BaseModel):
     idea: str = Field(default="", max_length=1600)
 
 
-async def compose(body, current):
+def tool_permissions(db, workspace_id):
+    grants = {c.provider: c for c in db.scalars(select(Connection).where(
+        Connection.workspace_id == workspace_id, Connection.expires > time.time()))}
+    return {
+        "calendarRead": preview.permits_google_action(grants.get("calendar"), "availability"),
+        "allowMeeting": preview.permits_google_action(grants.get("calendar"), "meeting"),
+        "allowMail": preview.permits_google_action(grants.get("gmail"), "email"),
+    }
+
+
+async def compose(body, current, db, workspace_id):
     if body.source == "blank":
         default = Profile()
         return Changes(
@@ -61,6 +82,13 @@ async def compose(body, current):
         raise ValueError("Describe lo que quieres que haga tu asistente.")
     if not settings().studio_local_model:
         return Changes(instructions=body.idea)
+    options = {
+        "model": ["default", *approved_models()],
+        "voiceId": [current["voiceId"]],
+        "reviewNumber": ["", *db.scalars(select(Number.number).where(
+            Number.workspace_id == workspace_id, Number.status == "active"))],
+    }
+    permissions = tool_permissions(db, workspace_id)
     async with httpx.AsyncClient(timeout=25, trust_env=False) as client:
         response = await client.post(
             "http://127.0.0.1:11434/api/chat",
@@ -71,14 +99,14 @@ async def compose(body, current):
                 "messages": [
                     {
                         "role": "system",
-                        "content": "Propón solo los campos solicitados en español, como texto sencillo.",
+                        "content": "Propón solo los campos solicitados en español, como JSON. Elige opciones y permisos de la lista disponible.",
                     },
                     {
                         "role": "user",
                         "content": json.dumps(
                             {
                                 "borrador": {k: current[k] for k in Changes.model_fields},
-                                "petición": body.idea,
+                                "petición": body.idea, "opciones": options, "permisos": permissions,
                             },
                             ensure_ascii=False,
                         ),
@@ -87,7 +115,13 @@ async def compose(body, current):
             },
         )
         response.raise_for_status()
-        return Changes.model_validate_json(response.json()["message"]["content"])
+        proposed = Changes.model_validate_json(response.json()["message"]["content"])
+        values = proposed.model_dump(exclude_none=True)
+        if any(k in values and values[k] not in allowed for k, allowed in options.items()):
+            raise ValueError("Selección fuera del catálogo")
+        if any(values.get(k) and not allowed for k, allowed in permissions.items()):
+            raise ValueError("Permiso no disponible")
+        return proposed
 
 
 def event(kind, data):
@@ -128,9 +162,12 @@ async def propose(body: Idea, user=Depends(current_user), db: Session = Depends(
         try:
             existing = db.get(Operation, key)
             if not existing:
-                changes = (await compose(body, get_profile(w))).model_dump(exclude_none=True)
+                current = get_profile(w)
+                changes = (await compose(body, current, db, w.id)).model_dump(exclude_none=True)
                 if not changes:
                     raise ValueError()
+                # Offer the whole snapshot for review, even when the model changed one field.
+                changes = {**{k: current[k] for k in Changes.model_fields}, **changes}
                 w_locked = lock_draft(db, user)
                 existing = db.get(Operation, key)
                 if not existing:
@@ -185,7 +222,11 @@ async def decide(proposal_id: str, body: Decision, user=Depends(current_user), d
             values = body.changes.model_dump(exclude_none=True) if body.changes else data["changes"]
             if not values or not values.keys() <= data["changes"].keys():
                 raise HTTPException(422, "Selecciona campos de la propuesta.")
-            profile = Profile.model_validate({**get_profile(w), **values})
+            current = get_profile(w)
+            permissions = tool_permissions(db, w.id)
+            if any(values.get(k) and not current[k] and not allowed for k, allowed in permissions.items()):
+                raise HTTPException(422, "Revisa el permiso de la herramienta antes de habilitarla.")
+            profile = Profile.model_validate({**current, **values})
             await write_profile(db, w, profile, data["baseVersion"])
         op.status = target
         db.commit()
@@ -199,7 +240,7 @@ def history(user=Depends(current_user), db: Session = Depends(get_db)):
     w = workspace_for(db, user)
     sessions = db.scalars(
         select(PreviewSession)
-        .where(PreviewSession.workspace_id == w.id, PreviewSession.expires > time.time() - 7 * 86400)
+        .where(PreviewSession.workspace_id == w.id, PreviewSession.status != "cancelled", PreviewSession.expires > time.time() - 7 * 86400)
         .order_by(PreviewSession.expires.desc())
         .limit(20)
     ).all()

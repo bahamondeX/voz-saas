@@ -26,6 +26,7 @@ from .db import (
     NumberRenewal,
     NumberTariff,
     Operation,
+    PreviewSession,
     ToolCredential,
     WalletEntry,
     Workspace,
@@ -66,6 +67,8 @@ class Profile(BaseModel):
 
     model: Literal["default", "gpt-4o-mini", "gpt-4.1-mini"] = "default"
     turnPace: Literal["default", "patient", "normal", "eager"] = "default"
+    ignoreAcknowledgements: bool = False
+    reviewNumber: str = Field(default="", max_length=32)
     calendarRead: bool = False
     allowMeeting: bool = False
     allowMail: bool = False
@@ -108,8 +111,14 @@ def op_start(db, workspace_id, kind, key, data=None):
     return operation
 
 
+def simulated_providers():
+    """The fixture that installs synthetic providers overrides this dependency."""
+    return False
+
+
 @router.get("/state")
-def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request = None):
+def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request = None,
+          simulation: bool = Depends(simulated_providers)):
     w = workspace_for(db, user)
     connected = {c.provider:c for c in db.scalars(select(Connection).where(Connection.workspace_id == w.id))}
     integrations = []
@@ -152,7 +161,10 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "workspaceId": w.id,
         "profile": get_profile(w),
         "draftVersion": draft_version(w),
+        "canPublish": bool((w.purchase_enabled or trial_applicable(current_grant(db, w.id)))
+                           and settings().providers_ready and settings().encryption_key),
         "studioModels": approved_models(),
+        "studioSimulation": simulation,
         "agentReady": bool(w.agent_id),
         "knowledgeReady": bool(w.knowledge_id),
         "platformReady": settings().providers_ready,
@@ -198,6 +210,12 @@ async def write_profile(db, w, profile, version):
         raise HTTPException(409, "Otra pestaña cambió el borrador. Revisa la versión guardada.")
     if profile.voiceId and (excluded_voice(profile.voiceId) or profile.voiceId != get_profile(w)["voiceId"]):
         await validate_voice(profile.voiceId)
+    old = get_profile(w)
+    if profile.reviewNumber and profile.reviewNumber != old["reviewNumber"] and not db.scalar(
+        select(Number.sid).where(Number.workspace_id == w.id, Number.number == profile.reviewNumber,
+                                Number.status == "active")
+    ):
+        raise HTTPException(422, "Selecciona un número activo de este espacio.")
     data = profile.model_dump()
     if data != get_profile(w):
         revision += 1
@@ -464,6 +482,17 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
                 admission.status, admission.cost_cents, admission.seconds = "failed", admission.fixed_cents, 0
         db.delete(lock)
         db.commit()
+
+
+@router.post("/agent/preview/{session_id}/cancel")
+def cancel_preview(session_id: str, user=Depends(current_user), db: DB = Depends(get_db)):
+    w = workspace_for(db, user)
+    # Competes atomically with claim(). A started call requires provider reconciliation.
+    db.execute(update(PreviewSession).where(PreviewSession.id == session_id,
+               PreviewSession.workspace_id == w.id, PreviewSession.status == "issued")
+               .values(status="cancelled", seconds=0, cost_cents=PreviewSession.fixed_cents))
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/knowledge/publish")
