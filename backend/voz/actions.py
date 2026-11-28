@@ -9,15 +9,17 @@ import time
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from typing import Literal
+from uuid import NAMESPACE_URL, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, EmailStr, Field, model_validator
+from pydantic import BaseModel, EmailStr, Field, ValidationError, model_validator
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
 from .auth import connection_token
 from .config import settings
-from .db import Operation, ToolCredential, Workspace, get_db
+from .db import Connection, MeetingClaim, Operation, ToolCredential, Workspace, get_db
 from .providers import eleven, remote
 from .security import current_user, digest, seal, throttle, unseal, workspace_for
 
@@ -177,6 +179,16 @@ async def tool_request(workspace_id: str, body: Action, request: Request, db: DB
     w = db.get(Workspace, workspace_id)
     if not w or not w.purchase_enabled:
         raise HTTPException(403, "Espacio inactivo.")
+    policy = db.get(Operation, w.id + ":published-tools")
+    if policy:
+        from .preview import permits_google_action
+
+        connection = db.scalar(select(Connection).where(Connection.workspace_id == w.id,
+                               Connection.provider == body.provider))
+        allowed = json.loads(policy.data)
+        legacy = connection and body.provider in ("microsoft", "hubspot") and "legacy:" + body.provider in allowed
+        if not legacy and (body.action not in allowed or not permits_google_action(connection, body.action)):
+            raise HTTPException(403, "La capacidad requiere permiso en el agente publicado y en la conexión.")
     throttle(db, "tool:" + w.id, 60, 3600)
     if body.action == "availability":
         return await availability(db, w, body)
@@ -194,9 +206,16 @@ async def tool_request(workspace_id: str, body: Action, request: Request, db: DB
             data=payload,
             expires=int(time.time()) + 86400,
         )
-        db.add(op)
-        db.commit()
+        try:
+            db.add(op)
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            op = db.get(Operation, key)
+            if not op:
+                raise
     return {
+        "id": op.id,
         "status": op.status,
         "message": "Solicitud recibida. Está pendiente de aprobación del propietario; todavía no se envió ni se agendó.",
     }
@@ -239,10 +258,24 @@ async def execute_action(
         return {"ok": True}
     if op.status != "approval":
         raise HTTPException(409, "Operación pendiente de revisión. No se repetirá automáticamente.")
-    a = Action.model_validate_json(op.data)
+    try:
+        a = Action.model_validate_json(op.data)
+    except ValidationError:
+        raise HTTPException(409, "Revisa la solicitud y el horario antes de aprobar.") from None
     token = await connection_token(db, w.id, a.provider)
     if a.action == "meeting" and not (await availability(db, w, a))["available"]:
         raise HTTPException(409, "El horario ya está ocupado. No se creó la cita.")
+    if a.action == "meeting":
+        # Serialize local admissions, even across distinct approval IDs. An uncertain
+        # provider response retains the claim until the requested interval ends.
+        db.scalar(select(Workspace.id).where(Workspace.id == w.id).with_for_update())
+        starts, ends = int(a.start.timestamp()), int(a.end.timestamp())
+        overlap = db.scalar(select(MeetingClaim.action_id).where(MeetingClaim.workspace_id == w.id,
+                            MeetingClaim.provider == a.provider, MeetingClaim.starts < ends,
+                            MeetingClaim.ends > starts).limit(1))
+        if overlap:
+            raise HTTPException(409, "Ya hay una reserva confirmada o en revisión para ese horario.")
+        db.add(MeetingClaim(action_id=op.id, workspace_id=w.id, provider=a.provider, starts=starts, ends=ends))
     changed = db.execute(
         update(Operation)
         .where(Operation.id == op.id, Operation.status == "approval")
@@ -254,11 +287,12 @@ async def execute_action(
     headers = {"Authorization": "Bearer " + token}
     if a.action == "meeting":
         if a.provider == "calendar":
-            await remote(
+            receipt = await remote(
                 "POST",
                 "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all",
                 headers=headers,
                 payload={
+                    "id": hashlib.sha256(op.id.encode()).hexdigest(),
                     "summary": a.title,
                     "description": a.message,
                     "start": {"dateTime": a.start.isoformat()},
@@ -267,11 +301,12 @@ async def execute_action(
                 },
             )
         else:
-            await remote(
+            receipt = await remote(
                 "POST",
                 "https://graph.microsoft.com/v1.0/me/events",
                 headers=headers,
                 payload={
+                    "transactionId": str(uuid5(NAMESPACE_URL, op.id)),
                     "subject": a.title,
                     "body": {"contentType": "text", "content": a.message},
                     "start": {
@@ -285,18 +320,22 @@ async def execute_action(
                     "attendees": [{"emailAddress": {"address": str(a.email)}, "type": "required"}],
                 },
             )
+        if not receipt.get("id") or receipt.get("status") == "cancelled" or receipt.get("isCancelled"):
+            raise HTTPException(502, "El calendario no confirmó la reserva. Revisa la solicitud antes de repetir.")
     elif a.action == "email":
         if a.provider == "gmail":
             msg = EmailMessage()
             msg["To"] = str(a.email)
             msg["Subject"] = a.title
             msg.set_content(a.message)
-            await remote(
+            receipt = await remote(
                 "POST",
                 "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
                 headers=headers,
                 payload={"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()},
             )
+            if not receipt.get("id"):
+                raise HTTPException(502, "Gmail no confirmó el envío. Revisa la solicitud antes de repetir.")
         else:
             await remote(
                 "POST",
@@ -330,6 +369,9 @@ def reject_action(action_id: str, user=Depends(current_user), db: DB = Depends(g
         raise HTTPException(404, "Solicitud no encontrada.")
     if op.status != "approval":
         raise HTTPException(409, "Esta operación ya se procesó o requiere revisión.")
-    op.status = "rejected"
+    changed = db.execute(update(Operation).where(Operation.id == op.id, Operation.status == "approval")
+                         .values(status="rejected")).rowcount
+    if changed != 1:
+        raise HTTPException(409, "La operación ya está en curso.")
     db.commit()
     return {"ok": True}

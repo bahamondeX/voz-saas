@@ -124,12 +124,12 @@ onMounted(() => run(load));
       </template>
     </div>
     <label class="field catalog-search"><span>Buscar aplicación</span><input v-model="filter" type="search"/></label>
-    <details>
+    <details :open="!!filter.trim() || undefined">
       <summary>Ver aplicaciones y disponibilidad</summary>
       <p v-if="!filtered.length && !loading">No hay aplicaciones con ese nombre.</p>
       <article v-for="app in filtered" :key="app.id" class="number-row">
         <div><b>{{app.name}}</b><small>{{app.description}}</small><small v-if="app.requirement">{{app.requirement}}</small></div>
-        <span class="status" :class="{pending:!app.connected}">{{app.connected ? 'Consentimiento registrado' : app.configured ? 'Configurable' : 'Pendiente'}}</span>
+        <span class="status" :class="{pending:!app.connected}">{{app.connected ? 'Consentimiento registrado' : app.configured ? 'Requiere conexión' : 'No disponible aquí'}}</span>
       </article>
     </details>
   </section>

@@ -13,14 +13,14 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from langgraph.graph import END, START, StateGraph
 from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
 from .config import settings
-from .db import Connection, Operation, PreviewBudgetLock, PreviewSession, SessionLocal, uid
+from .db import Connection, Operation, PreviewBudgetLock, PreviewSession, SessionLocal, StudioEvent, uid
 from .providers import eleven
 from .security import current_user, digest, workspace_for
 
@@ -36,6 +36,8 @@ CALENDAR_SCOPE = {
 class PreviewPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = 1
+    revision: int = 0
+    keep_transcript: bool = False
     draft_digest: str
     document_digest: str
     calendar_connection: str | None = None
@@ -57,6 +59,19 @@ class Window(BaseModel):
 
 def calendar_permitted(row):
     return bool(row and row.provider == "calendar" and CALENDAR_SCOPE.intersection(row.scopes.split()))
+
+
+def permits_google_action(connection, action):
+    if not connection:
+        return False
+    if action == "availability":
+        return calendar_permitted(connection)
+    scopes = set(connection.scopes.split())
+    if action == "meeting":
+        return connection.provider == "calendar" and bool(scopes.intersection({
+            "https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events",
+        }))
+    return action == "email" and connection.provider == "gmail" and "https://www.googleapis.com/auth/gmail.send" in scopes
 
 
 def compile_plan(db, workspace_id, profile, knowledge, calendar_enabled):
@@ -255,6 +270,32 @@ async def from_browser(socket, provider):
             initialized = True
 
 
+def history_text(text):
+    # Drop the entire line when it resembles contact details, links or credentials.
+    if re.search(r"[@<>]|(?:https?://|www\.|bearer |token|password|contraseña|clave|cookie|secret|\d{3}|\+\d|[A-Za-z0-9_-]{26,})", text, re.IGNORECASE):
+        return "Fragmento omitido por privacidad."
+    return " ".join(text.split())[:320]
+
+
+def record_event(session_id, kind, summary, elapsed=None, original=None):
+    with SessionLocal.begin() as db:
+        row = db.get(PreviewSession, session_id)
+        if not row:
+            return
+        if kind in ("assistant", "user") and not PreviewPlan.model_validate_json(row.plan).keep_transcript:
+            return
+        if original is not None:
+            previous = db.scalar(select(StudioEvent).where(StudioEvent.session_id == session_id,
+                                 StudioEvent.kind == "assistant", StudioEvent.summary == history_text(original))
+                                 .order_by(StudioEvent.id.desc()).limit(1))
+            if previous:
+                previous.summary = history_text(summary)
+            return
+        count = db.scalar(select(func.count()).select_from(StudioEvent).where(StudioEvent.session_id == session_id))
+        if count < 80:
+            db.add(StudioEvent(session_id=session_id, kind=kind, summary=history_text(summary), elapsed_ms=elapsed))
+
+
 async def from_provider(socket, provider, session_id):
     tool_count = 0
     async for raw in provider:
@@ -268,9 +309,24 @@ async def from_provider(socket, provider, session_id):
                     row = db.get(PreviewSession, session_id)
                     if not row.conversation_id:
                         row.conversation_id = cid
+        speech = {"agent_response": ("agent_response_event", "agent_response", "assistant"),
+                  "user_transcript": ("user_transcription_event", "user_transcript", "user")}
+        if fields := speech.get(event.get("type")):
+            text = event.get(fields[0], {}).get(fields[1])
+            if isinstance(text, str):
+                await run_in_threadpool(record_event, session_id, fields[2], text)
+        if event.get("type") == "agent_response_correction":
+            correction = event.get("agent_response_correction_event", {})
+            before, after = correction.get("original_agent_response"), correction.get("corrected_agent_response")
+            if isinstance(before, str) and isinstance(after, str):
+                await run_in_threadpool(record_event, session_id, "assistant", after, None, before)
+        if event.get("type") == "interruption":
+            await run_in_threadpool(record_event, session_id, "interruption", "El agente cedió el turno.")
         if event.get("type") == "client_tool_call":
             call = event.get("client_tool_call") or {}
             tool_count += 1
+            started = time.monotonic()
+            await run_in_threadpool(record_event, session_id, "tool.started", "Consulta de herramienta")
             failed = True
             result = {"detail": "Acción fuera de la política de la prueba."}
             if tool_count <= 3 and call.get("tool_name") == TOOL:
@@ -280,6 +336,10 @@ async def from_provider(socket, provider, session_id):
                     failed = False
                 except (HTTPException, ValidationError, TimeoutError):
                     result = {"detail": "No se pudo consultar el calendario autorizado."}
+            summary = "Consulta rechazada o sin confirmar." if failed else (
+                "Calendario consultado · disponible." if result.get("available") else "Calendario consultado · ocupado.")
+            await run_in_threadpool(record_event, session_id, "tool.failed" if failed else "tool.done",
+                                    summary, int((time.monotonic() - started) * 1000))
             await provider.send(json.dumps({"type": "client_tool_result", "tool_call_id": call.get("tool_call_id"),
                                             "result": json.dumps(result), "is_error": failed}))
         else:
@@ -343,12 +403,13 @@ async def stream(socket: WebSocket, session_id: str):
                     stored.status, stored.seconds, stored.cost_cents = "failed", 0, stored.fixed_cents
         try:
             await socket.close(close_code)
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             pass
 
 
 async def reconcile_previews(db):
     now = int(time.time())
+    db.execute(delete(StudioEvent).where(StudioEvent.created < now - 7 * 86400))
     expire_unclaimed(db, now)
     db.commit()
     rows = list(db.scalars(select(PreviewSession).where(

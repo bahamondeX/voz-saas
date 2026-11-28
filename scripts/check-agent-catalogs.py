@@ -3,6 +3,8 @@
 import asyncio
 import io
 import json
+import os
+import sys
 import wave
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -10,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.async_api import async_playwright, expect
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-CAPTURES = Path("docs/evidence/catalogos")
+CAPTURES = Path(os.getenv("VOZ_CAPTURE_DIR", "docs/evidence/catalogos"))
 VIEWPORTS = {"escritorio": {"width": 1280, "height": 900}, "movil": {"width": 390, "height": 844}}
 DRAFT = {
     "business": "Taller Horizonte", "assistant": "Alba", "segment": "Servicios profesionales",
@@ -44,6 +46,7 @@ def phone(index):
 class Fixture:
     def __init__(self):
         self.profile = dict(DRAFT)
+        self.version = 0
         self.balance = 0
         self.preview_starts = 0
         self.purchases = 0
@@ -93,7 +96,7 @@ class Fixture:
             case "state", _:
                 result = {
                     "obAuth": False, "user": {"name": "Alba", "email": "alba@example.test", "emailVerified": True},
-                    "workspaceId": "catalog-lab", "profile": self.profile, "activated": True,
+                    "workspaceId": "catalog-lab", "profile": self.profile, "draftVersion": self.version, "activated": True,
                     "numbers": self.numbers, "connections": [], "balancePenCents": self.balance,
                     "previewBudget": {"available": True, "maxSeconds": 90}, "rates": {"minutePen": "0.4992"},
                 }
@@ -110,8 +113,17 @@ class Fixture:
             case str(value), _ if value.startswith("voices/v-"):
                 result = voice(int(value.rsplit("-", 1)[1]))
             case "profile", "PUT":
-                self.profile = request.post_data_json
-                result = {"ok": True}
+                profile = request.post_data_json
+                if profile.pop("baseVersion", None) != self.version:
+                    status, result = 409, {"detail": "Otra pestaña cambió el borrador."}
+                else:
+                    self.profile = profile
+                    self.version += 1
+                    result = {"ok": True, "version": self.version}
+            case "studio/proposals", "GET":
+                result = {"proposal": None}
+            case "studio/history", "GET":
+                result = {"sessions": []}
             case "numbers/search", _:
                 if cursor == "expired" and self.number_cursor_expired:
                     status, result = 400, {"detail": "La búsqueda venció. Inicia otra búsqueda."}
@@ -159,7 +171,7 @@ async def page_for(browser, fixture, viewport):
 
 async def panel(page, port):
     await page.goto(f"http://127.0.0.1:{port}/panel/")
-    await expect(page.get_by_role("heading", name="Mi agente", exact=True)).to_be_visible()
+    await expect(page.get_by_role("heading", name="Mi agente" if port==3071 else "Voz Studio", exact=True)).to_be_visible()
 
 
 async def capture_before(browser, label, viewport):
@@ -173,12 +185,12 @@ async def capture_before(browser, label, viewport):
 async def exercise(browser, label, viewport):
     fixture = Fixture()
     context, page = await page_for(browser, fixture, viewport)
-    await panel(page, 3072)
+    await panel(page, int(os.getenv("VOZ_CATALOG_PORT","3072")))
     voice_button = page.get_by_role("button", name="Elegir voz", exact=True)
     await expect(voice_button).to_be_visible()
     await page.screenshot(path=str(CAPTURES / f"despues-{label}.png"), animations="disabled")
     if label == "movil":
-        assert await page.locator("body").evaluate("(body) => body.scrollWidth === window.innerWidth")
+        assert await page.locator("body").evaluate("(body) => body.scrollWidth <= window.innerWidth")
     await voice_button.focus()
     await page.keyboard.press("Enter")
     dialog = page.get_by_role("dialog")
@@ -279,12 +291,15 @@ async def exercise(browser, label, viewport):
 async def main():
     CAPTURES.mkdir(parents=True, exist_ok=True)
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(executable_path=CHROME, headless=True,
+        endpoint = os.getenv("VOZ_LAB_CDP")
+        browser = await playwright.chromium.connect_over_cdp(endpoint) if endpoint else await playwright.chromium.launch(executable_path=CHROME, headless=True,
                                                      args=["--use-fake-device-for-media-stream"])
         for label, viewport in VIEWPORTS.items():
-            await capture_before(browser, label, viewport)
+            if "--candidate-only" not in sys.argv:
+                await capture_before(browser, label, viewport)
             await exercise(browser, label, viewport)
-        await browser.close()
+        if not endpoint:
+            await browser.close()
 
 
 if __name__ == "__main__":

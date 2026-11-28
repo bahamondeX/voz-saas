@@ -24,6 +24,7 @@ from . import (
     notion,
     ob_auth,
     preview,
+    studio,
     welcome_phone,
     workspaces,
 )
@@ -67,6 +68,7 @@ app = FastAPI(
 )
 app.include_router(auth.router)
 app.include_router(workspaces.router)
+app.include_router(studio.router)
 app.include_router(actions.router)
 app.include_router(billing.router)
 app.include_router(commerce.router)

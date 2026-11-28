@@ -1,0 +1,286 @@
+# Imported pytest fixtures are also test parameters.
+# ruff: noqa: F811
+import hashlib
+import hmac
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import respx
+from sqlalchemy import select
+from test_platform import account, activate, env, headers  # noqa: F401
+
+from voz import preview
+from voz.db import Connection, Operation, PreviewSession, ToolCredential
+from voz.security import digest, seal
+
+
+def propose(c, version=0, **extra):
+    payload = dict(requestId=str(uuid4()), source="reception", baseVersion=version, **extra)
+    response = c.post("/api/v1/studio/proposals", headers=headers(c), json=payload)
+    assert response.status_code == 200, response.text
+    return next(
+        json.loads(line[6:])["proposal"] for line in response.text.splitlines() if '"draft.proposed"' in line
+    )
+
+
+def test_two_tabs_explicit_apply_retry_and_owner(env):
+    a, b = account(), account("two@example.com")
+    proposal = propose(a)
+    path = "/api/v1/studio/proposals/" + proposal["id"]
+    assert a.get("/api/v1/studio/proposals").json()["proposal"] == proposal
+    assert b.post(path, headers=headers(b), json={"action": "apply"}).status_code == 404
+    assert (
+        a.post(path, headers=headers(a), json={"action": "apply", "changes": {"html": "x"}}).status_code
+        == 422
+    )
+    for _ in range(2):
+        result = a.post(path, headers=headers(a), json={"action": "apply", "changes": {"assistant": "Alba"}})
+        assert result.json()["version"] == 1
+    stale = propose(a, version=1)
+    data = a.get("/api/v1/state").json()
+    body = {**data["profile"], "assistant": "Sol", "baseVersion": 1}
+    assert a.put("/api/v1/profile", headers=headers(a), json=body).json()["version"] == 2
+    assert a.put("/api/v1/profile", headers=headers(a), json=body).status_code == 409
+    path = "/api/v1/studio/proposals/" + stale["id"]
+    assert a.post(path, headers=headers(a), json={"action": "apply"}).status_code == 409
+    assert a.post(path, headers=headers(a), json={"action": "cancel"}).status_code == 200
+    assert a.get("/api/v1/state").json()["profile"]["assistant"] == "Sol"
+    assert not a.get("/api/v1/state").json()["agentReady"]
+
+
+def test_simultaneous_edits_and_model_failure(env, monkeypatch):
+    a = account()
+    if env.kw["bind"].dialect.name == "postgresql":
+
+        def write(name):
+            return a.put(
+                "/api/v1/profile", headers=headers(a), json={"assistant": name, "baseVersion": 0}
+            ).status_code
+
+        with ThreadPoolExecutor(2) as pool:
+            assert sorted(pool.map(write, ["Luz", "Mar"])) == [200, 409]
+    from voz.config import settings
+
+    monkeypatch.setattr(settings(), "studio_local_model", "lab")
+    with respx.mock() as mock:
+        mock.post("http://127.0.0.1:11434/api/chat").respond(
+            200, json={"message": {"content": '{"url":"bad"}'}}
+        )
+        version = a.get("/api/v1/state").json()["draftVersion"]
+        response = a.post(
+            "/api/v1/studio/proposals",
+            headers=headers(a),
+            json={
+                "requestId": str(uuid4()),
+                "baseVersion": version,
+                "source": "idea",
+                "idea": "Recibir consultas",
+            },
+        )
+        assert response.status_code == 200 and '"type": "error"' in response.text
+        assert a.put(
+            "/api/v1/profile", headers=headers(a), json={"assistant": "Manual", "baseVersion": version}
+        ).is_success
+
+
+def test_preview_history_scoped_and_redacted(env, monkeypatch):
+    a, b = account(), account("two@example.com")
+    wid = a.get("/api/v1/state").json()["workspaceId"]
+    plan = preview.PreviewPlan(
+        draft_digest="fixture", document_digest="fixture", revision=3, keep_transcript=True
+    )
+    with env() as db:
+        row = PreviewSession(
+            workspace_id=wid,
+            status="settled",
+            ticket_hash="test",
+            expires=int(time.time()) + 30,
+            max_seconds=90,
+            cost_cents=1,
+            per_minute="0.2",
+            fixed_cents=1,
+            plan=plan.model_dump_json(),
+        )
+        db.add(row)
+        db.commit()
+        sid = row.id
+    monkeypatch.setattr(preview, "SessionLocal", env)
+    preview.record_event(sid, "assistant", "Bienvenida al taller")
+    preview.record_event(sid, "user", "alguien@example.test")
+    preview.record_event(sid, "tool.done", "Calendario disponible", 28)
+    result = a.get("/api/v1/studio/history")
+    assert "Bienvenida" in result.text and "@example" not in result.text and "ticket" not in result.text
+    assert result.json()["sessions"][0]["version"] == 3
+    assert b.get("/api/v1/studio/history").json()["sessions"] == []
+
+
+@respx.mock
+def test_competing_appointments_expired_consent_and_failed_mail(env):
+    client = account()
+    wid = activate(env)
+    now = datetime.now(UTC)
+    slot = {
+        "action": "meeting",
+        "provider": "calendar",
+        "email": "lab@example.com",
+        "start": (now + timedelta(hours=1)).isoformat(),
+        "end": (now + timedelta(hours=2)).isoformat(),
+    }
+    mail = {
+        "action": "email",
+        "provider": "gmail",
+        "title": "Seguimiento",
+        "message": "Gracias",
+        "email": "lab@example.com",
+    }
+    with env() as db:
+        for provider in ("gmail", "calendar"):
+            db.add(
+                Connection(
+                    workspace_id=wid,
+                    provider=provider,
+                    tokens=seal({"access_token": "fixture"}),
+                    expires=int(time.time()) + 4000,
+                    scopes=provider,
+                )
+            )
+        db.add(
+            ToolCredential(
+                workspace_id=wid, token=seal({"value": "fixture-tool"}), token_hash=digest("fixture-tool")
+            )
+        )
+        db.commit()
+    ids = {}
+    for name, data in (
+        ("a", {**slot, "title": "Cita A"}),
+        ("b", {**slot, "title": "Cita B"}),
+        ("mail", mail),
+    ):
+        for _ in range(2):
+            response = client.post(
+                "/agent-tools/" + wid + "/request", headers={"x-voz-tool-key": "fixture-tool"}, json=data
+            )
+            assert response.is_success
+            assert response.json()["id"] == ids.setdefault(name, response.json()["id"])
+    with env() as db:
+        db.scalar(select(Connection).where(Connection.provider == "gmail")).expires = 0
+        db.commit()
+    respx.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(
+        200, json={"calendars": {"primary": {"busy": []}}}
+    )
+    calendar = respx.post(
+        url__startswith="https://www.googleapis.com/calendar/v3/calendars/primary/events"
+    ).respond(200, json={"id": "lab"})
+
+    def approve(key):
+        return client.post(
+            "/api/v1/actions/" + ids[key] + "/execute", headers=headers(client), json={"confirm": True}
+        )
+
+    if env.kw["bind"].dialect.name == "postgresql":
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(approve, ["a", "b"]))
+    else:
+        results = [approve("a"), approve("b")]
+    assert sorted(r.status_code for r in results) == [200, 409]
+    winner = "a" if results[0].is_success else "b"
+    assert approve(winner).is_success and calendar.call_count == 1
+    assert approve("mail").status_code == 409
+    with env() as db:
+        db.scalar(select(Connection).where(Connection.provider == "gmail")).expires = int(time.time()) + 4000
+        db.commit()
+    send = respx.post("https://gmail.googleapis.com/gmail/v1/users/me/messages/send").respond(503, json={})
+    assert not approve("mail").is_success
+    assert approve("mail").status_code == 409 and send.call_count == 1
+    with env() as db:
+        assert db.get(Operation, ids[winner]).status == "done"
+        assert db.get(Operation, ids["mail"]).status == "executing"
+    payload = json.dumps(
+        {
+            "type": "post_call_transcription",
+            "data": {
+                "agent_id": "agent-one",
+                "conversation_id": "conv-studio",
+                "metadata": {"call_duration_secs": 4},
+                "analysis": {"transcript_summary": "Resumen de laboratorio"},
+            },
+        }
+    ).encode()
+    stamp = str(int(time.time()))
+    sig = hmac.new(b"hook-secret", stamp.encode() + b"." + payload, hashlib.sha256).hexdigest()
+    for _ in range(2):
+        result = client.post(
+            "/api/v1/hooks/elevenlabs",
+            content=payload,
+            headers={"elevenlabs-signature": f"t={stamp},v0={sig}"},
+        )
+        assert result.is_success
+    assert calendar.call_count == send.call_count == 1
+
+
+@respx.mock
+def test_published_tool_policy_changes_only_at_activation(env, monkeypatch):
+    from voz.config import settings
+
+    client = account()
+    wid = activate(env)
+    with env() as db:
+        db.add(
+            ToolCredential(
+                workspace_id=wid,
+                tool_id="scoped",
+                token_hash=digest("fixture"),
+                token=seal({"value": "fixture"}),
+            )
+        )
+        for provider, scope in (("calendar", "calendar.freebusy"), ("gmail", "gmail.send")):
+            db.add(
+                Connection(
+                    workspace_id=wid,
+                    provider=provider,
+                    expires=int(time.time()) + 3600,
+                    tokens=seal({"access_token": "fixture"}),
+                    scopes="https://www.googleapis.com/auth/" + scope,
+                )
+            )
+        db.commit()
+    voice = respx.get("https://api.elevenlabs.io/v1/voices/voice-approved").respond(
+        200, json={"voice_id": "voice-approved"}
+    )
+    update = respx.patch("https://api.elevenlabs.io/v1/convai/agents/agent-one").respond(200, json={})
+    body = {
+        "voiceId": "voice-approved",
+        "model": "gpt-4o-mini",
+        "calendarRead": True,
+        "turnPace": "patient",
+        "baseVersion": 0,
+    }
+    assert client.put("/api/v1/profile", headers=headers(client), json=body).status_code == 422
+    monkeypatch.setattr(settings(), "studio_voice_models", "gpt-4o-mini")
+    revision = client.put("/api/v1/profile", headers=headers(client), json=body).json()["version"]
+    assert voice.called and not update.called
+    assert (
+        client.post("/api/v1/agent/publish", headers=headers(client), json={"baseVersion": 0}).status_code
+        == 409
+    )
+    assert client.post(
+        "/api/v1/agent/publish", headers=headers(client), json={"baseVersion": revision}
+    ).is_success
+    payload = json.loads(update.calls.last.request.content)["conversation_config"]
+    assert (
+        payload["agent"]["prompt"]["llm"] == "gpt-4o-mini" and payload["turn"]["turn_eagerness"] == "patient"
+    )
+    tool_path = "/agent-tools/" + wid + "/request"
+    forbidden = {
+        "action": "email",
+        "provider": "gmail",
+        "title": "Laboratorio",
+        "email": "test@example.com",
+        "message": "Solo prueba",
+    }
+    assert client.post(tool_path, headers={"x-voz-tool-key": "fixture"}, json=forbidden).status_code == 403
+    with env() as db:
+        assert json.loads(db.get(Operation, wid + ":published-tools").data) == ["availability"]

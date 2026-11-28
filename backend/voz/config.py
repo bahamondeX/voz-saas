@@ -6,6 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     environment: str = "development"
+    studio_voice_models: str = ""  # Comma-separated models approved for this account and budget.
+    studio_local_model: str = ""  # Optional installed Ollama model on loopback.
     database_url: str = "sqlite:///./voz.db"
     app_url: str = "http://localhost:3000"
     api_url: str = "http://localhost:8000"

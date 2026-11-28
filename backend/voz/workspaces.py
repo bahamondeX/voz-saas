@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 import time
+from typing import Literal
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.parse import quote as urlquote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -27,6 +28,7 @@ from .db import (
     Operation,
     ToolCredential,
     WalletEntry,
+    Workspace,
     get_db,
     uid,
 )
@@ -61,6 +63,12 @@ class Profile(BaseModel):
     hours: str = Field(default="", max_length=1000)
     fallback: str = Field(default="Toma un mensaje para el equipo.", max_length=1000)
     voiceId: str = Field(default="", max_length=120)
+
+    model: Literal["default", "gpt-4o-mini", "gpt-4.1-mini"] = "default"
+    turnPace: Literal["default", "patient", "normal", "eager"] = "default"
+    calendarRead: bool = False
+    allowMeeting: bool = False
+    allowMail: bool = False
 
     @field_validator("timezone")
     @classmethod
@@ -103,7 +111,7 @@ def op_start(db, workspace_id, kind, key, data=None):
 @router.get("/state")
 def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request = None):
     w = workspace_for(db, user)
-    connected = {c.provider for c in db.scalars(select(Connection).where(Connection.workspace_id == w.id))}
+    connected = {c.provider:c for c in db.scalars(select(Connection).where(Connection.workspace_id == w.id))}
     integrations = []
     for provider, title, description in [
         ("calendar", "Google Calendar", "Consultar disponibilidad y crear citas confirmadas."),
@@ -123,6 +131,10 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
                 "description": description,
                 "available": available,
                 "connected": provider in connected,
+                "canPreview": provider == "calendar" and preview.calendar_permitted(connected.get(provider)),
+                "canBook": preview.permits_google_action(connected.get(provider), "meeting"),
+                "canNotify": preview.permits_google_action(connected.get(provider), "email"),
+                "tokenExpired": provider in connected and connected[provider].expires <= time.time(),
             }
         )
     numbers = [
@@ -139,6 +151,8 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         ),
         "workspaceId": w.id,
         "profile": get_profile(w),
+        "draftVersion": draft_version(w),
+        "studioModels": approved_models(),
         "agentReady": bool(w.agent_id),
         "knowledgeReady": bool(w.knowledge_id),
         "platformReady": settings().providers_ready,
@@ -154,14 +168,51 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
     }
 
 
+def approved_models():
+    return [name for name in ("gpt-4o-mini", "gpt-4.1-mini") if name in settings().studio_voice_models.split(",")]
+
+
+def require_model(profile):
+    if profile.model != "default" and profile.model not in approved_models():
+        raise HTTPException(422, "Este modelo no está habilitado para la cuenta de VOZ.")
+
+
+def draft_version(workspace):
+    return int(json.loads(workspace.profile).get("_revision", 0))
+
+
+class ProfileUpdate(Profile):
+    baseVersion: int | None = Field(default=None, ge=0)
+
+
+def lock_draft(db, user):
+    return db.scalars(select(Workspace).where(Workspace.owner_id == user.id)
+                      .with_for_update().execution_options(populate_existing=True)).one()
+
+
+async def write_profile(db, w, profile, version):
+    require_model(profile)
+    previous = w.profile
+    revision = draft_version(w)
+    if version is not None and version != revision:
+        raise HTTPException(409, "Otra pestaña cambió el borrador. Revisa la versión guardada.")
+    if profile.voiceId and (excluded_voice(profile.voiceId) or profile.voiceId != get_profile(w)["voiceId"]):
+        await validate_voice(profile.voiceId)
+    data = profile.model_dump()
+    if data != get_profile(w):
+        revision += 1
+        changed = db.execute(update(Workspace).where(Workspace.id == w.id, Workspace.profile == previous)
+                             .values(profile=json.dumps({**data, "_revision": revision}))).rowcount
+        if changed != 1:
+            raise HTTPException(409, "Otra pestaña cambió el borrador. Revisa la versión guardada.")
+    return revision
+
+
 @router.put("/profile")
-async def save_profile(body: Profile, user=Depends(current_user), db: DB = Depends(get_db)):
-    w = workspace_for(db, user)
-    if body.voiceId and (excluded_voice(body.voiceId) or body.voiceId != get_profile(w)["voiceId"]):
-        await validate_voice(body.voiceId)
-    w.profile = body.model_dump_json()
+async def save_profile(body: ProfileUpdate, user=Depends(current_user), db: DB = Depends(get_db)):
+    revision = await write_profile(db, lock_draft(db, user), Profile.model_validate(body.model_dump()), body.baseVersion)
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "version": revision}
 
 
 def excluded_voice(voice_id):
@@ -259,11 +310,19 @@ async def selected_voice(voice_id: str, user=Depends(current_user)):
     return voice_card(await validate_voice(voice_id))
 
 
+class PublishDraft(BaseModel):
+    baseVersion: int | None = None
+
+
 @router.post("/agent/publish")
-async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db)):
+async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db), body: PublishDraft | None = None):
     w = workspace_for(db, user)
     require_entitlement(w, db)
+    revision = body.baseVersion if body else None
+    if revision is not None and revision != draft_version(w):
+        raise HTTPException(409, "El borrador cambió antes de publicar.")
     profile = get_profile(w)
+    require_model(Profile.model_validate(profile))
     if not profile["voiceId"]:
         voice = next((v for v in settings().voice_ids if not excluded_voice(v)), "")
         if not voice:
@@ -272,10 +331,22 @@ async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db)):
     await validate_voice(profile["voiceId"])
     from .actions import provision_tool
 
-    tool_connection = db.scalar(select(Connection.provider).where(
-        Connection.workspace_id == w.id, Connection.provider.in_(("calendar", "gmail", "microsoft", "hubspot"))
-    ).limit(1))
-    tool_id = await provision_tool(db, w) if tool_connection else None
+    connections = set(db.scalars(select(Connection.provider).where(
+        Connection.workspace_id == w.id, Connection.provider.in_(("calendar", "gmail", "microsoft", "hubspot")))))
+    allowed = [name for field, name in (("calendarRead", "availability"), ("allowMeeting", "meeting"),
+                                         ("allowMail", "email")) if profile[field]]
+    policy = db.get(Operation, w.id + ":published-tools")
+    studio_policy = revision is not None or policy is not None
+    if policy:
+        allowed.extend(name for name in json.loads(policy.data) if name.startswith("legacy:"))
+    elif studio_policy and w.agent_id and connections.intersection({"microsoft", "hubspot"}):
+        # A stored OAuth grant alone does not establish a published capability.
+        credential = db.get(ToolCredential, w.id)
+        if credential and credential.tool_id:
+            live = await eleven("convai/agents/" + w.agent_id)
+            if credential.tool_id in live["conversation_config"]["agent"]["prompt"].get("tool_ids", []):
+                allowed.extend("legacy:" + provider for provider in sorted(connections & {"microsoft", "hubspot"}))
+    tool_id = await provision_tool(db, w) if connections and (allowed or not studio_policy) else None
     from .commerce import pinned_tool
 
     config = agent_config(profile, w.knowledge_id, tool_id, pinned_tool(db, w))
@@ -290,12 +361,19 @@ async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db)):
         w.agent_id = result["agent_id"]
         op.status = "done"
         op.data = json.dumps({"agent_id": w.agent_id})
+    if studio_policy:
+        if not policy:
+            policy = Operation(id=w.id + ":published-tools", workspace_id=w.id, kind="published-tools")
+            db.add(policy)
+        policy.data = json.dumps(allowed)
     db.commit()
     return {"ok": True}
 
 
 class PreviewDraft(Profile):
     previewCalendar: bool = False
+    keepTranscript: bool = False
+    baseVersion: int | None = None
 
 
 @router.post("/agent/preview")
@@ -303,6 +381,11 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
     """Prepare a private, write-free conversation without updating the published agent."""
     w = workspace_for(db, user)
     s = settings()
+    require_model(body)
+    if body.baseVersion is not None and (body.baseVersion != draft_version(w) or Profile.model_validate(body.model_dump()).model_dump() != get_profile(w)):
+        raise HTTPException(409, "Revisa la versión guardada antes de probar.")
+    if body.baseVersion is not None and body.previewCalendar and not body.calendarRead:
+        raise HTTPException(403, "Habilita la consulta en este borrador.")
     if not body.voiceId:
         raise HTTPException(400, "Elige una voz para conversar con el borrador.")
     if not s.elevenlabs_api_key:
@@ -328,8 +411,10 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
         stored = json.loads(slot.data) if slot else {}
         docs = document_list(db, w.id)
         knowledge = "\n\n".join(d.markdown for d in docs)
-        profile = body.model_dump(exclude={"previewCalendar"})
+        profile = Profile.model_validate(body.model_dump()).model_dump()
         plan = preview.compile_plan(db, w.id, profile, knowledge, body.previewCalendar)
+        plan.revision = draft_version(w)
+        plan.keep_transcript = body.keepTranscript
         admission, ticket = preview.reserve(db, w.id, plan, duration)
         duration = admission.max_seconds
         fingerprint = plan.document_digest
@@ -341,7 +426,10 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
         config = agent_config(profile, knowledge_id)
         preview.attach_calendar(config, plan)
         config["name"] = "VOZ Preview " + w.id
-        config["conversation_config"]["conversation"]["max_duration_seconds"] = duration
+        config["conversation_config"]["conversation"].update(max_duration_seconds=duration, client_events=[
+            "conversation_initiation_metadata", "audio", "ping", "interruption", "user_transcript",
+            "agent_response", "agent_response_correction", "agent_chat_response_part", "client_tool_call",
+        ])
         config["conversation_config"]["agent"]["prompt"]["prompt"] += (
             "\nEsta es una prueba. Simula las escrituras externas y di expresamente que son simuladas. "
             "Para consultas reales, usa solo las herramientas autorizadas disponibles en esta sesión."

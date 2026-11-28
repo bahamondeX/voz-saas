@@ -417,3 +417,22 @@ class NumberRentalPeriod(Base):
     ends: Mapped[int] = mapped_column(Integer)
     amount_cents: Mapped[int] = mapped_column(Integer)
     funding: Mapped[str] = mapped_column(String(20))
+
+
+class StudioEvent(Base):
+    __tablename__ = "studio_preview_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("preview_sessions.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    summary: Mapped[str] = mapped_column(String(320))
+    elapsed_ms: Mapped[int | None] = mapped_column(Integer)
+    created: Mapped[int] = mapped_column(Integer, default=lambda: int(time.time()))
+
+
+class MeetingClaim(Base):
+    __tablename__ = "studio_meeting_claims"
+    action_id: Mapped[str] = mapped_column(ForeignKey("operations.id"), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(24))
+    starts: Mapped[int] = mapped_column(Integer)
+    ends: Mapped[int] = mapped_column(Integer)

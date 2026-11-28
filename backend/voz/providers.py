@@ -64,6 +64,8 @@ def agent_config(profile, knowledge_id=None, tool_id=None, commerce_tools=()):
         "Nunca digas que una solicitud pendiente ya se envió o quedó agendada. Confirma los datos con quien llama."
     )
     agent_prompt = {"prompt": prompt}
+    if profile.get("model", "default") != "default":
+        agent_prompt["llm"] = profile["model"]
     if commerce_tools:
         agent_prompt["prompt"] += (
             " Usa sólo las herramientas comerciales disponibles. Confirma los datos con quien llama. "
@@ -81,6 +83,7 @@ def agent_config(profile, knowledge_id=None, tool_id=None, commerce_tools=()):
         "name": f"{profile['business']} — {profile['assistant']}",
         "conversation_config": {
             "agent": {"language": profile.get("language", "es"), "first_message": profile["greeting"], "prompt": agent_prompt},
+            **({"turn": {"turn_eagerness": profile["turnPace"]}} if profile.get("turnPace", "default") != "default" else {}),
             "tts": {"voice_id": profile["voiceId"]},
             "conversation": {"max_duration_seconds": 600},
         },
