@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,6 +19,8 @@ class Settings(BaseSettings):
     acceptance_availability_only: bool = False
     acceptance_gmail_recipient: str = ""
     studio_workspace_lab: bool = False
+    studio_b2b_lab: bool = False
+    acceptance_b2b_json: SecretStr = SecretStr("")
     acceptance_google_workspace: str = ""
     acceptance_google_folder: str = ""
     acceptance_google_doc: str = ""
