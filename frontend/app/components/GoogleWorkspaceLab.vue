@@ -25,6 +25,7 @@ type Run = {
   change: string;
   result?: string;
   providerFixture?: boolean;
+  localPreviewOnly?: boolean;
   deliveryStatus?: "pending_approval";
   status: string;
   revision: number;
@@ -306,7 +307,9 @@ function labStatus(run: Run) {
           <h3>{{ previewTitle }}</h3>
           <div class="review-state">
             <span>{{
-              proposal.providerFixture
+              proposal.localPreviewOnly
+                ? "Borrador local de Studio"
+                : proposal.providerFixture
                 ? "Proveedor simulado (fixture)"
                 : proposal.mode === "real"
                   ? proposal.tool.startsWith("mail_") && proposal.status !== "done"
@@ -343,7 +346,7 @@ function labStatus(run: Run) {
             Buscar documento de esta operación
           </button>
           <button
-            v-if="proposal.status === 'pending'"
+            v-if="proposal.status === 'pending' && !proposal.localPreviewOnly"
             class="button primary small"
             :disabled="busy"
             @click="execute()"

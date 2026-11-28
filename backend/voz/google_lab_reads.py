@@ -98,6 +98,26 @@ async def sheet_case(sheet_id, tab_id, case, headers):
     if not isinstance(filters, list) or len(filters) != 1 or not isinstance(filters[0], dict):
         raise InvalidGoogleRead("Google Sheets no confirmó la pestaña y el rango autorizados.")
     returned_grid = filters[0].get("gridRange")
+    if tab_id == 0 and isinstance(returned_grid, dict) and "sheetId" not in returned_grid:
+        # Sheets omits the default numeric ID from its echoed GridRange.
+        # Verify the returned A1 range against the pinned tab's own metadata.
+        metadata = await bounded_google_read(
+            "POST", f"https://sheets.googleapis.com/v4/spreadsheets/{sheet_id}:getByDataFilter"
+            "?fields=spreadsheetId,sheets(properties(sheetId,title))", headers,
+            payload={"dataFilters": [{"gridRange": grid}], "includeGridData": False},
+        )
+        tabs = metadata.get("sheets")
+        if metadata.get("spreadsheetId") != sheet_id or not isinstance(tabs, list) or len(tabs) != 1:
+            raise InvalidGoogleRead("Google Sheets no identificó la pestaña cero.")
+        tab = tabs[0].get("properties", {})
+        title = tab.get("title")
+        if tab.get("sheetId") != 0 or not isinstance(title, str) or not title:
+            raise InvalidGoogleRead("Google Sheets no confirmó la pestaña cero.")
+        column = f"!A1:A{SHEET_ROW_LIMIT}"
+        quoted = "'" + title.replace("'", "''") + "'"
+        if result.get("valueRange", {}).get("range") not in {title + column, quoted + column}:
+            raise InvalidGoogleRead("La respuesta no coincide con el rango de la pestaña cero.")
+        returned_grid = {"sheetId": 0, **returned_grid}
     if (
         set(filters[0]) != {"gridRange"}
         or not isinstance(returned_grid, dict)

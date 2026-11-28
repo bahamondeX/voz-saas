@@ -207,6 +207,8 @@ def test_readonly_profile_blocks_draft_even_with_existing_full_grant(mail_lab):
     assert PREFIX + "gmail.readonly" in scopes
     assert PREFIX + "gmail.compose" not in scopes
     with respx.mock(assert_all_called=False) as http:
-        assert review(client, state, "mail_reply").status_code == 403
+        preview = review(client, state, "mail_reply").json()
+        assert preview["localPreviewOnly"] and preview["deliveryStatus"] == "pending_approval"
+        assert preview["sent"] is False and run(client, preview).status_code == 403
         assert review(client, state, "mail_thread").status_code == 200
         assert not http.calls

@@ -9,3 +9,9 @@ La copia privada usa las APIs estándar de Gmail; el modo normal del lanzador no
 5. Coteja el borrador en el mismo buzón privado sin enviarlo. Repite la confirmación de guardado con la misma propuesta; Studio debe devolver el mismo recibo sin crear otro borrador. Un segundo workspace no puede ejecutar la propuesta, ni solicitar ejecución contra el mismo recurso. Conserva solo los recibos redactados y separa resultados de mocks de resultados del proveedor real. Si el resultado de guardado es incierto, no repitas con otro identificador: verifica primero el buzón.
 
 No modificar facturación ni despliegues. No leer mensajes ajenos a la prueba ni enviar correo para fabricar un fixture.
+
+Con `--gmail-readonly` además de los dos modos de aceptación, el cliente solicita
+lectura del hilo y excluye `gmail.compose`. Después de verificar el ancla, Probar
+puede guardar la propuesta de respuesta en Studio. El recibo indica **Borrador
+local de Studio · Pendiente de aprobación**, con `sent=false`. Este perfil bloquea
+el guardado en Gmail incluso si existiera una autorización anterior más amplia.

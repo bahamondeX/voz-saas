@@ -391,11 +391,12 @@ def test_owner_readonly_lab_requests_freebusy_and_blocks_real_writes(lab):
 )
 def test_lab_google_verifies_account_and_exact_grant(env, monkeypatch, email, extra, full, missing, expected):
     from types import SimpleNamespace
-    from voz.db import Workspace
     from urllib.parse import parse_qs, urlsplit
 
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from voz.db import Workspace
 
     c = account()
     settings().acceptance_environment = True
@@ -465,9 +466,10 @@ def test_availability_window_sent_to_calendar(lab, minutes):
 
 def test_workspace_grant_is_explicit_owner_only_and_nonproduction(lab):
     from urllib.parse import parse_qs, urlsplit
+
     from voz.auth import GOOGLE_LAB_WORKSPACE_SCOPES, oauth_config
 
-    c, state = lab
+    c, _state = lab
     s = settings()
     s.acceptance_workspace_consent = True
     expected = GOOGLE_LAB_WORKSPACE_SCOPES | {"openid", "email"}
@@ -590,3 +592,22 @@ def test_sheet_read_fails_closed_if_provider_does_not_confirm_numeric_tab(lab):
             },
         )
         assert run(c, review(c, state, "read-row").json()).status_code == 409
+
+
+@pytest.mark.parametrize("range_title,accepted", [("'Voz Lab'", True), ("Other", False)])
+def test_sheet_default_id_checks_a1_against_pinned_metadata(lab, range_title, accepted):
+    c, state = lab
+    settings().acceptance_google_sheet_tab = 0
+    grid = {"startRowIndex": 0, "endRowIndex": 200, "startColumnIndex": 0, "endColumnIndex": 1}
+    with respx.mock(assert_all_called=False) as mock:
+        files(mock)
+        url = "https://sheets.googleapis.com/v4/spreadsheets/sheet"
+        mock.post(url + "/values:batchGetByDataFilter").respond(200, json={
+            "spreadsheetId": "sheet", "valueRanges": [{"dataFilters": [{"gridRange": grid}],
+            "valueRange": {"range": range_title + "!A1:A200", "majorDimension": "ROWS"}}],
+        })
+        mock.post(url + ":getByDataFilter").respond(200, json={
+            "spreadsheetId": "sheet", "sheets": [{"properties": {"sheetId": 0, "title": "Voz Lab"}}],
+        })
+        response = run(c, review(c, state, "read-row").json())
+        assert response.status_code == (200 if accepted else 409)

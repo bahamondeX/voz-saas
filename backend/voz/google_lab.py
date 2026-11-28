@@ -172,7 +172,7 @@ def grant(db, wid, tool):
     raise HTTPException(403, "Falta consentimiento existente para " + TOOLS[tool][3])
 
 
-def destination(db, wid, mode, tool):
+def destination(db, wid, mode, tool, *, preview=False):
     if tool not in TOOLS:
         raise HTTPException(422, "Herramienta desconocida.")
     pins = targets(wid, mode)
@@ -196,7 +196,8 @@ def destination(db, wid, mode, tool):
             fixture_signature(settings(), config(db, wid)["draft"]["case"])
         if tool in ("row", "read-row") and (pins["tab"] is None or pins["tab"] < 0):
             raise HTTPException(409, "Falta identificar la pestaña de registro.")
-        grant(db, wid, tool)
+        preview_only = tool == "mail_reply" and settings().acceptance_gmail_readonly and preview
+        grant(db, wid, "mail_thread" if preview_only else tool)
     return pins[key]
 
 
@@ -207,7 +208,7 @@ def snapshot(db, wid):
     cards = []
     for tool, (service, label, key, scope) in TOOLS.items():
         try:
-            destination(db, wid, mode, tool)
+            destination(db, wid, mode, tool, preview=True)
             reason = ""
         except HTTPException as exc:
             reason = exc.detail
@@ -312,7 +313,7 @@ def prepare(
     draft = cfg["draft"]
     if body.revision != cfg["revision"] or body.tool not in draft["tools"]:
         raise HTTPException(409, "Revisa la configuración guardada.")
-    target = destination(db, wid, draft["mode"], body.tool)
+    target = destination(db, wid, draft["mode"], body.tool, preview=True)
     if target != body.target:
         raise HTTPException(403, "Destino ajeno al laboratorio.")
     data = {
@@ -327,6 +328,8 @@ def prepare(
     }
     if body.tool == "mail_reply":
         data.update(sent=False, deliveryStatus="pending_approval")
+        if draft["mode"] == "real" and settings().acceptance_gmail_readonly:
+            data["localPreviewOnly"] = True
     if body.tool in MAIL_TOOLS and draft["mode"] == "real":
         data["mailFixture"] = fixture_signature(settings(), draft["case"])
         if body.tool == "mail_reply":
@@ -645,6 +648,8 @@ async def execute(
     data = json.loads(row.data)
     if row.status == "done":
         return {"id": key, "status": row.status, **data}
+    if data.get("localPreviewOnly"):
+        raise HTTPException(403, "Esta respuesta solo se ha preparado en Studio.")
     if row.status != "pending":
         raise HTTPException(409, "Resultado incierto. Revisa el proveedor antes de repetir.")
     if (
