@@ -1,0 +1,87 @@
+{
+  "lote": "lote5",
+  "disponibilidad": "Sin sesión de pruebas identificada en las pestañas de los proveedores ni concesión vinculada en el inventario de laboratorio.",
+  "commit_probado": "546b7b5fef794457a6b4b9c19410a9e48d45843d",
+  "origen": "Probar · sesión OB Auth del propietario en Voz Lab",
+  "caso": "VOZ-LAB-CATALOGO-0020",
+  "proveedores": {
+    "Linear": {
+      "sandbox": {
+        "referencia_sha256": "6b874d50dbe6b4d58244ac3ad7dee559d0612a7197dac6b07016ed1dd9809ab0",
+        "observado_utc": "2026-11-29T07:08:13+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "560793e025463690cfd5ad94a84bd42e633d252f69e9fa44bffb18f0c002ccd1",
+        "observado_utc": "2026-11-29T07:08:14+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Una coincidencia exacta · incidencia en curso"
+      },
+      "propuesta": {
+        "referencia_sha256": "bd1c54dcebd48b8816879f9af0b6d068becf219413a290247bf1e4bb867048e5",
+        "lectura_sha256": "560793e025463690cfd5ad94a84bd42e633d252f69e9fa44bffb18f0c002ccd1",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Equipo del caso",
+            "proposal": "Revisar las coincidencias y escalar la incidencia existente."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "DocuSign": {
+      "sandbox": {
+        "referencia_sha256": "761e250faddc7a9c10c31d0bad7c2a4bcc48c432347ea4bf6f179c0c2bf4807a",
+        "observado_utc": "2026-11-29T07:08:16+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "963a77d086dcf5fa4d729c7dfea3cae8afaf688703baa5e8bcf48316f16b416a",
+        "observado_utc": "2026-11-29T07:08:17+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Sobre en borrador · plantilla de laboratorio verificada"
+      },
+      "propuesta": {
+        "referencia_sha256": "1e2560f5c99de547828f8a40fcbfbeafc3c6370cf0381b5550573b0de55f7121",
+        "lectura_sha256": "963a77d086dcf5fa4d729c7dfea3cae8afaf688703baa5e8bcf48316f16b416a",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Plantilla del caso",
+            "proposal": "Preparar el sobre de revisión con la plantilla consultada. Destinatarios pendientes de aprobación."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    }
+  },
+  "lecturas_reales_verificadas": 0,
+  "prueba_negativa": "Workspace distinto autenticado mediante registro local y SQLite desechable; transporte HTTP saliente instrumentado en cada operación.",
+  "pruebas": {
+    "test_catalog_lab.py": 20,
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  }
+}
