@@ -1,0 +1,19 @@
+{
+  "fase": "1B",
+  "base": "9f84bfd",
+  "recibo_shopify": "3a27104",
+  "fecha_utc": "2026-11-29T02:44:22+00:00",
+  "recibo_previo_sha256": "1fb09c0a8f7a632a2a9e6361214d70ada8fd176561118475ac47bf495af7ef5d",
+  "meta": {
+    "pantalla": "Crear una aplicación · Voz Lab WA · Conecta con los clientes a través de WhatsApp · ¿Qué porfolio empresarial quieres conectar a esta aplicación?",
+    "siguiente_habilitado": false,
+    "porfolio_de_laboratorio_verificado": false,
+    "app_creada": false,
+    "estado_proveedor": "Bloqueada por credencial externa",
+    "plantilla_leida_en_Meta": false,
+    "callback_probado": false,
+    "entrega_a_un_telefono_verificada": false,
+    "borrador_previo": "Pendiente de aprobación",
+    "sent": false
+  }
+}
