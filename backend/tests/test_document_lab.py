@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from pptx import Presentation
 from sqlalchemy import select
-from test_platform import ORIGIN, account, env, headers, ob_session
+from test_platform import ORIGIN, account, env, headers, ob_session  # noqa: F401
 
 from voz.commerce_actions import MARKERS, iso_date, money
 from voz.commerce_starter import quote_template, starter_kit
@@ -52,7 +52,7 @@ def rewrite(blob, name, content):
     return result.getvalue()
 
 
-def test_ob_auth_csrf_isolation_and_no_usage(env):
+def test_ob_auth_csrf_isolation_and_no_usage(env):  # noqa: F811
     client, other = account(), account("two@example.com")
     with env() as db:
         from voz.ob_auth import bind_identity
@@ -83,7 +83,7 @@ def test_ob_auth_csrf_isolation_and_no_usage(env):
         assert [w.balance_cents for w in db.scalars(select(Workspace))] == [0, 0]
 
 
-def test_tax_policies_and_template_markers(env):
+def test_tax_policies_and_template_markers(env):  # noqa: F811
     client = account()
     document = Document()
     first = document.add_paragraph("Marca propia ")
@@ -125,7 +125,7 @@ def test_tax_policies_and_template_markers(env):
     assert opened.slide_width == deck.slide_width
 
 
-def test_upload_and_rate_limits(env):
+def test_upload_and_rate_limits(env):  # noqa: F811
     client = account()
     template = quote_template()
     bad_cases = [

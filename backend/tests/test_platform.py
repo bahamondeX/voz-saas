@@ -5,18 +5,19 @@ import os
 import time
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlparse
+
+import httpx
 import pytest
 import respx
-import httpx
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
+
 from voz.config import settings
-from voz.db import Base, User, Workspace, Number, Operation, Call, Lead, Connection, ObAuthIdentity, get_db
+from voz.db import Base, Call, Connection, Number, ObAuthIdentity, User, Workspace, get_db
 from voz.main import app
-from voz.security import passwords
 
 ORIGIN = "http://localhost:3000"
 PASSWORD = "test-password-12345"
@@ -128,7 +129,7 @@ def test_purchase_is_scoped_prepaid_and_idempotent(env):
     a, b = account(), account("two@example.com")
     workspace_id = activate(env)
     activate(env, "two@example.com")
-    price = respx.get("https://pricing.twilio.com/v1/PhoneNumbers/Countries/US").mock(
+    respx.get("https://pricing.twilio.com/v1/PhoneNumbers/Countries/US").mock(
         return_value=httpx.Response(200, json=PRICE)
     )
     respx.get("https://api.twilio.com/2010-04-01/Accounts/ACmain/AvailablePhoneNumbers/US/Local.json").mock(
@@ -358,8 +359,9 @@ def test_agent_only_drafts_owner_approves_email(env):
 
 @respx.mock
 def test_outlook_no_content_response_is_success(env):
-    from voz.providers import remote
     import asyncio
+
+    from voz.providers import remote
 
     respx.post("https://graph.microsoft.com/v1.0/me/sendMail").mock(return_value=httpx.Response(202))
     assert asyncio.run(remote("POST", "https://graph.microsoft.com/v1.0/me/sendMail", payload={})) == {}
@@ -367,9 +369,11 @@ def test_outlook_no_content_response_is_success(env):
 
 @respx.mock
 def test_google_link_requires_session_and_verified_claims(env, monkeypatch):
+    from types import SimpleNamespace
+
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
-    from types import SimpleNamespace
+
     from voz.db import OAuthState
     from voz.security import digest
 
@@ -492,6 +496,7 @@ def test_ob_auth_google_proof_requires_original_subject_and_same_ob_identity(env
 
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
+
     from voz.db import OAuthState
     from voz.security import digest
 
@@ -637,6 +642,7 @@ def test_checkout_scopes_orders_and_trusts_server_prices(env):
 @respx.mock
 def test_verified_payment_exactly_once_and_refund_reversal(env):
     from uuid import uuid4
+
     from voz.db import BillingOrder, BillingPayment
 
     a = account()
@@ -779,6 +785,7 @@ def test_preview_is_separate_and_uses_the_selected_documents(env):
 
 def test_document_roundtrip_xlsx_replacement_and_tenant_isolation(env):
     from io import BytesIO
+
     from openpyxl import Workbook
 
     customer, other = account(), account("two@example.com")
@@ -802,7 +809,7 @@ def test_document_roundtrip_xlsx_replacement_and_tenant_isolation(env):
 
 
 def test_promotion_budget_and_identity_are_separate_from_paid_balance(env):
-    from voz.db import WelcomeCampaign, WelcomeGrant, WalletEntry
+    from voz.db import WalletEntry, WelcomeCampaign, WelcomeGrant
 
     settings().welcome_campaign_id = "controlled-test"
     settings().welcome_budget_cost_cents = 325

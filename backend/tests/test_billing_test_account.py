@@ -4,11 +4,12 @@ import pytest
 import respx
 from test_platform import env  # noqa: F401
 
-from voz.billing import test_checkout as is_test_checkout, validate_test_account
+from voz.billing import test_checkout as is_test_checkout
+from voz.billing import validate_test_account
 from voz.config import settings
 
 
-def test_test_merchant_preserves_sandbox_even_with_provider_live_flag(env):
+def test_test_merchant_preserves_sandbox_even_with_provider_live_flag(env):  # noqa: F811
     s = settings()
     s.mercado_pago_live_mode = True
     s.mercado_pago_test_account = True
@@ -23,7 +24,7 @@ def test_test_merchant_preserves_sandbox_even_with_provider_live_flag(env):
     assert not is_test_checkout()
 
 
-def test_test_merchant_mode_is_refused_outside_acceptance(env):
+def test_test_merchant_mode_is_refused_outside_acceptance(env):  # noqa: F811
     s = settings()
     s.mercado_pago_test_account = True
     s.acceptance_environment = False
@@ -35,7 +36,7 @@ def test_test_merchant_mode_is_refused_outside_acceptance(env):
     {"id": "test-seller", "tags": []},
     {"id": "foreign-seller", "tags": ["test_user"]},
 ])
-def test_test_merchant_requires_authoritative_identity_and_tag(env, profile):
+def test_test_merchant_requires_authoritative_identity_and_tag(env, profile):  # noqa: F811
     s = settings()
     s.mercado_pago_test_account = True
     s.acceptance_environment = True

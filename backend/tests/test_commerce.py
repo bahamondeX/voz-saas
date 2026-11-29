@@ -23,14 +23,21 @@ from pypdf import PdfReader, PdfWriter
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-
 from test_platform import account, activate, headers
+
 from voz import microsoft
 from voz.commerce_actions import LIMA, MARKERS
 from voz.commerce_worker import tick
 from voz.config import settings
 from voz.db import (
-    Base, CommerceJob, CommercePolicy, CommerceUsage, MicrosoftAccount, ToolCredential, Workspace, get_db,
+    Base,
+    CommerceJob,
+    CommercePolicy,
+    CommerceUsage,
+    MicrosoftAccount,
+    ToolCredential,
+    Workspace,
+    get_db,
 )
 from voz.main import app
 from voz.security import digest, pkce, seal
@@ -594,6 +601,7 @@ def test_voice_actions_require_approval_and_call_scoped_status(dbfx):
 def test_starter_kit_is_private_and_template_is_renderable(dbfx):
     import csv
     from zipfile import ZipFile
+
     from voz.commerce_actions import render
     client = account()
     response = client.get(API + "/starter-kit")
