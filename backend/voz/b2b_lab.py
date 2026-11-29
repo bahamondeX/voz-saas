@@ -1,4 +1,4 @@
-"""Voz Studio Phase 1A: direct sandbox reads and a reviewed local escalation."""
+"""Voz Studio Phase 1A: direct sandbox reads and a reviewed local proposals."""
 
 import asyncio
 import json
@@ -13,15 +13,21 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .b2b_connectors import CONNECTORS, ConnectorFailure, ReadResult, Sandbox
+from .b2b_connectors import CONNECTORS, ConnectorFailure, ReadResult, Sandbox, SandboxOwner
 from .config import settings
-from .db import Operation, User, Workspace, get_db
-from .security import current_user
+from .db import Operation, User, get_db
+from .security import current_user, workspace_for
 
 router = APIRouter(prefix="/api/v1/studio/b2b-lab")
 READ = "voz-b2b-read"
 DRAFT = "voz-b2b-escalation"
 CASE = "B2B-LAB-1A"
+Provider = Literal["HubSpot", "Zendesk", "Slack"]
+PREVIEWS = {
+    "HubSpot": "Revisar el seguimiento del contacto de prueba verificado.",
+    "Zendesk": "Preparar una nota interna para revisar el ticket de prueba.",
+    "Slack": "Atención B2B: revisar el caso de soporte verificado.",
+}
 FAILURES = {
     "blocked": "Falta una credencial o un recurso del sandbox.",
     "denied": "El proveedor no autorizó esta consulta.",
@@ -46,22 +52,42 @@ def workspace(db, user):
     s = settings()
     if not s.studio_b2b_lab or s.secure:
         raise HTTPException(404, "Laboratorio no disponible.")
-    return db.scalars(select(Workspace).where(Workspace.owner_id == user.id)).one()
+    return workspace_for(db, user)
 
 
-def grant_for(wid):
-    raw = settings().acceptance_b2b_json.get_secret_value()
-    if not (settings().acceptance_environment and raw):
+def inventory_for(wid, *, reject_foreign=False):
+    s = settings()
+    if not s.acceptance_environment:
+        return None
+    raw = s.acceptance_b2b_json.get_secret_value()
+    if not raw:
         return None
     try:
-        grant = Sandbox.model_validate_json(raw)
+        binding = SandboxOwner.model_validate_json(raw)
     except ValidationError:
         return None
-    return grant if grant.workspace == wid else None
+    # Resolve the binding before deserializing provider grants.
+    if binding.workspace == wid:
+        return raw
+    if reject_foreign:
+        raise HTTPException(409, "Este workspace no tiene acceso al laboratorio B2B.")
+    return None
+
+
+def load_grant(inventory):
+    if not inventory:
+        return None
+    try:
+        return Sandbox.model_validate_json(inventory)
+    except ValidationError:
+        return None
 
 
 def public(row):
-    return {"id": row.id, "status": row.status, **json.loads(row.data)}
+    data = json.loads(row.data)
+    if row.kind == DRAFT:
+        data.setdefault("executed", False)
+    return {"id": row.id, "status": row.status, **data}
 
 
 def owned(db, wid, key, kind):
@@ -119,12 +145,13 @@ def state(user: User = Depends(current_user), db: Session = Depends(get_db)):
         .order_by(Operation.expires.desc())
         .limit(12)
     )
-    return {"sandbox": grant_for(w.id) is not None, "history": [public(row) for row in rows]}
+    return {"sandbox": load_grant(inventory_for(w.id)) is not None, "history": [public(row) for row in rows]}
 
 
 @router.post("/read", status_code=201)
 async def read_case(body: Run, user: User = Depends(current_user), db: Session = Depends(get_db)):
     w = workspace(db, user)
+    inventory = inventory_for(w.id, reject_foreign=True)
     if body.mode == "simulation":
         receipts = [
             label(
@@ -137,7 +164,8 @@ async def read_case(body: Run, user: User = Depends(current_user), db: Session =
             for connector in CONNECTORS
         ]
     else:
-        receipts = await asyncio.gather(*(read_one(c, grant_for(w.id)) for c in CONNECTORS))
+        grant = load_grant(inventory)
+        receipts = await asyncio.gather(*(read_one(c, grant) for c in CONNECTORS))
     ready = [receipt["outcome"] for receipt in receipts] == ["Encontrado", "Encontrado", "Canal habilitado"]
     row = Operation(
         id=uuid4().hex,
@@ -153,23 +181,40 @@ async def read_case(body: Run, user: User = Depends(current_user), db: Session =
 
 
 @router.post("/{read_id}/prepare", status_code=201)
-def prepare(read_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def prepare(
+    read_id: str,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    provider: Provider = "Slack",
+):
     w = workspace(db, user)
+    inventory_for(w.id, reject_foreign=True)
     source = owned(db, w.id, read_id, READ)
-    if source.status != "done" or source.expires <= time.time():
-        raise HTTPException(409, "Vuelve a consultar el caso antes de preparar la escalación.")
-    key = source.id + ":slack"
+    data = json.loads(source.data)
+    verified = (
+        source.status == "done"
+        if provider == "Slack"
+        else any(
+            receipt["provider"] == provider
+            and receipt["status"] == "Completada"
+            and receipt["outcome"] == "Encontrado"
+            for receipt in data["receipts"]
+        )
+    )
+    if not verified or source.expires <= time.time():
+        raise HTTPException(409, "Vuelve a consultar el caso antes de preparar el borrador.")
+    key = source.id + ":" + provider.lower()
     if row := db.get(Operation, key):
         return public(row)
-    preview = f"{CASE} · Atención B2B: revisar el caso de soporte verificado."
     payload = {
-        "mode": json.loads(source.data)["mode"],
+        "mode": data["mode"],
         "kind": "side_effect",
-        "provider": "Slack",
+        "provider": provider,
         "provenance": "Borrador local",
         "case": CASE,
-        "preview": preview,
+        "preview": f"{CASE} · {PREVIEWS[provider]}",
         "sent": False,
+        "executed": False,
     }
     row = Operation(
         id=key,
@@ -196,7 +241,10 @@ def approve(draft_id: str, body: Confirm, user: User = Depends(current_user), db
     if row.expires <= time.time():
         raise HTTPException(409, "Este borrador venció.")
     # This read-only sandbox never posts to Slack. Approval exercises the review step only.
-    status = "approved_simulation" if json.loads(row.data)["mode"] == "simulation" else "approved_local"
+    data = json.loads(row.data)
+    if data["provider"] != "Slack":
+        raise HTTPException(409, "El borrador requiere revisión.")
+    status = "approved_simulation" if data["mode"] == "simulation" else "approved_local"
     db.execute(
         update(Operation)
         .where(

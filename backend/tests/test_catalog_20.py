@@ -60,22 +60,7 @@ CRM_ORIGINAL = {"Salesforce", "Pipedrive", "Intercom", "Freshdesk"}
 WIRE_GRANTS = {type(grant).__name__.lower(): grant for _, grant, _, _ in contracts()}
 
 
-class MissingContract(Exception):
-    """Only the verified baseline contract gaps may trigger a strict xfail."""
-
-
-def catalog_cases(gaps=None):
-    gaps = gaps or {}
-    return [
-        pytest.param(
-            entry,
-            id=entry.id,
-            marks=pytest.mark.xfail(strict=True, raises=MissingContract, reason=gaps[entry.name])
-            if entry.name in gaps
-            else (),
-        )
-        for entry in CATALOG
-    ]
+CATALOG_CASES = [pytest.param(entry, id=entry.id) for entry in CATALOG]
 
 
 @pytest.fixture
@@ -110,6 +95,8 @@ class StudioCase:
         return client.post(endpoint, headers=headers(client), json=body)
 
     def prepare(self, client, receipt_id):
+        if self.integration.family == "b2b":
+            return b2b.prepare(client, receipt_id, self.integration.name)
         endpoint, _ = self.read_request("fixture")
         return client.post(endpoint.removesuffix("/read") + f"/{receipt_id}/prepare", headers=headers(client))
 
@@ -160,7 +147,7 @@ def assert_redacted(response, studio):
         assert value not in response.text
 
 
-@pytest.mark.parametrize("integration", catalog_cases())
+@pytest.mark.parametrize("integration", CATALOG_CASES)
 def test_authenticated_fixture_read(integration, studio):
     endpoint, body = studio.read_request("fixture")
     assert TestClient(app).post(endpoint, json=body).status_code == 401
@@ -182,14 +169,7 @@ def test_authenticated_fixture_read(integration, studio):
     assert_redacted(response, studio)
 
 
-DRAFT_GAPS = {
-    "HubSpot": "B2B only prepares a shared Slack escalation. HubSpot has no local draft of its own.",
-    "Zendesk": "B2B only prepares a shared Slack escalation. Zendesk has no local draft of its own.",
-    "Slack": "The Slack escalation includes sent=false but the API omits executed.",
-}
-
-
-@pytest.mark.parametrize("integration", catalog_cases(DRAFT_GAPS))
+@pytest.mark.parametrize("integration", CATALOG_CASES)
 def test_owner_draft_is_local_pending_and_unexecuted(integration, studio, no_provider_io):
     receipt_id = studio.fixture_receipt().json()["id"]
     response = studio.prepare(studio.owner, receipt_id)
@@ -202,11 +182,12 @@ def test_owner_draft_is_local_pending_and_unexecuted(integration, studio, no_pro
     no_provider_io.assert_not_called()
 
     if integration.family == "b2b":
-        assert draft["preview"] == "B2B-LAB-1A · Atención B2B: revisar el caso de soporte verificado."
-        if draft["provider"] == "Slack" and integration.name != "Slack":
-            raise MissingContract(DRAFT_GAPS[integration.name])
-        if integration.name == "Slack" and "executed" not in draft:
-            raise MissingContract(DRAFT_GAPS[integration.name])
+        expected = {
+            "HubSpot": "Revisar el seguimiento del contacto de prueba verificado.",
+            "Zendesk": "Preparar una nota interna para revisar el ticket de prueba.",
+            "Slack": "Atención B2B: revisar el caso de soporte verificado.",
+        }
+        assert draft["preview"] == "B2B-LAB-1A · " + expected[integration.name]
     elif integration.family == "retail":
         assert draft["outcome"] == PROPOSALS[integration.name]
     else:
@@ -214,42 +195,21 @@ def test_owner_draft_is_local_pending_and_unexecuted(integration, studio, no_pro
     assert draft["provider"] == integration.name and draft["executed"] is False
 
 
-B2B_READ_GAP = (
-    "The foreign workspace receives HTTP 201 with blocked receipts in sandbox mode, rather than 409."
-)
-B2B_PREPARE_GAP = "The foreign workspace receives HTTP 404 for the owner's read receipt, rather than 409."
-
-
-@pytest.mark.parametrize(
-    "integration", catalog_cases({connector.provider: B2B_READ_GAP for connector in CONNECTORS})
-)
-def test_other_workspace_read_returns_409(integration, studio, no_provider_io):
+@pytest.mark.parametrize("integration", CATALOG_CASES)
+def test_other_workspace_read_returns_409(studio, no_provider_io):
     studio.fixture_receipt()
     response = studio.read(studio.other, "sandbox")
     fixture = studio.read(studio.other, "fixture")
     no_provider_io.assert_not_called()
     statuses = (response.status_code, fixture.status_code)
-    if integration.family == "b2b" and statuses == (201, 201):
-        row = response.json()
-        assert row["status"] == "incomplete"
-        assert {receipt["status"] for receipt in row["receipts"]} == {"Bloqueada"}
-        assert {receipt["provenance"] for receipt in row["receipts"]} == {"Sin ejecución verificada"}
-        assert fixture.json()["status"] == "done"
-        assert {receipt["provenance"] for receipt in fixture.json()["receipts"]} == {"Simulación"}
-        raise MissingContract(B2B_READ_GAP)
     assert statuses == (409, 409)
 
 
-@pytest.mark.parametrize(
-    "integration", catalog_cases({connector.provider: B2B_PREPARE_GAP for connector in CONNECTORS})
-)
-def test_other_workspace_prepare_returns_409(integration, studio, no_provider_io):
+@pytest.mark.parametrize("integration", CATALOG_CASES)
+def test_other_workspace_prepare_returns_409(studio, no_provider_io):
     receipt_id = studio.fixture_receipt().json()["id"]
     response = studio.prepare(studio.other, receipt_id)
     no_provider_io.assert_not_called()
-    if integration.family == "b2b" and response.status_code == 404:
-        assert response.json() == {"detail": "Recibo no disponible."}
-        raise MissingContract(B2B_PREPARE_GAP)
     assert response.status_code == 409
 
 

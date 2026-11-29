@@ -1,7 +1,8 @@
 <script setup lang="ts">
+type Provider = "HubSpot" | "Zendesk" | "Slack";
 type Mode = "simulation" | "sandbox";
 type Receipt = {
-  provider: string;
+  provider: Provider;
   kind: "read";
   transport: "fixture" | "mcp" | "api";
   provenance: string;
@@ -14,15 +15,23 @@ type Draft = {
   status: string;
   kind: "side_effect";
   mode: Mode;
-  provider: "Slack";
+  provider: Provider;
   preview: string;
   sent: false;
+  executed: false;
 };
 type Lab = { sandbox: boolean; history: (ReadRun | Draft)[] };
 const base = "studio/b2b-lab";
 const lab = ref<Lab>();
 const readRun = ref<ReadRun>();
-const draft = ref<Draft>();
+const providers: Provider[] = ["HubSpot", "Zendesk", "Slack"];
+const labels = {
+  HubSpot: "Preparar seguimiento de HubSpot",
+  Zendesk: "Preparar nota de Zendesk",
+  Slack: "Preparar escalación de Slack",
+};
+const drafts = ref<Partial<Record<Provider, Draft>>>({});
+const visibleDrafts = computed(() => Object.values(drafts.value).filter((item): item is Draft => !!item));
 const mode = ref<Mode>("simulation");
 const busy = ref(false);
 const error = ref("");
@@ -43,22 +52,34 @@ onMounted(() => act(async () => {
   readRun.value = lab.value.history.find((item): item is ReadRun => item.kind === "read");
   if (readRun.value) {
     mode.value = readRun.value.mode;
-    draft.value = lab.value.history.find((item): item is Draft =>
-      item.kind === "side_effect" && item.id === readRun.value?.id + ":slack");
+    for (const item of lab.value.history) {
+      if (item.kind === "side_effect" && item.id === readRun.value.id + ":" + item.provider.toLowerCase()) {
+        drafts.value[item.provider] = item;
+      }
+    }
   }
 }));
 const consult = () => act(async () => {
   readRun.value = undefined;
-  draft.value = undefined;
+  drafts.value = {};
   readRun.value = await api<ReadRun>(base + "/read", { method: "POST", body: { mode: mode.value } });
 });
-const prepare = () => act(async () => {
-  if (!readRun.value || readRun.value.mode !== mode.value || readRun.value.status !== "done") return;
-  draft.value = await api<Draft>(base + "/" + readRun.value.id + "/prepare", { method: "POST" });
+function canPrepare(provider: Provider) {
+  const run = readRun.value;
+  if (!run || run.mode !== mode.value || drafts.value[provider]) return false;
+  if (provider === "Slack") return run.status === "done";
+  return run.receipts.some(receipt =>
+    receipt.provider === provider && receipt.status === "Completada" && receipt.outcome === "Encontrado");
+}
+const prepare = (provider: Provider) => act(async () => {
+  if (!readRun.value || !canPrepare(provider)) return;
+  drafts.value[provider] = await api<Draft>(base + "/" + readRun.value.id + "/prepare" + (provider === "Slack" ? "" : "?provider=" + provider), {
+    method: "POST",
+  });
 });
-const approve = () => act(async () => {
-  if (!draft.value || draft.value.status !== "pending_approval" || draft.value.mode !== mode.value) return;
-  draft.value = await api<Draft>(base + "/" + draft.value.id + "/approve", {
+const approve = (draft: Draft) => act(async () => {
+  if (draft.provider !== "Slack" || draft.status !== "pending_approval" || draft.mode !== mode.value) return;
+  drafts.value.Slack = await api<Draft>(base + "/" + draft.id + "/approve", {
     method: "POST", body: { confirm: true },
   });
 });
@@ -85,14 +106,18 @@ const approve = () => act(async () => {
         <b>{{ receipt.provider }}</b> · {{ receipt.provenance }} · {{ receipt.status }}: {{ receipt.outcome }}
       </li>
     </ul>
-    <button v-if="readRun?.status === 'done' && readRun.mode === mode && !draft" class="button outline"
-      type="button" :disabled="busy" @click="prepare">Preparar escalación de Slack</button>
-    <div v-if="draft" aria-live="polite">
-      <h3>Borrador de Slack · {{ draft.status === "pending_approval" ? "Pendiente de aprobación" : "Aprobado sin enviar" }}</h3>
-      <p>{{ draft.preview }}</p>
-      <p>Este laboratorio no envía mensajes externos.</p>
-      <button v-if="draft.status === 'pending_approval' && draft.mode === mode" class="button outline"
-        type="button" :disabled="busy" @click="approve">Aprobar ensayo sin enviar</button>
+    <div v-if="readRun && readRun.mode === mode" class="flow">
+      <template v-for="provider in providers" :key="provider">
+        <button v-if="canPrepare(provider)" class="button outline" type="button" :disabled="busy"
+          @click="prepare(provider)">{{ labels[provider] }}</button>
+      </template>
+      <div v-for="draft in visibleDrafts" :key="draft.id" aria-live="polite">
+        <h3>Borrador de {{ draft.provider }} · {{ draft.status === "pending_approval" ? "Pendiente de aprobación" : "Aprobado sin enviar" }}</h3>
+        <p>{{ draft.preview }}</p>
+        <small>Sin ejecutar · sin enviar</small>
+        <button v-if="draft.provider === 'Slack' && draft.status === 'pending_approval'" class="button outline"
+          type="button" :disabled="busy" @click="approve(draft)">Aprobar ensayo sin enviar</button>
+      </div>
     </div>
   </section>
 </template>

@@ -19,9 +19,12 @@ class HubSpotGrant(Grant):
     portal: str = Field(default="", pattern=r"^([0-9]{1,24})?$")
 
 
-class Sandbox(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SandboxOwner(BaseModel):
     workspace: str = Field(min_length=1, max_length=64)
+
+
+class Sandbox(SandboxOwner):
+    model_config = ConfigDict(extra="forbid")
     hubspot_contacts: HubSpotGrant | None = None
     hubspot_portal: str = Field(default="", pattern=r"^([0-9]{1,24})?$")
     hubspot_contact: str = Field(default="", pattern=r"^([0-9]{1,24})?$")

@@ -1,16 +1,21 @@
 # ruff: noqa: F811
 import json
 from datetime import datetime
+from unittest.mock import patch
 from urllib.parse import parse_qs
+from uuid import uuid4
 
 import httpx
 import respx
+from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import select
 from test_platform import account, env, headers  # noqa: F401
 
+from voz.b2b_connectors import Sandbox
 from voz.config import settings
 from voz.db import Operation
+from voz.main import app
 
 BASE = "/api/v1/studio/b2b-lab"
 HUBSPOT = "https://api.hubapi.com/crm/v3/objects/contacts/101"
@@ -47,8 +52,9 @@ def read(c, mode="simulation"):
     return c.post(BASE + "/read", headers=headers(c), json={"mode": mode})
 
 
-def prepare(c, read_id):
-    return c.post(BASE + "/" + read_id + "/prepare", headers=headers(c))
+def prepare(c, read_id, provider=None):
+    params = {"provider": provider} if provider else {}
+    return c.post(BASE + "/" + read_id + "/prepare", headers=headers(c), params=params)
 
 
 def approve(c, draft_id, confirm=True):
@@ -125,7 +131,7 @@ def test_sandbox_transport_contract_and_no_external_writes(env):
             200, json={"ticket": {"id": 101, "subject": "private ticket body"}}
         )
         slack = mock.get(SLACK).mock(side_effect=slack_read)
-        assert read(b, "sandbox").json()["status"] == "incomplete"
+        assert read(b, "sandbox").status_code == 409
         assert not hubspot.called and not zendesk.called and not slack.called
         raw = read(a, "sandbox")
         assert raw.status_code == 201
@@ -136,7 +142,7 @@ def test_sandbox_transport_contract_and_no_external_writes(env):
         for forbidden in ("credential", "private ticket", "private hubspot", "secret channel", "C012345678"):
             assert forbidden not in raw.text
         draft = prepare(a, receipt["id"]).json()
-        assert draft["provenance"] == "Borrador local"
+        assert draft["provenance"] == "Borrador local" and draft["executed"] is False
         assert approve(a, draft["id"]).json()["status"] == "approved_local"
         assert hubspot.call_count == 1 and zendesk.call_count == slack.call_count == 1
 
@@ -193,3 +199,64 @@ def test_hubspot_grant_is_bound_to_verified_portal(env):
             receipt = read(client, "sandbox").json()["receipts"][0]
             assert hub.call_count == (1 if allowed else 0)
             assert (receipt["outcome"] == "Encontrado") == allowed
+
+
+def test_bound_workspaces_get_no_receipt_or_credentials_oracle(env):
+    owner, foreign = account(), account("unbound@example.com")
+    enable(owner)
+    other_id = foreign.get("/api/v1/state").json()["workspaceId"]
+    receipt_id = read(owner).json()["id"]
+    unknown_id = uuid4().hex
+
+    with (
+        patch.object(Sandbox, "model_validate_json", side_effect=AssertionError("Grant loaded")) as load,
+        patch.object(
+            httpx.AsyncHTTPTransport, "handle_async_request", side_effect=AssertionError("Provider contacted")
+        ) as transport,
+    ):
+        assert foreign.get(BASE).json() == {"sandbox": False, "history": []}
+        errors = [read(foreign, mode) for mode in ("sandbox", "simulation")]
+        errors.extend(prepare(foreign, key, "HubSpot") for key in (receipt_id, unknown_id))
+        assert {r.status_code for r in errors} == {409}
+        assert len({r.content for r in errors}) == 1
+        assert prepare(owner, unknown_id).status_code == 404
+        assert TestClient(app).post(BASE + "/" + receipt_id + "/prepare").status_code == 401
+        load.assert_not_called()
+        transport.assert_not_called()
+
+    # Rebinding grants access to the new owner's inventory, never the old owner's receipts.
+    cfg = json.loads(settings().acceptance_b2b_json.get_secret_value())
+    settings().acceptance_b2b_json = SecretStr(json.dumps({**cfg, "workspace": other_id}))
+    existing, absent = prepare(foreign, receipt_id), prepare(foreign, unknown_id)
+    assert existing.status_code == absent.status_code == 404 and existing.content == absent.content
+    assert prepare(owner, receipt_id).status_code == 409
+
+
+def test_provider_drafts_bind_verified_read_and_preserve_legacy_slack(env):
+    owner = account()
+    enable(owner)
+    with respx.mock:
+        respx.get(HUBSPOT).mock(side_effect=hubspot_read)
+        respx.get(ZENDESK).respond(404)
+        respx.get(SLACK).mock(side_effect=slack_read)
+        receipt = read(owner, "sandbox").json()
+    assert receipt["status"] == "incomplete"
+    assert prepare(owner, receipt["id"], "Slack").status_code == 409
+    assert prepare(owner, receipt["id"], "Zendesk").status_code == 409
+    assert prepare(owner, receipt["id"], "Other").status_code == 422
+    contact = prepare(owner, receipt["id"], "HubSpot").json()
+    assert contact["provider"] == "HubSpot" and contact["status"] == "pending_approval"
+    assert contact["sent"] is contact["executed"] is False
+    assert approve(owner, contact["id"]).status_code == 409
+
+    verified = read(owner).json()
+    draft = prepare(owner, verified["id"]).json()
+    with env() as db:
+        row = db.get(Operation, draft["id"])
+        data = json.loads(row.data)
+        del data["executed"]
+        row.data = json.dumps(data)
+        db.commit()
+    assert draft == prepare(owner, verified["id"], "Slack").json()
+    assert draft in owner.get(BASE).json()["history"]
+    assert approve(owner, draft["id"]).json()["executed"] is False
