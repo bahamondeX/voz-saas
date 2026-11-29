@@ -43,6 +43,8 @@ def decision(c, proposal, choice):
 def assertion_payload(request, expected_tool):
     assert request.url == httpx.URL(MCP)
     assert request.headers["MCP-Protocol-Version"] == VERSION
+    assert request.headers["Mcp-Method"] == "tools/call"
+    assert request.headers["Mcp-Name"] == expected_tool
     assert request.headers["Authorization"].startswith("Bearer ")
     payload = json.loads(request.content)
     assert payload["method"] == "tools/call"

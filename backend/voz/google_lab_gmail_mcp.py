@@ -80,6 +80,8 @@ async def call(name, args, token, *, request_state=None, decision=None):
         "Authorization": "Bearer " + token,
         "Accept": "application/json, text/event-stream",
         "MCP-Protocol-Version": VERSION,
+        "Mcp-Method": "tools/call",
+        "Mcp-Name": name,
         "Accept-Language": "es-419, es;q=0.9, en;q=0.8",
     }
     request_id = uuid4().hex
