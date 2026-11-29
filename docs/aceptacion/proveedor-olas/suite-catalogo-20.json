@@ -1,0 +1,113 @@
+{
+  "base": "44b7f969dfddd4fdc83db8fa9dabbb0f17e1f1c8",
+  "commit_probado": "8725dd826959704a750ebd1176f3f7d48837ffe4",
+  "comando_desde_raiz": "cd backend && python -m pytest -q -rx tests/test_catalog_20.py",
+  "suite": {
+    "archivo": "backend/tests/test_catalog_20.py",
+    "sha256": "ef57f191aa9e74b5977fe04942337a1e1b4644360d1a8af6ba549407cc640003",
+    "ids": [
+      "hubspot",
+      "zendesk",
+      "slack",
+      "shopify",
+      "stripe",
+      "whatsapp",
+      "salesforce",
+      "pipedrive",
+      "intercom",
+      "freshdesk",
+      "telegram",
+      "calendly",
+      "zoom",
+      "woocommerce",
+      "quickbooks-online",
+      "notion",
+      "airtable",
+      "asana",
+      "linear",
+      "docusign"
+    ],
+    "totales": {
+      "colectados": 81,
+      "aprobados": 72,
+      "xfail_estrictos": 9,
+      "fallos": 0
+    },
+    "invariantes": {
+      "lectura_autenticada_con_fixture_y_procedencia": 20,
+      "borrador_local_pendiente_redactado_sent_y_executed_false": 17,
+      "segundo_workspace_lectura_409_en_fixture_y_sandbox": 17,
+      "segundo_workspace_preparacion_409": 17,
+      "paridad_con_registros_de_studio": 1
+    }
+  },
+  "bloqueos_observados_por_aplicacion": {
+    "hubspot": {
+      "borrador": "El endpoint compartido prepara la escalación de Slack. Falta un borrador propio de HubSpot.",
+      "lectura_segundo_workspace": {
+        "codigo_esperado": 409,
+        "codigo_fixture": 201,
+        "codigo_sandbox": 201,
+        "sandbox": "Recibos bloqueados sin ejecución verificada"
+      },
+      "preparacion_segundo_workspace": {
+        "codigo_esperado": 409,
+        "codigo_real": 404,
+        "resultado": "Recibo no disponible"
+      },
+      "solicitudes_externas": 0
+    },
+    "zendesk": {
+      "borrador": "El endpoint compartido prepara la escalación de Slack. Falta un borrador propio de Zendesk.",
+      "lectura_segundo_workspace": {
+        "codigo_esperado": 409,
+        "codigo_fixture": 201,
+        "codigo_sandbox": 201,
+        "sandbox": "Recibos bloqueados sin ejecución verificada"
+      },
+      "preparacion_segundo_workspace": {
+        "codigo_esperado": 409,
+        "codigo_real": 404,
+        "resultado": "Recibo no disponible"
+      },
+      "solicitudes_externas": 0
+    },
+    "slack": {
+      "borrador": "La escalación local devuelve sent=false y omite executed.",
+      "lectura_segundo_workspace": {
+        "codigo_esperado": 409,
+        "codigo_fixture": 201,
+        "codigo_sandbox": 201,
+        "sandbox": "Recibos bloqueados sin ejecución verificada"
+      },
+      "preparacion_segundo_workspace": {
+        "codigo_esperado": 409,
+        "codigo_real": 404,
+        "resultado": "Recibo no disponible"
+      },
+      "solicitudes_externas": 0
+    }
+  },
+  "metodo": {
+    "rutas": "Endpoints FastAPI de los laboratorios de Studio con TestClient in-process",
+    "autenticacion": "Dos altas sintéticas con cookies verificadas y CSRF. Workspaces distintos en una base de pruebas.",
+    "vinculo": "Inventario de servidor fijado al workspace propietario. Los fixtures no aportan evidencia de proveedor.",
+    "transporte": "HTTPTransport y AsyncHTTPTransport bloqueados. Cliente ASGI conserva su transporte.",
+    "solicitudes_externas": 0,
+    "cambios_en_codigo_de_producto": false,
+    "estado_real_fixture_modificado": false
+  },
+  "regresion": {
+    "comando_backend": "python -m pytest -q -rs tests/test_b2b_lab.py tests/test_retail_lab.py tests/test_crm_lab.py tests/test_catalog_lab.py tests/test_catalog_http.py tests/test_google_lab*.py",
+    "aprobadas": 132,
+    "omitidas": [
+      {
+        "test": "test_concurrent_draft_has_one_provider_write",
+        "razon": "Requiere bloqueos de fila de PostgreSQL en lugar de SQLite. Pasó con PostgreSQL en 44b7f96."
+      }
+    ],
+    "ruff": "OK",
+    "nuxt_typecheck": "OK",
+    "nuxt_build": "OK"
+  }
+}
