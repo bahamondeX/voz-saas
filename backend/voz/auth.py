@@ -196,15 +196,19 @@ def workspace_lab_consent(s):
 def workspace_lab_scopes(s):
     if s.acceptance_gmail_mcp_draft and (not s.acceptance_gmail_thread_consent or s.acceptance_gmail_readonly):
         raise HTTPException(409, "Configura la aceptación exclusiva de borradores Gmail MCP.")
+    scopes = set(GOOGLE_LAB_WORKSPACE_SCOPES)
+    if s.acceptance_google_tasks_list:
+        scopes.add("https://www.googleapis.com/auth/tasks.readonly")
+    if s.acceptance_google_meet:
+        scopes.add("https://www.googleapis.com/auth/meetings.space.created")
     if s.acceptance_gmail_thread_consent:
         gmail_lab_fixture(s)  # Do not request the Gmail grant without a valid private fixture.
-        scopes = GOOGLE_LAB_WORKSPACE_SCOPES | {READ_SCOPE}
+        scopes.add(READ_SCOPE)
         if s.acceptance_gmail_readonly or s.acceptance_gmail_mcp_draft:
             scopes.discard("https://www.googleapis.com/auth/gmail.compose")
         if s.acceptance_gmail_mcp_draft:
             scopes.add(DRAFT_SCOPE)
-        return scopes
-    return GOOGLE_LAB_WORKSPACE_SCOPES
+    return scopes
 
 
 def oauth_config(provider):

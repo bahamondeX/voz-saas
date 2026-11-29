@@ -1,7 +1,9 @@
 # ruff: noqa: F811
 import json
+import re
 import time
 
+import httpx
 import pytest
 import respx
 from sqlalchemy import select
@@ -119,6 +121,21 @@ def test_google_requests_and_receipts(lab):
             ("slide", "https://slides.googleapis.com/v1/presentations/slides", 3),
         ):
             edits[tool] = mock.post(url + ":batchUpdate").respond(200, json={"replies": [{}] * count})
+        def read_slide(request):
+            changes = json.loads(edits["slide"].calls.last.request.content)["requests"]
+            slide_id = changes[0]["createSlide"]["objectId"]
+            text = changes[-1]["insertText"]
+            assert request.url.path.endswith("/" + slide_id)
+            return httpx.Response(
+                200,
+                json={"pageElements": [{
+                    "objectId": text["objectId"],
+                    "shape": {"text": {"textElements": [{"textRun": {"content": text["text"] + "\n"}}]}},
+                }]},
+            )
+
+        reread = mock.get(url__regex=re.compile(r"https://slides.googleapis.com/v1/presentations/slides/pages/"))
+        reread.side_effect = read_slide
         for tool in ("create", "find", "row", "note", "slide"):
             p = review(c, state, tool).json()
             if tool == "create":
@@ -130,6 +147,7 @@ def test_google_requests_and_receipts(lab):
             "folder"
         ]
         assert "'folder' in parents" in search.calls.last.request.url.params["q"]
+        assert reread.call_count == 1
         for route in edits.values():
             assert route.call_count == 1
         assert (
@@ -611,3 +629,32 @@ def test_sheet_default_id_checks_a1_against_pinned_metadata(lab, range_title, ac
         })
         response = run(c, review(c, state, "read-row").json())
         assert response.status_code == (200 if accepted else 409)
+
+def test_tasks_and_meet_use_pinned_workspace_and_scopes(lab, env):
+    owner, state = lab
+    outsider = account("other@example.com")
+    settings().acceptance_google_tasks_list = "pinned-list"
+    settings().acceptance_google_meet = True
+    with env() as db:
+        grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+        grant.scopes += " " + PREFIX + "tasks.readonly " + PREFIX + "meetings.space.created"
+        db.commit()
+    state = save(owner, "real")
+    other = save(outsider, "real")
+    with respx.mock() as mock:
+        tasks = mock.get("https://tasks.googleapis.com/tasks/v1/lists/pinned-list/tasks?maxResults=100")
+        tasks.respond(200, json={"items": [{"id": "test-task"}]})
+        meet = mock.post("https://meet.googleapis.com/v2/spaces").respond(
+            200, json={"name": "spaces/test", "meetingUri": "https://meet.google.com/abc-defg-hij"}
+        )
+        for tool in ("tasks-read", "meet-create"):
+            assert review(outsider, other, tool, target="pinned-list").status_code == 409
+        assert review(owner, state, "tasks-read", target="some-other-list").status_code == 403
+        assert not mock.calls
+        assert "test-task" in run(owner, review(owner, state, "tasks-read").json()).json()["result"]
+        space = review(owner, state, "meet-create").json()
+        first = run(owner, space).json()
+        assert "https://meet.google.com/abc-defg-hij" in first["result"]
+        assert run(owner, space).json() == first
+        assert tasks.call_count == meet.call_count == 1
+        assert json.loads(meet.calls.last.request.content) == {"config": {"accessType": "RESTRICTED"}}

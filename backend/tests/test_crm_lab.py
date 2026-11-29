@@ -157,3 +157,36 @@ def test_rejects_wider_permissions_without_egress(env, provider):
     with patch.object(httpx.AsyncClient, "send", side_effect=AssertionError) as outbound:
         assert read(owner, provider, "sandbox").json()["status"] == "blocked"
         assert outbound.call_count == 0
+
+
+def test_telegram_callback_stays_scoped_and_draft_is_local(env):
+    owner, other = account(), account("other-telegram@example.com")
+    config = setup_lab(owner)
+    config["telegram"] = {
+        "token": "123456:" + "a" * 32,
+        "scopes": ["callback_query"],
+        "chat_id": 10,
+        "message_id": 20,
+        "actor_id": 30,
+    }
+    settings().acceptance_crm_json = SecretStr(json.dumps(config))
+    callback = {
+        "id": "fixture",
+        "from": {"id": 31},
+        "message": {"chat": {"id": 10}, "message_id": 20},
+        "data": "ack:" + REF,
+    }
+    with patch("voz.catalog_agenda.telegram_updates") as fetch:
+        fetch.return_value = {"ok": True, "result": [{"callback_query": callback}]}
+        assert read(other, "Telegram", "sandbox").status_code == 409
+        fetch.assert_not_called()
+        assert read(owner, "Telegram", "sandbox").json()["status"] == "blocked"
+        callback["from"]["id"] = 30
+        result = read(owner, "Telegram", "sandbox").json()
+        assert result["status"] == "done" and result["origin"] == "Proveedor real"
+        assert config["telegram"]["token"] not in json.dumps(result)
+        assert prepare(other, result["id"]).status_code == 409
+        draft = prepare(owner, result["id"]).json()
+        assert draft["status"] == "pending_approval"
+        assert draft["sent"] is draft["executed"] is False
+        assert fetch.call_count == 2

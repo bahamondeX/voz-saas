@@ -37,7 +37,13 @@ def main():
                         help="Read the pinned Gmail thread without granting draft or send capability.")
     parser.add_argument("--gmail-mcp-draft", action="store_true",
                         help="Use only the standard Google MCP endpoint and draft-create Gmail scope.")
+    parser.add_argument("--tasks-acceptance", action="store_true",
+                        help="Request read-only Tasks access for an inventoried list.")
+    parser.add_argument("--meet-acceptance", action="store_true",
+                        help="Request access to create a private Meet test space.")
     args = parser.parse_args()
+    if (args.tasks_acceptance or args.meet_acceptance) and not args.workspace_acceptance:
+        parser.error("Tasks and Meet acceptance require --workspace-acceptance")
     if args.gmail_mcp_draft and (args.gmail_readonly or not args.gmail_thread_acceptance):
         parser.error("--gmail-mcp-draft requires --gmail-thread-acceptance without --gmail-readonly")
     if args.gmail_readonly and not args.gmail_thread_acceptance:
@@ -117,6 +123,14 @@ def main():
             ACCEPTANCE_GOOGLE_SHEET_TAB=str(inventory["sheets"]["sheetId"]),
             ACCEPTANCE_GOOGLE_SLIDES=inventory["slides"]["id"],
         )
+    if args.tasks_acceptance:
+        tasks = inventory.get("tasks", {})
+        list_id = tasks.get("id", "") if isinstance(tasks, dict) else ""
+        if not isinstance(list_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", list_id):
+            raise SystemExit("Tasks acceptance requires the authorized list ID.")
+        backend["ACCEPTANCE_GOOGLE_TASKS_LIST"] = list_id
+    if args.meet_acceptance:
+        backend["ACCEPTANCE_GOOGLE_MEET"] = "true"
     if args.gmail_thread_acceptance:
         gmail = inventory.get("gmailThread", {})
         expected = {"threadId", "messageId", "case", "subject"}

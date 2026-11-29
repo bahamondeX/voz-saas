@@ -46,9 +46,11 @@ TOOLS = {
     "mail_reply": ("Gmail", "Preparar respuesta sin enviar", "recipient", "gmail.compose"),
     "create": ("Drive", "Crear ficha", "folder", "drive.file"),
     "find": ("Drive", "Buscar fichas", "folder", "drive.file"),
+    "tasks-read": ("Tasks", "Consultar lista de tareas", "tasks", "tasks.readonly"),
+    "meet-create": ("Meet", "Crear espacio de prueba", "meet", "meetings.space.created"),
     "slide": ("Slides", "Generar diapositiva", "slides", "drive.file"),
 }
-READS = {"availability", "find", "followup", "read-doc", "read-row", "mail_thread"}
+READS = {"availability", "find", "followup", "read-doc", "read-row", "mail_thread", "tasks-read"}
 PREFIX = "https://www.googleapis.com/auth/"
 DRIVE = "https://www.googleapis.com/drive/v3/files"
 MIME = {"folder": "folder", "doc": "document", "sheet": "spreadsheet", "slides": "presentation"}
@@ -122,7 +124,9 @@ def targets(wid, mode):
     s = settings()
     if mode == "simulation":
         return {key: f"sim-{wid}-{key}" for key in ("calendar", *MIME)} | {
-            "recipient": "recepcion@example.test"
+            "recipient": "recepcion@example.test",
+            **({"tasks": f"sim-{wid}-tasks"} if s.acceptance_google_tasks_list else {}),
+            **({"meet": f"sim-{wid}-meet"} if s.acceptance_google_meet else {}),
         }
     if not s.acceptance_environment or wid != s.acceptance_google_workspace:
         return {}
@@ -134,6 +138,8 @@ def targets(wid, mode):
         "sheet": s.acceptance_google_sheet,
         "tab": s.acceptance_google_sheet_tab,
         "slides": s.acceptance_google_slides,
+        **({"tasks": s.acceptance_google_tasks_list} if s.acceptance_google_tasks_list else {}),
+        **({"meet": "restricted"} if s.acceptance_google_meet else {}),
     }
 
 
@@ -198,6 +204,8 @@ def destination(db, wid, mode, tool, *, preview=False):
     if mode == "real":
         if settings().acceptance_availability_only and tool != "availability":
             raise HTTPException(403, "Esta copia solo permite consultar disponibilidad.")
+        if key == "tasks" and not re.fullmatch(r"[A-Za-z0-9_-]+", pins[key]):
+            raise HTTPException(409, "La lista de tareas autorizada es inválida.")
         if key == "calendar":
             google_calendar_id(pins[key])
             if tool in ("book", "reschedule"):
@@ -307,6 +315,8 @@ def describe(tool, draft):
         "note": f"Añadir párrafo · {summary}",
         "create": f"Crear documento · {title}",
         "find": f"Buscar por referencia · {case}",
+        "tasks-read": f"Consultar lista de tareas autorizada · {case}",
+        "meet-create": f"Crear espacio restringido sin invitados · {case}",
         "slide": f"Añadir diapositiva · {title}\n{summary}",
         "draft": f"Asunto · {title}\n\nHola, {name}. Hemos registrado tu solicitud de {service}. Referencia {case}.",
     }[tool]
@@ -417,6 +427,8 @@ def simulated(db, wid, data, key):
             raise HTTPException(409, "No hay una reserva simulada activa de este caso para cambiar.")
         if tool != "cleanup" and occupied:
             raise HTTPException(409, "El horario ya está ocupado.")
+    if tool == "tasks-read":
+        return "Lista simulada consultada"
     if tool in MAIL_TOOLS:
         return "Hilo simulado" if tool == "mail_thread" else "Respuesta simulada · no enviada"
     if tool == "followup":
@@ -445,6 +457,7 @@ def simulated(db, wid, data, key):
             "note": "Resumen editado",
             "create": "Ficha creada",
             "slide": "Diapositiva creada",
+            "meet-create": "Espacio simulado creado",
             "draft": "Borrador sin enviar",
         }[tool]
         + " · "
@@ -520,6 +533,27 @@ async def real(db, wid, data, key):
     )
     token = await connection_token(db, wid, grant(db, wid, tool), exact_scopes=exact_scopes)
     headers = {"Authorization": "Bearer " + token}
+    if tool == "tasks-read":
+        result = await remote(
+            "GET",
+            f"https://tasks.googleapis.com/tasks/v1/lists/{target}/tasks?maxResults=100",
+            headers=headers,
+        )
+        items = result.get("items", [])
+        if not items or not items[0].get("id"):
+            raise ValueError("Falta una tarea de prueba en la lista autorizada")
+        return "Tarea de la lista verificada · " + items[0]["id"]
+    if tool == "meet-create":
+        space = await remote(
+            "POST",
+            "https://meet.googleapis.com/v2/spaces",
+            headers=headers,
+            payload={"config": {"accessType": "RESTRICTED"}},
+        )
+        link = space.get("meetingUri", "")
+        if not space.get("name") or not re.fullmatch(r"https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}", link):
+            raise ValueError("Falta el enlace del espacio de Meet")
+        return "Espacio restringido creado · " + link
     if tool in MAINTENANCE:
         return await maintenance(db, wid, data, key, headers)
     if tool in MAIL_TOOLS:
@@ -649,10 +683,21 @@ async def real(db, wid, data, key):
             },
             {"insertText": {"objectId": box_id, "text": title + "\n" + data["change"].split("\n", 1)[1]}},
         ]
-        endpoint = "https://slides.googleapis.com/v1/presentations/" + target + ":batchUpdate"
+        presentation = "https://slides.googleapis.com/v1/presentations/" + target
+        endpoint = presentation + ":batchUpdate"
+        slide_text = requests[-1]["insertText"]["text"]
     receipt = await remote("POST", endpoint, headers=headers, payload={"requests": requests})
     if len(receipt.get("replies", [])) != len(requests):
         raise ValueError("Acuse incompleto")
+    if tool == "slide":
+        page = await remote("GET", f"{presentation}/pages/{slide_id}", headers=headers)
+        for element in page.get("pageElements", []):
+            if element.get("objectId") == box_id:
+                runs = element.get("shape", {}).get("text", {}).get("textElements", [])
+                text = "".join(run.get("textRun", {}).get("content", "") for run in runs)
+                if text.rstrip("\n") == slide_text:
+                    return "Diapositiva y texto verificados · " + slide_id
+        raise ValueError("La relectura no confirmó el texto de la diapositiva")
     return data["change"] + " · " + target
 
 

@@ -1,12 +1,25 @@
 """Scheduled work and commerce. Only operator-pinned objects can leave the sandbox boundary."""
 
+import asyncio
+import http.client
+import json
+import re
+import ssl
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlencode
 from uuid import UUID
 
+import certifi
 import httpx
 from pydantic import Field
 
 from .b2b_connectors import ConnectorFailure, Grant, authorization, provider_request
+
+
+class Telegram(Grant):
+    chat_id: int
+    message_id: int = Field(gt=0)
+    actor_id: int = Field(gt=0)
 
 
 class Calendly(Grant):
@@ -46,6 +59,50 @@ def telegram_status(reference, callback):
     require(callback.get("data") == "ack:" + reference)
     return "Solicitud reconocida mediante el botón de Telegram"
 
+
+
+def telegram_updates(token):
+    # Telegram authenticates in the URL. Keep that URL out of HTTPX request logs.
+    conn = http.client.HTTPSConnection(
+        "api.telegram.org", timeout=2.5, context=ssl.create_default_context(cafile=certifi.where())
+    )
+    params = urlencode({"allowed_updates": '["callback_query"]', "limit": 100, "timeout": 0})
+    try:
+        conn.request("GET", f"/bot{token}/getUpdates?{params}")
+        response = conn.getresponse()
+        if response.status in (401, 403):
+            raise ConnectorFailure("denied")
+        if response.status == 429:
+            raise ConnectorFailure("limit")
+        if response.status != 200:
+            raise ConnectorFailure("unavailable")
+        body = response.read(256 * 1024 + 1)
+        require(len(body) <= 256 * 1024)
+        return json.loads(body)
+    except (OSError, http.client.HTTPException):
+        raise ConnectorFailure("unavailable") from None
+    finally:
+        conn.close()
+
+
+async def telegram(_client, grant, reference):
+    token = grant.token.get_secret_value()
+    if grant.scopes != {"callback_query"} or not re.fullmatch(r"[0-9]{5,16}:[A-Za-z0-9_-]{20,100}", token):
+        raise ConnectorFailure("denied")
+    updates = await asyncio.to_thread(telegram_updates, token)
+    require(updates.get("ok") is True and isinstance(updates.get("result"), list))
+    for update in updates["result"]:
+        callback = update.get("callback_query") or {}
+        message = callback.get("message") or {}
+        if (
+            callback.get("id")
+            and (callback.get("from") or {}).get("id") == grant.actor_id
+            and (message.get("chat") or {}).get("id") == grant.chat_id
+            and message.get("message_id") == grant.message_id
+            and callback.get("data") == "ack:" + reference
+        ):
+            return telegram_status(reference, callback)
+    raise ConnectorFailure("protocol")
 
 def schedule_status(reference, event, times, event_type):
     require(event["name"] == reference and event["event_type"] == event_type)
@@ -174,4 +231,4 @@ CHANGES = {
     ],
 }
 
-READERS = {"Calendly": calendly, "Zoom": zoom, "WooCommerce": woo}
+READERS = {"Calendly": calendly, "Zoom": zoom, "WooCommerce": woo, "Telegram": telegram}

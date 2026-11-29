@@ -64,6 +64,7 @@ class Case(Strict):
     asana: catalog_work.Asana | None = None
     linear: catalog_cases.Linear | None = None
     docusign: catalog_cases.DocuSign | None = None
+    telegram: catalog_agenda.Telegram | None = None
     calendly: catalog_agenda.Calendly | None = None
     zoom: catalog_agenda.Zoom | None = None
     woocommerce: catalog_agenda.WooCommerce | None = None
