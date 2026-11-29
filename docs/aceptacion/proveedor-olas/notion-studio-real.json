@@ -1,0 +1,86 @@
+{
+  "commit_probado": "1188ec146fe91a79c8e22560887812a6d6ba7025",
+  "entorno": "Notion · Voz Lab en Studio autenticado",
+  "referencia": "VOZ-LAB-NOTION-001",
+  "conexion": {
+    "nombre": "Voz Lab Studio Lectura",
+    "tipo": "Interna",
+    "developer_terms_autorizados": true,
+    "permisos": [
+      "Read content"
+    ],
+    "datos_de_usuario": false,
+    "paginas_concedidas": [
+      {
+        "titulo": "VOZ-LAB-NOTION-001",
+        "id_sha256": "2240a8febbd6b1fc3c921e97660fddc93b3cc69b03ffbe0e073cc9cbd25b72bf"
+      }
+    ],
+    "pagina_padre_concedida": false,
+    "pagina_padre_sha256": "2df6f4b7e0061b908a5266cb02ff66173128213e4be98afec0436213365ed686",
+    "seleccion_manual_verificada": true,
+    "token_fuera_de_git": true,
+    "archivo_temporal_eliminado": true,
+    "copia_loopback_cerrada": true
+  },
+  "regresion_corregida": {
+    "primer_intento": "Notion devolvió la página y sus bloques. Studio rechazó la validación de papelera.",
+    "version_api": "2026-03-11",
+    "campo_actual": "in_trash",
+    "contrato_http_reproducido_con_fixture": true,
+    "guia": "https://developers.notion.com/guides/get-started/upgrade-guide-2026-03-11"
+  },
+  "lectura_real_desde_studio": {
+    "estado": "Proveedor real · Completada",
+    "workspace_autenticado_propietario": true,
+    "workspace_sha256": "1939b5eb715b7f5eb849f8f358a7948e2494a3d2f7144683e22a799677de405f",
+    "operacion_sha256": "7ba97a0134689a3e68f59fd1b34333dff2e6d7dbda0d1ae443df81e43c08007e",
+    "fecha_utc": "2026-11-29T17:04:32+00:00",
+    "resultado": "Conocimiento del caso · revisar el inventario antes de confirmar la solicitud",
+    "solicitudes": [
+      {
+        "método": "GET",
+        "recurso": "página hija",
+        "url_sha256": "c03a806f83ba5d88cc2cfd57d506238b3796c346cbad8b4eb02f8a4912e5ec5d",
+        "respuesta": true,
+        "id_y_padre_coinciden": true,
+        "in_trash": false,
+        "archived_presente": false
+      },
+      {
+        "método": "GET",
+        "recurso": "bloques de la página hija",
+        "url_sha256": "2c806c0bb375a99bf07ce5444c5ced150164cc5b673d0109a050fd55632b88eb",
+        "respuesta": true
+      }
+    ]
+  },
+  "borrador_local": {
+    "id_sha256": "62d93d55145d2539b223237355c0c8628e835723ef2135bad5e4b279fda802ce",
+    "estado": "pending_approval",
+    "sent": false,
+    "executed": false,
+    "cambios": [
+      {
+        "target": "Página seleccionada",
+        "proposal": "Añadir una nota de llamada sobre la revisión de inventario."
+      },
+      {
+        "target": "Registro del caso",
+        "proposal": "Proponer la actualización del estado a seguimiento pendiente."
+      }
+    ],
+    "solicitudes_al_proveedor": 0
+  },
+  "pruebas": {
+    "catalogo": 81,
+    "contratos_http": 18,
+    "xfail": 0,
+    "ruff": "OK",
+    "segundo_workspace_fixture": {
+      "lectura": 409,
+      "preparacion": 409,
+      "solicitudes_al_proveedor": 0
+    }
+  }
+}
