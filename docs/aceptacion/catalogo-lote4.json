@@ -1,0 +1,165 @@
+{
+  "lote": "lote4",
+  "disponibilidad": "Sin sesión de pruebas identificada en las pestañas de los proveedores ni concesión vinculada en el inventario de laboratorio.",
+  "commit_probado": "a72eaa0fc4a81be99aefaaa7969f1951d0b025e1",
+  "origen": "Probar · sesión OB Auth del propietario en Voz Lab",
+  "caso": "VOZ-LAB-CATALOGO-0020",
+  "proveedores": {
+    "QuickBooks Online": {
+      "sandbox": {
+        "referencia_sha256": "93f1cffafc4627b06c92fc8ca6ab80d411f542ee6ac83e183019a62e8ee988e2",
+        "observado_utc": "2026-11-29T07:06:40+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "7eeaecc181baa17ff5f01e9ca591c0769e2ded47a4f6a68962cfd7fa8d608636",
+        "observado_utc": "2026-11-29T07:06:41+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Factura USD 80.00 · saldo USD 25.00"
+      },
+      "propuesta": {
+        "referencia_sha256": "6c715c4f39a193df4f2662e0e7625f9ba531acfabc7fb471548b01aa3c1fc7cc",
+        "lectura_sha256": "7eeaecc181baa17ff5f01e9ca591c0769e2ded47a4f6a68962cfd7fa8d608636",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Factura del caso",
+            "proposal": "Preparar el seguimiento del saldo consultado para revisión por cobranza."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "Notion": {
+      "sandbox": {
+        "referencia_sha256": "372e7d11052bd7cbb035d63cb1777b2a43eccfb206bcb97e6d2ba290590c95fd",
+        "observado_utc": "2026-11-29T07:06:43+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "92d45cc76d0642e36287dca011ffe1453e0510aa48d01381c6d87a4ccb1516c8",
+        "observado_utc": "2026-11-29T07:06:44+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Conocimiento del caso · revisar el inventario antes de confirmar la solicitud"
+      },
+      "propuesta": {
+        "referencia_sha256": "e366cf75bfe50ee24acd9e9b112f8a522def45f23820442ab11706eeb82be45a",
+        "lectura_sha256": "92d45cc76d0642e36287dca011ffe1453e0510aa48d01381c6d87a4ccb1516c8",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Página seleccionada",
+            "proposal": "Añadir una nota de llamada sobre la revisión de inventario."
+          },
+          {
+            "target": "Registro del caso",
+            "proposal": "Proponer la actualización del estado a seguimiento pendiente."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "Airtable": {
+      "sandbox": {
+        "referencia_sha256": "293754607e0f40fcab63cca3c6acb5a4b87a4e81cee33b96128526ae91eaca08",
+        "observado_utc": "2026-11-29T07:06:46+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "1d5a82d447dfb8c99befee7d245dab9161d14ad7cf6d03cf4ee7dc2c0397ad63",
+        "observado_utc": "2026-11-29T07:06:47+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Inventario: 12 unidades · solicitud abierta"
+      },
+      "propuesta": {
+        "referencia_sha256": "82f83ee9c456f5abcf17fecf3952c75f2c9a04700ba69098f44670c54aae4457",
+        "lectura_sha256": "1d5a82d447dfb8c99befee7d245dab9161d14ad7cf6d03cf4ee7dc2c0397ad63",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Tabla de solicitudes del caso",
+            "proposal": "Proponer un nuevo registro de revisión del inventario."
+          },
+          {
+            "target": "Solicitud consultada",
+            "proposal": "Actualizar su estado a En revisión tras aprobación."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "Asana": {
+      "sandbox": {
+        "referencia_sha256": "b9b60369f033185e9b8fd5900acbc8b945731c5466586d7dbf7408e412cbe82c",
+        "observado_utc": "2026-11-29T07:06:49+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "c131235b8650ec0ec93d24275cb6a17a11778b98d0c56d4e838ce71534f45a5d",
+        "observado_utc": "2026-11-29T07:06:50+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Proyecto en plazo · tarea pendiente"
+      },
+      "propuesta": {
+        "referencia_sha256": "0d6db711d251436bfb79e9c3859fcca7b13e38e50c9080845a206ffbfc57740d",
+        "lectura_sha256": "c131235b8650ec0ec93d24275cb6a17a11778b98d0c56d4e838ce71534f45a5d",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Proyecto del caso",
+            "proposal": "Crear la tarea Revisar solicitud. Responsable propuesto: Operador de laboratorio. Fecha propuesta: 2026-12-02."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    }
+  },
+  "lecturas_reales_verificadas": 0,
+  "prueba_negativa": "Workspace distinto autenticado mediante registro local y SQLite desechable; transporte HTTP saliente instrumentado en cada operación.",
+  "pruebas": {
+    "test_catalog_lab.py": 14,
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  }
+}
