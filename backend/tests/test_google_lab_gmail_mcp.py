@@ -290,3 +290,33 @@ def test_mcp_rejects_effectively_broader_cached_token(lab_mcp, env):
         p = review(c, state, "mail_reply").json()
         assert run(c, p).status_code == 403
         assert not mock.calls
+
+
+@pytest.mark.parametrize("routed,existing,expected", [(True, False, 409), (False, True, 409), (False, False, 200)])
+def test_legacy_reconciliation_is_read_only_and_never_reopens_a_routed_write(lab_mcp, env, routed, existing, expected):
+    c, state = lab_mcp
+    proposal = review(c, state, "mail_reply").json()
+    with env() as db:
+        row = db.get(Operation, proposal["id"])
+        row.status = "review"
+        data = json.loads(row.data)
+        if routed:
+            data["mcpRoutingHeaders"] = True
+        row.data = json.dumps(data)
+        db.commit()
+    endpoint = BASE + "/" + proposal["id"] + "/reconcile-gmail"
+    with respx.mock(assert_all_called=False) as mock:
+        def thread_info(req):
+            if req.url.params["format"] == "metadata":
+                return httpx.Response(200, json=thread_payload())
+            return httpx.Response(200, json={"id": THREAD,"messages":[{"id": ANCHOR,"threadId":THREAD,"labelIds":["INBOX"]}]})
+        mock.get(GMAIL + "/threads/" + THREAD).mock(side_effect=thread_info)
+        mock.get(GMAIL + "/drafts").respond(200, json={"drafts":[{"id":"prior"}]} if existing else {})
+        response = c.post(endpoint, headers=headers(c))
+        assert response.status_code == expected
+        assert all(x.request.method == "GET" for x in mock.calls)
+        if routed:
+            assert not mock.calls
+        elif not existing:
+            assert response.json()["legacyReconciled"] and response.json()["status"] == "pending"
+            assert c.post(endpoint, headers=headers(c)).status_code == 409

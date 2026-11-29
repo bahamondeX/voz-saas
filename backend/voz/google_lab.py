@@ -21,7 +21,7 @@ from .config import settings
 from .db import Connection, Operation, User, Workspace, get_db
 from .google_lab_calendar import MAINTENANCE, maintenance
 from .google_lab_calendar import source as calendar_source
-from .google_lab_gmail import MAIL_TOOLS, fixture_signature, pinned_anchor, run_pinned
+from .google_lab_gmail import GMAIL, MAIL_TOOLS, fixture_signature, pinned_anchor, run_pinned
 from .google_lab_gmail_mcp import DRAFT_SCOPE, Challenge
 from .google_lab_gmail_mcp import draft as mcp_draft
 from .google_lab_reads import doc_case, sheet_case
@@ -744,6 +744,8 @@ async def execute(
         result = simulated(db, wid, data, key)
     else:
         # Persist claim before the external effect. Uncertain writes cannot be replayed.
+        if mcp:
+            data["mcpRoutingHeaders"] = True
         if data["tool"] == "create":
             data["driveOperation"] = hashlib.sha256(key.encode()).hexdigest()
         claimed = db.execute(
@@ -810,6 +812,55 @@ async def execute(
     row.data = json.dumps(data)
     db.commit()
     return {"id": key, "status": row.status, **data}
+
+
+@router.post("/{key}/reconcile-gmail")
+async def reconcile_legacy_gmail(key: str, user=Depends(current_user), db: Session = Depends(get_db),
+                                 fixture=Depends(simulated_providers)):
+    """Review a pre-routing-header attempt. Never retry a routed call or submit a Google decision."""
+    wid = lab_workspace(db, user, fixture).id
+    row = db.get(Operation, key)
+    if not row or row.workspace_id != wid or row.kind != "google-lab-run":
+        raise HTTPException(404, "Propuesta desconocida.")
+    data = json.loads(row.data)
+    cfg = config(db, wid)
+    if (
+        fixture or not settings().acceptance_gmail_mcp_draft or row.status != "review"
+        or data.get("mailTransport") != "gmail_mcp_draft" or data["tool"] != "mail_reply"
+        or data["mode"] != "real" or data.get("sent") is not False
+        or any(k in data for k in ("mcpRoutingHeaders", "legacyReconciled", "draftReference", "googleConfirmation"))
+        or row.expires <= datetime.now(UTC).timestamp() or cfg["revision"] != data["revision"]
+        or targets(wid, "real") != data["pins"] or destination(db, wid, "real", "mail_reply") != data["target"]
+        or fixture_signature(settings(), data["case"]) != data["mailFixture"]
+    ):
+        raise HTTPException(409, "Esta operación no admite la recuperación del transporte anterior.")
+    token = await connection_token(db, wid, grant(db, wid, "mail_reply"), exact_scopes=workspace_lab_scopes(settings()))
+    auth = {"Authorization": "Bearer " + token}
+    thread, anchor, case, recipient, _, _, _ = await pinned_anchor(settings(), data, auth)
+    metadata = await remote("GET", GMAIL + "/threads/" + thread + "?" + urlencode({
+        "format": "minimal", "fields": "id,messages(id,threadId,labelIds)",
+    }), headers=auth)
+    messages = metadata.get("messages")
+    if metadata.get("id") != thread or not isinstance(messages, list) or len(messages) != 1:
+        raise HTTPException(409, "El hilo no contiene únicamente el ancla; conserva el intento en revisión.")
+    msg = messages[0]
+    if msg.get("threadId") != thread or msg.get("id") != anchor or "DRAFT" in msg.get("labelIds", []):
+        raise HTTPException(409, "No se pudo descartar un borrador previo.")
+    drafts = await remote("GET", GMAIL + "/drafts?" + urlencode({
+        "q": f'in:drafts to:{recipient} subject:"{case}"', "maxResults": 2,
+        "fields": "nextPageToken,drafts(id,message(threadId))",
+    }), headers=auth)
+    if not isinstance(drafts, dict) or drafts.get("nextPageToken") or drafts.get("drafts", []) != []:
+        raise HTTPException(409, "La búsqueda no descarta un borrador anterior.")
+    data["legacyReconciled"] = True
+    changed = db.execute(update(Operation).where(
+        Operation.id == key, Operation.workspace_id == wid, Operation.status == "review",
+        Operation.data == row.data,
+    ).values(status="pending", data=json.dumps(data))).rowcount
+    if changed != 1:
+        raise HTTPException(409, "El recibo cambió durante la comprobación.")
+    db.commit()
+    return {"id": key, "status": "pending", **data}
 
 
 @router.post("/{key}/reconcile")

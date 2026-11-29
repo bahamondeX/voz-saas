@@ -25,6 +25,9 @@ type Run = {
   change: string;
   result?: string;
   providerFixture?: boolean;
+  mailTransport?: string;
+  mcpRoutingHeaders?: boolean;
+  legacyReconciled?: boolean;
   localPreviewOnly?: boolean;
   googleConfirmation?: string;
   deliveryStatus?: "pending_approval";
@@ -108,7 +111,7 @@ async function prepare(card: Card) {
   });
 }
 async function execute(
-  action: "execute" | "reconcile" = "execute",
+  action: "execute" | "reconcile" | "reconcile-gmail" = "execute",
   googleDecision?: "allow_once" | "deny",
 ) {
   const p = proposal.value;
@@ -350,6 +353,13 @@ function labStatus(run: Run) {
             @click="execute('reconcile')"
           >
             Buscar documento de esta operación
+          </button>
+          <button
+            v-if="proposal.status === 'review' && proposal.mailTransport === 'gmail_mcp_draft'
+              && !proposal.mcpRoutingHeaders && !proposal.legacyReconciled"
+            class="button outline small" :disabled="busy" @click="execute('reconcile-gmail')"
+          >
+            Comprobar si existe el borrador
           </button>
           <button
             v-if="proposal.status === 'pending' && !proposal.localPreviewOnly"
