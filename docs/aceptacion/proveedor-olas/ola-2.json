@@ -1,0 +1,188 @@
+{
+  "wave": 2,
+  "tested_commit": "0de56f8a29adcf3825ab061e0b4da1572b0c75e0",
+  "provider_promotions": 0,
+  "fixture_origin": "Studio compilado · dos cuentas autenticadas de laboratorio · base de pruebas aislada",
+  "results": {
+    "Calendly": {
+      "route": "sin indicador de una sesión de laboratorio",
+      "required": "Vincular scheduled_events:read y event_types:read a un tipo de evento y una cita sintética fijados.",
+      "url": "https://developer.calendly.com/docs/authentication/scopes",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "c19a557ccef87aefc175d2b89df90b740a3adeaea2f190b94d9fef2a2baf4784",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "c03290083d33883c910ba33ceb35d15a99eafeb0fd522d8343660f2f7e83ad14",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Cita activa · próximo horario disponible: 2026-12-01 15:00 UTC"
+        },
+        "draft": {
+          "ref_sha256": "0e23630bbd4a9766c54682df46ee32ffad0bbcba97d95b5b247c973c2841f061",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "Zoom": {
+      "route": "sin indicador de una sesión de laboratorio",
+      "required": "Vincular meeting:read:meeting a la cuenta de un anfitrión de pruebas y su reunión sintética.",
+      "url": "https://marketplace.zoom.us/",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "f8fa9cd9daadd7de5c6a4bdd6163bcbd46b7dbb241b3f6f750b501001025681b",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "bf6221c67c3ecb544f1bd486dad052e0a0785bf2ba1bd7b1389cdd66d5ca78e8",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Reunión programada · en espera · 15 min"
+        },
+        "draft": {
+          "ref_sha256": "7a01301fd1dd047767b93e9b5feb0f63f7faaf31915ec9d94bd65ce18a51c2a5",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "WooCommerce": {
+      "route": "ruta de autenticación",
+      "required": "Vincular una clave Read de la tienda de laboratorio y fijar un pedido y producto sintéticos.",
+      "url": "https://woocommerce.com/document/woocommerce-rest-api/",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "fe9e8a3990d2f31d4c1ea64809d6bbac00a9862b1daa61e7951c20c1f716db6e",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "d68be6aaee4f627e653ef87482bca0ab57f64ab1d40e60766ac41fadcae966d6",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Pedido en proceso · stock de la referencia: 8 unidades"
+        },
+        "draft": {
+          "ref_sha256": "6fb52f639baccedfd132313fdf7a10422f64fbc3d99415e00c843269ffc86fa2",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "Pipedrive": {
+      "route": "ruta de autenticación",
+      "required": "Vincular un entorno de desarrollo con leads:read y un prospecto sintético con referencia exacta.",
+      "url": "https://pipedrive.readme.io/docs/developer-sandbox-account",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "9c24fb601197a5345098fc1c9c81b2b5408a2d6cc64da111be77e08dd06c9ab9",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "50401317ff716777706006d3db4c83de03d14e1b5cb064fb7b3020f99dd90e0b",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Prospecto de prueba encontrado"
+        },
+        "draft": {
+          "ref_sha256": "ae5fde03471bd2bfe65811b301905ee8cb21ea579dd3addd9707d6785b36e373",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "Freshdesk": {
+      "route": "sin indicador de una sesión de laboratorio",
+      "required": "Identificar una cuenta de prueba y un agente limitado a lectura de tickets, con ticket sintético fijado.",
+      "url": "https://developers.freshworks.com/docs/getting-started/freshdesk/developer-subscription/",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "98359de7f0ec8a2d154b2a213420e9134a248be9e18a941a1eab50fa6a965734",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "0b67f35d5ac0a746c326576bb65d53ae88606f706a748c551681027e1d3536a8",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Caso de prueba abierto"
+        },
+        "draft": {
+          "ref_sha256": "3d768fe96a8e345971b3a594d501384b5ec98c260358cd8e031c0fa68bfe9bc1",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "Intercom": {
+      "route": "ruta de autenticación",
+      "required": "Vincular un workspace de desarrollo con lectura de contactos y conversaciones sintéticos relacionados.",
+      "url": "https://www.intercom.com/signup/developer",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "673e744fa4c06c9f3bfbb7b7c8a55daef2d3a3d0f18f6d62293f37c1623234e6",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "2b85042d31d3ebc1b52abb621de65dda7b668dbf21f6213c2e9a5cc74d2979a3",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Contacto de prueba · conversación abierta"
+        },
+        "draft": {
+          "ref_sha256": "6b61fe91e62e797b2622f6878f49f4eff995fe514077261bbf30c90601557863",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    }
+  }
+}
