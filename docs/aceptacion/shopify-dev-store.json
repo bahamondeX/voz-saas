@@ -1,0 +1,35 @@
+{
+  "commit_roadmap": "943f7f87c9428928d8e662c7a871ee5ec9d51b7e",
+  "roadmap": {
+    "integraciones": 19,
+    "demo_comercio": [
+      "Shopify",
+      "WhatsApp Business"
+    ]
+  },
+  "shopify": {
+    "origen": "Navegador autorizado de Oscar · Shopify Dev Dashboard",
+    "organizacion": "158017708",
+    "tienda": "voz-lab-studio-1b.myshopify.com",
+    "tipo_elegido": "Dev · Testing, dev, or staging environments",
+    "opcion_coste": "Test plan features for free",
+    "datos_sinteticos_seleccionados": true,
+    "app": "Voz Lab Pedidos 1B",
+    "app_id": "453329780737",
+    "version": "voz-lab-pedidos-1b-1",
+    "scope_configurado": [
+      "read_orders"
+    ],
+    "pantalla_instalacion": [
+      "Ver datos de clientes",
+      "Ver datos de empleados y colaboradores",
+      "Ver datos de la tienda · Pedidos"
+    ],
+    "instalacion": "Bloqueada por revisión automática antes de confirmar",
+    "inventario_pedidos": "Los pedidos se mostrarán aquí",
+    "pedido_prueba_fijado": false,
+    "recibo_proveedor_desde_studio": false,
+    "credencial_emitida_para_studio": false,
+    "acciones_en_pedidos": 0
+  }
+}
