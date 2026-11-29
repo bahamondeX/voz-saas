@@ -1,0 +1,25 @@
+{
+  "fecha_lima": "2026-11-29T12:17:05-05:00",
+  "commit_probado": "fc9dcc7d769a1786e3f8fe8d62c01eee24b55886",
+  "proveedor": "Linear",
+  "referencia": "VOZ-LAB-LINEAR-001",
+  "comprobacion_navegador": {
+    "sesion_autenticada": true,
+    "selector_workspace": "Un workspace disponible, sin Voz Lab.",
+    "directorio_equipos": "Se comprobó Your teams. No apareció el equipo Voz Lab.",
+    "destino_de_laboratorio_verificado": false
+  },
+  "estado": "Bloqueada · falta workspace o equipo de laboratorio autorizado",
+  "creaciones_en_linear": 0,
+  "credenciales_emitidas": 0,
+  "lectura_real_desde_studio": false,
+  "escalacion_local_preparada": false,
+  "pruebas": {
+    "pasaron": 6,
+    "incluyen": "Contrato HTTP de GraphQL, fixture autenticada, borrador e aislamiento del segundo workspace.",
+    "segundo_workspace_http": 409,
+    "solicitudes_externas_en_aislamiento": 0
+  },
+  "siguiente_accion": "Autorizar crear un workspace gratuito separado Voz Lab, sin invitados, con un equipo de pruebas.",
+  "url": "https://linear.app/settings/teams"
+}

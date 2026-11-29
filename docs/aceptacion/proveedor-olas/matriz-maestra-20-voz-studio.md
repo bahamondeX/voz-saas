@@ -16,7 +16,7 @@ Las propuestas probadas quedan en borrador local pendiente, con sent=false y exe
 | Intercom | Real en laboratorio | Consultar contacto y conversación, proponer nota o derivación. | Contacto y conversación abierta de VOZ-LAB-INTERCOM-001. [Recibo](intercom-studio-real.json) |
 | Freshdesk | Real en laboratorio | Consultar ticket y proponer seguimiento, categoría o equipo. | Ticket abierto #4. Permiso de API restaurado a deshabilitado. [Recibo](freshdesk-studio-real.json) |
 | Notion | Real en laboratorio | Leer la subpágina fijada y preparar nota o cambio de estado. | Studio autenticado verificó la página VOZ-LAB-NOTION-001 y dejó la nota pendiente, sin solicitudes a Notion al preparar. [Recibo](notion-studio-real.json) |
-| Linear | Adaptador con fixture | Buscar incidencia exacta y preparar escalación. | Fixture. Incidencia y equipo de laboratorio sin verificar. |
+| Linear | Adaptador con fixture · falta equipo de laboratorio | Buscar incidencia exacta y preparar escalación. | La sesión no mostró Voz Lab en el selector o directorio. [Recibo](linear-equipo-laboratorio-pendiente.json) |
 | Airtable | Adaptador con fixture | Leer inventario y solicitud, preparar alta o actualización. | Fixture. Base de laboratorio no identificada. |
 | Asana | Adaptador con fixture | Leer proyecto y tarea y preparar una propuesta de tarea. | Fixture. Términos de alta y proyecto de laboratorio. |
 | Calendly | Adaptador con fixture | Consultar cita y horario y proponer reserva o reprogramación. | Fixture. Tipo de evento y cita sin verificar. |
@@ -31,7 +31,7 @@ Las propuestas probadas quedan en borrador local pendiente, con sent=false y exe
 
 ## Desbloqueos en el orden solicitado
 
-- **Linear.** Abrir VOZ-LAB-LINEAR-001 dentro del equipo de pruebas. [Abrir el proveedor](https://linear.app/settings/api)
+- **Linear.** Autorizar la creación de un workspace gratuito separado Voz Lab, con un equipo de pruebas y sin invitados. [Teams](https://linear.app/settings/teams)
 - **Airtable.** Abrir la base privada Voz Lab con sus dos registros sintéticos para acotar data.records:read. [Abrir el proveedor](https://airtable.com/)
 - **Asana.** Abrir una app de lectura ya autorizada y su proyecto de pruebas, o revisar los términos del alta. [Abrir el proveedor](https://app.asana.com/0/my-apps)
 - **Calendly.** Abrir el tipo de evento y la cita sintética del laboratorio. [Abrir el proveedor](https://calendly.com/event_types/user/me)
