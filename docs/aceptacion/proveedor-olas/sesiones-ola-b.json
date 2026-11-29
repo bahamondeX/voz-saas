@@ -1,0 +1,317 @@
+{
+  "ola": "B",
+  "fecha_utc": "2026-11-29T10:04:35.259444+00:00",
+  "codigo_probado": "6ce28256f5819d9f56e715cc1ac77b2da378e092",
+  "proveedores_promovidos": 0,
+  "credenciales_emitidas": 0,
+  "registros_externos_creados": 0,
+  "prueba": "Studio compilado, dos cuentas sintéticas autenticadas, sin tráfico a los proveedores.",
+  "checkpoints": {
+    "suite_catalogo": 81,
+    "xfail": 0,
+    "regresion": 134,
+    "omitidas_sqlite": 1,
+    "playwright": "OK",
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  },
+  "resultados": {
+    "Calendly": {
+      "pagina_oficial": "https://developer.calendly.com/docs/mcp/calendly-mcp-server",
+      "documentacion": "https://developer.calendly.com/docs/authentication/scopes",
+      "transporte_propuesto": "MCP solo con concesión efectiva de lectura para la cita y disponibilidad. REST con scheduled_events:read y event_types:read si el grant MCP excede el alcance.",
+      "observado": "Dos pestañas sin indicador de sandbox. Se encontró Settings, pero quedó sin identificar una cita sintética ligada a un tipo de evento de prueba.",
+      "accion": "Fijar en Voz Lab un tipo de evento y una cita sintética existentes, con lectura de agenda y disponibilidad.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          },
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Settings"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "68ecab753fda841c275f7c3801c6675b1232e925189870007aa700474a682469",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "5ea31397cd9c133a7e625fdb5e3a87f635632963aad29699423ef0cb0c1b18af",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Cita activa · próximo horario disponible: 2026-12-01 15:00 UTC"
+          },
+          "draft": {
+            "ref_sha256": "b43b9bbab6e3d6d6377d41e788734fdb0c1ffff97def2e6db6a136f54515a836",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "Zoom": {
+      "pagina_oficial": "https://marketplace.zoom.us/",
+      "documentacion": "https://developers.zoom.us/docs/mcp/zoom-mcp-server/",
+      "transporte_propuesto": "MCP solo si la instalación puede limitar la consulta de metadatos sin acceso a grabaciones; REST GET de reunión con meeting:read:meeting como alternativa.",
+      "observado": "La página mostró Sign In. Quedó sin verificar una reunión y un anfitrión de laboratorio.",
+      "accion": "Abrir la cuenta de un anfitrión de laboratorio y fijar una reunión sintética con permiso de lectura de reuniones.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Home",
+          "Integrations",
+          "Settings",
+          "Sign In",
+          "Verificación o acuerdo"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "d6fccf61da9737c3a4a47ad0357d6f9f624334cc07bcf4b24d9433373a30c509",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "9c19ed076efb7467ba4de5c1912f87b2378fdc45a166bb2d80767defafebffd1",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Reunión programada · en espera · 15 min"
+          },
+          "draft": {
+            "ref_sha256": "eba7d17e33602d66de5772ae7d46a96e5ad8245c7594e5647b9309ce7ce0fdb5",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "WooCommerce": {
+      "pagina_oficial": "https://woocommerce.com/my-account/",
+      "documentacion": "https://developer.woocommerce.com/docs/features/mcp/",
+      "transporte_propuesto": "El MCP Adapter oficial está en vista previa y depende del rol WordPress. REST con clave Read de una tienda autorizada como alternativa de menor alcance.",
+      "observado": "La pestaña no identificó una tienda WooCommerce de laboratorio ni un pedido o SKU verificado.",
+      "accion": "Identificar la tienda Voz Lab y sus IDs de pedido y producto, con acceso Read acotado.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Verificación o acuerdo"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "5d3c8dd21ec9551957ddfec2e75420c4627da4d5f113dbb34f43971bd89616b5",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "4a8bbc9e57d34a3923485f77958af0c3dcda8c3128a7335fdbb4abf2d998f503",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Pedido en proceso · stock de la referencia: 8 unidades"
+          },
+          "draft": {
+            "ref_sha256": "80add7a103209c3099fe70917e8e65b058f369de9183a9ca46d17b2e2b40697c",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "Pipedrive": {
+      "pagina_oficial": "https://pipedrive.readme.io/docs/developer-sandbox-account",
+      "documentacion": "https://support.pipedrive.com/en/article/mcp",
+      "transporte_propuesto": "MCP respeta el rol asociado; REST con leads:read cuando no se pueda limitar el rol y la concesión MCP al prospecto de laboratorio.",
+      "observado": "Dashboard y Projects disponibles. Quedó sin identificar un entorno de desarrollo y un prospecto de Voz Lab.",
+      "accion": "Abrir el sandbox de desarrollo existente y fijar un prospecto por ID y referencia exacta con leads:read.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Dashboard",
+          "Projects",
+          "Settings",
+          "home"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "af80c741be6c6b098093a4a569bb184b9fbb0b2f02cc83b17001b566c229cdcc",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "c3c1821cd843d5bf9c4922a570fd6b2c520cfeb070f1595980dc48dcef7e6636",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Prospecto de prueba encontrado"
+          },
+          "draft": {
+            "ref_sha256": "ea904ba7805ca00edf2cbe118e5f209d2ba23c599068773bc6a44c961d0fc8a1",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "Freshdesk": {
+      "pagina_oficial": "https://www.freshworks.com/login/",
+      "documentacion": "https://support.freshdesk.com/support/solutions/articles/50000014411-freshworks-mcp-security",
+      "transporte_propuesto": "MCP con rol efectivo de solo lectura si puede verificarse. API de lectura por ID como alternativa con agente de pruebas limitado.",
+      "observado": "Dashboard visible, sin un tenant de laboratorio y un ticket sintético identificados en la inspección.",
+      "accion": "Identificar el tenant de prueba y su ticket sintético con un agente limitado a lectura.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Dashboard"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "0284114a5fa9798b13816cbab8a6692c8a909db8652a7b8f1a6f2b7a0e4534c7",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "c5768e79f94f91ea661dda68afc033cdd2b4f7b57f8531ba5025073718ca2cd1",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Caso de prueba abierto"
+          },
+          "draft": {
+            "ref_sha256": "ffeed3814928a59a65731f778e0c8c472d7f56968c15d3be27d9a3eab0bff6d1",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "Intercom": {
+      "pagina_oficial": "https://app.intercom.com/",
+      "documentacion": "https://developers.intercom.com/docs/guides/mcp",
+      "transporte_propuesto": "REST con lectura de contactos y conversaciones. El MCP documenta permisos adicionales, incluida escritura de artículos.",
+      "observado": "La pestaña identificada seguía en una ruta de autenticación. Quedó sin verificar un workspace de desarrollo.",
+      "accion": "Abrir el workspace de laboratorio existente y vincular solo lectura de un contacto y su conversación sintética.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "autenticación",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Home",
+          "Integrations",
+          "Settings",
+          "Verificación o acuerdo"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "848aa5e37d86017a3c5dd7ec0359e33bf0823d8c6848b51f0956be0a574193b7",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "622d1c0aea52bb06ecb5351c8749b3fa7853bb55753472d736a173f9dc8860bb",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Contacto de prueba · conversación abierta"
+          },
+          "draft": {
+            "ref_sha256": "0d5ca435a47160abf55a7638e993dc8dd311991e0f6b1b8f140d7ebef29172a9",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    }
+  }
+}
