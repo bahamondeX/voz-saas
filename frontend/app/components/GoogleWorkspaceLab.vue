@@ -26,6 +26,7 @@ type Run = {
   result?: string;
   providerFixture?: boolean;
   localPreviewOnly?: boolean;
+  googleConfirmation?: string;
   deliveryStatus?: "pending_approval";
   status: string;
   revision: number;
@@ -106,14 +107,17 @@ async function prepare(card: Card) {
     reviewEl.value?.focus();
   });
 }
-async function execute(action: "execute" | "reconcile" = "execute") {
+async function execute(
+  action: "execute" | "reconcile" = "execute",
+  googleDecision?: "allow_once" | "deny",
+) {
   const p = proposal.value;
   if (!p) return;
   await perform(async () => {
     try {
       const result = await api<Run>(
         base + "/" + encodeURIComponent(p.id) + "/" + action,
-        { body: { confirm: true } },
+        { body: { confirm: true, ...(googleDecision ? { googleDecision } : {}) } },
       );
       proposal.value = result;
       await refresh();
@@ -134,6 +138,8 @@ const previewTitle = computed(
 );
 const statusText: Record<string, string> = {
   pending: "Pendiente de confirmar",
+  provider_confirmation: "Pendiente de confirmación de Gmail",
+  denied: "Rechazada",
   done: "Completada",
   review: "Resultado incierto",
   executing: "En curso",
@@ -353,6 +359,20 @@ function labStatus(run: Run) {
           >
             {{ proposal.tool === "mail_reply" ? "Guardar borrador sin enviar" : "Confirmar operación" }}
           </button>
+          <section
+            v-if="proposal.status === 'provider_confirmation' && proposal.googleConfirmation"
+            aria-label="Confirmación adicional de Gmail"
+          >
+            <h4>Gmail solicita confirmación</h4>
+            <p>Gmail oficial · Guardar borrador privado, sin enviar.</p>
+            <p>{{ proposal.googleConfirmation }}</p>
+            <button class="button outline small" :disabled="busy" @click="execute('execute', 'deny')">
+              No permitir
+            </button>
+            <button class="button primary small" :disabled="busy" @click="execute('execute', 'allow_once')">
+              Permitir una vez
+            </button>
+          </section>
           <p v-if="proposal.result" class="lab-result">
             Resultado · {{ proposal.result }}
           </p>
@@ -370,8 +390,8 @@ function labStatus(run: Run) {
               · {{ labStatus(r) }} {{ r.result }}
               <button
                 v-if="
-                  r.tool === 'create' &&
-                  ['review', 'executing'].includes(r.status)
+                  (r.tool === 'create' && ['review', 'executing'].includes(r.status)) ||
+                  r.status === 'provider_confirmation'
                 "
                 class="text-link"
                 @click="
@@ -379,7 +399,7 @@ function labStatus(run: Run) {
                   nextTick(() => reviewEl?.focus());
                 "
               >
-                Revisar documento
+                {{ r.status === "provider_confirmation" ? "Revisar confirmación de Gmail" : "Revisar documento" }}
               </button>
             </li>
           </ul>

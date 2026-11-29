@@ -35,7 +35,11 @@ def main():
                         help="Opt into a fresh Gmail read-only grant for an inventoried synthetic thread.")
     parser.add_argument("--gmail-readonly", action="store_true",
                         help="Read the pinned Gmail thread without granting draft or send capability.")
+    parser.add_argument("--gmail-mcp-draft", action="store_true",
+                        help="Use only the standard Google MCP endpoint and draft-create Gmail scope.")
     args = parser.parse_args()
+    if args.gmail_mcp_draft and (args.gmail_readonly or not args.gmail_thread_acceptance):
+        parser.error("--gmail-mcp-draft requires --gmail-thread-acceptance without --gmail-readonly")
     if args.gmail_readonly and not args.gmail_thread_acceptance:
         parser.error("--gmail-readonly requires --gmail-thread-acceptance")
     if args.gmail_thread_acceptance and not args.workspace_acceptance:
@@ -127,6 +131,7 @@ def main():
         backend.update(
             ACCEPTANCE_GMAIL_THREAD_CONSENT="true",
             ACCEPTANCE_GMAIL_READONLY=str(args.gmail_readonly).lower(),
+            ACCEPTANCE_GMAIL_MCP_DRAFT=str(args.gmail_mcp_draft).lower(),
             ACCEPTANCE_GMAIL_THREAD=gmail["threadId"],
             ACCEPTANCE_GMAIL_ANCHOR=gmail["messageId"],
             ACCEPTANCE_GMAIL_CASE=gmail["case"],

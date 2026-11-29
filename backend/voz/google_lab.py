@@ -16,15 +16,17 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from .actions import Action, Approval, availability, execute_reviewed_action, google_calendar_id
-from .auth import connection_token, workspace_lab_consent
+from .auth import GOOGLE_IDENTITY_SCOPES, connection_token, workspace_lab_consent, workspace_lab_scopes
 from .config import settings
 from .db import Connection, Operation, User, Workspace, get_db
-from .google_lab_reads import doc_case, sheet_case
 from .google_lab_calendar import MAINTENANCE, maintenance
 from .google_lab_calendar import source as calendar_source
-from .google_lab_gmail import MAIL_TOOLS, fixture_signature, run_pinned
+from .google_lab_gmail import MAIL_TOOLS, fixture_signature, pinned_anchor, run_pinned
+from .google_lab_gmail_mcp import DRAFT_SCOPE, Challenge
+from .google_lab_gmail_mcp import draft as mcp_draft
+from .google_lab_reads import doc_case, sheet_case
 from .providers import remote
-from .security import current_user
+from .security import current_user, seal, unseal
 from .workspaces import lock_draft, simulated_providers
 
 router = APIRouter(prefix="/api/v1/studio/google-lab")
@@ -92,6 +94,7 @@ class Request(BaseModel):
 class Confirm(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirm: Literal[True]
+    googleDecision: Literal["allow_once", "deny"] | None = None
 
 
 def lab_workspace(db, user, fixture):
@@ -134,10 +137,18 @@ def targets(wid, mode):
     }
 
 
+def tool_scope(tool):
+    if tool == "mail_reply" and settings().acceptance_gmail_mcp_draft:
+        return DRAFT_SCOPE.removeprefix(PREFIX)
+    return TOOLS[tool][3]
+
+
 def grant(db, wid, tool):
-    required = PREFIX + TOOLS[tool][3]
+    required = PREFIX + tool_scope(tool)
     accepted = {required}
-    if settings().acceptance_gmail_readonly and required == PREFIX + "gmail.compose":
+    if (
+        settings().acceptance_gmail_readonly or settings().acceptance_gmail_mcp_draft
+    ) and required == PREFIX + "gmail.compose":
         raise HTTPException(403, "Gmail está limitado a leer el hilo de prueba.")
     if tool in MAIL_TOOLS:
         if not workspace_lab_consent(settings()) or not settings().acceptance_gmail_thread_consent:
@@ -146,7 +157,12 @@ def grant(db, wid, tool):
             select(Connection).where(Connection.workspace_id == wid, Connection.provider == "calendar")
         )
         required_scopes = {PREFIX + "gmail.readonly", required}
-        if not row or not required_scopes <= set(row.scopes.split()):
+        scopes = set(row.scopes.split()) if row else set()
+        if not required_scopes <= scopes:
+            raise HTTPException(403, "Falta consentimiento específico para el Gmail de laboratorio.")
+        if settings().acceptance_gmail_mcp_draft and scopes - GOOGLE_IDENTITY_SCOPES != workspace_lab_scopes(
+            settings()
+        ):
             raise HTTPException(403, "Falta consentimiento específico para el Gmail de laboratorio.")
         return "calendar"
     if tool in {"book", "availability", *MAINTENANCE}:
@@ -206,7 +222,7 @@ def snapshot(db, wid):
     mode = data["draft"]["mode"]
     pins = targets(wid, mode)
     cards = []
-    for tool, (service, label, key, scope) in TOOLS.items():
+    for tool, (service, label, key, _) in TOOLS.items():
         try:
             destination(db, wid, mode, tool, preview=True)
             reason = ""
@@ -218,7 +234,7 @@ def snapshot(db, wid):
                 "service": service,
                 "label": label,
                 "target": pins.get(key, ""),
-                "scope": scope,
+                "scope": tool_scope(tool),
                 "blocked": reason,
                 "writes": tool not in READS,
             }
@@ -331,6 +347,8 @@ def prepare(
         if draft["mode"] == "real" and settings().acceptance_gmail_readonly:
             data["localPreviewOnly"] = True
     if body.tool in MAIL_TOOLS and draft["mode"] == "real":
+        if body.tool == "mail_reply" and settings().acceptance_gmail_mcp_draft:
+            data["mailTransport"] = "gmail_mcp_draft"
         data["mailFixture"] = fixture_signature(settings(), draft["case"])
         if body.tool == "mail_reply":
             data["change"] = "Asunto · " + settings().acceptance_gmail_subject + "\n" + data["change"]
@@ -346,7 +364,7 @@ def prepare(
             Operation.workspace_id == wid,
             Operation.kind == "google-lab-run",
             Operation.id.startswith(prefix),
-            Operation.status.in_(("executing", "review", "done")),
+            Operation.status.in_(("executing", "review", "done", "provider_confirmation", "denied")),
         )
     )
     if earlier:
@@ -495,7 +513,12 @@ async def real(db, wid, data, key):
         )
         data["calendarEventId"] = confirmation["eventId"]
         return "Evento · " + confirmation["eventId"]
-    token = await connection_token(db, wid, grant(db, wid, tool))
+    exact_scopes = (
+        workspace_lab_scopes(settings())
+        if tool in MAIL_TOOLS and settings().acceptance_gmail_mcp_draft
+        else None
+    )
+    token = await connection_token(db, wid, grant(db, wid, tool), exact_scopes=exact_scopes)
     headers = {"Authorization": "Bearer " + token}
     if tool in MAINTENANCE:
         return await maintenance(db, wid, data, key, headers)
@@ -633,6 +656,35 @@ async def real(db, wid, data, key):
     return data["change"] + " · " + target
 
 
+def mcp_state_key(key):
+    return "gmail-mcp:" + hashlib.sha256(key.encode()).hexdigest()
+
+
+async def provider_draft(db, wid, data, *, pending, decision):
+    token = await connection_token(
+        db, wid, grant(db, wid, "mail_reply"), exact_scopes=workspace_lab_scopes(settings())
+    )
+    if pending is None:
+        thread, anchor, _, recipient, subject, _, _ = await pinned_anchor(
+            settings(), data, {"Authorization": "Bearer " + token}
+        )
+        args = {
+            "to": [recipient],
+            "subject": subject,
+            "body": data["change"].split("\n\n", 1)[1],
+            "replyToMessageId": anchor,
+            "includeSignature": False,
+        }
+        return await mcp_draft(args, token, thread), args, thread
+    return (
+        await mcp_draft(
+            pending["args"], token, pending["thread"], request_state=pending["state"], decision=decision
+        ),
+        pending["args"],
+        pending["thread"],
+    )
+
+
 @router.post("/{key}/execute")
 async def execute(
     key: str,
@@ -650,7 +702,17 @@ async def execute(
         return {"id": key, "status": row.status, **data}
     if data.get("localPreviewOnly"):
         raise HTTPException(403, "Esta respuesta solo se ha preparado en Studio.")
-    if row.status != "pending":
+    continuing = row.status == "provider_confirmation"
+    mcp = data.get("mailTransport") == "gmail_mcp_draft"
+    if (
+        data["mode"] == "real"
+        and data["tool"] == "mail_reply"
+        and mcp != settings().acceptance_gmail_mcp_draft
+    ):
+        raise HTTPException(409, "Cambió el transporte aprobado de Gmail.")
+    if bool(body.googleDecision) != continuing or (continuing and not mcp):
+        raise HTTPException(409, "La aprobación explícita de Google corresponde solo a su propia tarjeta.")
+    if row.status not in {"pending", "provider_confirmation"}:
         raise HTTPException(409, "Resultado incierto. Revisa el proveedor antes de repetir.")
     if (
         row.expires <= datetime.now(UTC).timestamp()
@@ -665,6 +727,19 @@ async def execute(
         and data["calendarSource"] != calendar_source(db, wid, data, write_prefix)
     ):
         raise HTTPException(409, "La reserva cambió. Prepara otra revisión.")
+    pending = None
+    secret = None
+    if continuing:
+        secret = db.get(Operation, mcp_state_key(key))
+        if (
+            not secret
+            or secret.workspace_id != wid
+            or secret.kind != "google-lab-mcp-state"
+            or secret.expires <= datetime.now(UTC).timestamp()
+            or fixture_signature(settings(), data["case"]) != data["mailFixture"]
+        ):
+            raise HTTPException(409, "La aprobación del proveedor venció o cambió de contexto.")
+        pending = unseal(secret.data)
     if data["mode"] == "simulation":
         result = simulated(db, wid, data, key)
     else:
@@ -673,22 +748,61 @@ async def execute(
             data["driveOperation"] = hashlib.sha256(key.encode()).hexdigest()
         claimed = db.execute(
             update(Operation)
-            .where(Operation.id == key, Operation.status == "pending")
+            .where(
+                Operation.id == key,
+                Operation.status == ("provider_confirmation" if continuing else "pending"),
+            )
             .values(status="executing", data=json.dumps(data))
         ).rowcount
         if not claimed:
             raise HTTPException(409, "La operación ya está en curso.")
+        if secret is not None:
+            db.delete(secret)
         db.commit()
         try:
-            result = await real(db, wid, data, key)
+            if mcp:
+                result, args, thread = await provider_draft(
+                    db, wid, data, pending=pending, decision=body.googleDecision
+                )
+                if isinstance(result, Challenge):
+                    row.status = "provider_confirmation"
+                    row.expires = min(row.expires, int(datetime.now(UTC).timestamp()) + 300)
+                    data["googleConfirmation"] = result.message
+                    row.data = json.dumps(data)
+                    db.add(
+                        Operation(
+                            id=mcp_state_key(key),
+                            workspace_id=wid,
+                            kind="google-lab-mcp-state",
+                            status="pending",
+                            expires=row.expires,
+                            data=seal({"state": result.state, "args": args, "thread": thread}),
+                        )
+                    )
+                    db.commit()
+                    return {"id": key, "status": row.status, **data}
+                data.pop("googleConfirmation", None)
+                if result is None:
+                    row.status = "denied"
+                    data["result"] = "Guardado rechazado · no enviado"
+                    row.data = json.dumps(data)
+                    db.commit()
+                    return {"id": key, "status": row.status, **data}
+                data["draftReference"] = result
+                result = "Borrador verificado en el hilo autorizado · no enviado"
+            else:
+                result = await real(db, wid, data, key)
         except (HTTPException, KeyError, ValueError) as exc:
             if isinstance(exc, HTTPException) and exc.status_code in (403, 409):
                 row.status = "blocked"
                 data["result"] = exc.detail
+                data.pop("googleConfirmation", None)
                 row.data = json.dumps(data)
                 db.commit()
                 raise
             row.status = "review"
+            data.pop("googleConfirmation", None)
+            row.data = json.dumps(data)
             db.commit()
             raise HTTPException(409, "Requiere revisión. Comprueba el resultado en Google.") from exc
     row.status = "done"

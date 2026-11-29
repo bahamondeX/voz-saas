@@ -16,6 +16,7 @@ from . import microsoft
 from .config import settings
 from .db import CommercePolicy, Connection, MicrosoftAccount, OAuthState, Session, User, Workspace, get_db
 from .google_lab_gmail import fixture as gmail_lab_fixture
+from .google_lab_gmail_mcp import DRAFT_SCOPE, READ_SCOPE
 from .ob_auth import bind_identity, identity_for, require_ob_user
 from .security import (
     check_password,
@@ -193,11 +194,15 @@ def workspace_lab_consent(s):
 
 
 def workspace_lab_scopes(s):
+    if s.acceptance_gmail_mcp_draft and (not s.acceptance_gmail_thread_consent or s.acceptance_gmail_readonly):
+        raise HTTPException(409, "Configura la aceptación exclusiva de borradores Gmail MCP.")
     if s.acceptance_gmail_thread_consent:
         gmail_lab_fixture(s)  # Do not request the Gmail grant without a valid private fixture.
-        scopes = GOOGLE_LAB_WORKSPACE_SCOPES | {"https://www.googleapis.com/auth/gmail.readonly"}
-        if s.acceptance_gmail_readonly:
+        scopes = GOOGLE_LAB_WORKSPACE_SCOPES | {READ_SCOPE}
+        if s.acceptance_gmail_readonly or s.acceptance_gmail_mcp_draft:
             scopes.discard("https://www.googleapis.com/auth/gmail.compose")
+        if s.acceptance_gmail_mcp_draft:
+            scopes.add(DRAFT_SCOPE)
         return scopes
     return GOOGLE_LAB_WORKSPACE_SCOPES
 
@@ -597,7 +602,15 @@ async def oauth_callback(
     return response
 
 
-async def connection_token(db: DB, workspace_id: str, provider: str):
+def verify_effective_scope(token_data, expected):
+    if expected is None or "scope" not in token_data:
+        return
+    scope = token_data["scope"]
+    if not isinstance(scope, str) or set(scope.split()) - GOOGLE_IDENTITY_SCOPES != expected:
+        raise HTTPException(403, "Google cambió los permisos del laboratorio.")
+
+
+async def connection_token(db: DB, workspace_id: str, provider: str, *, exact_scopes=None):
     row = db.scalar(
         select(Connection)
         .where(Connection.workspace_id == workspace_id, Connection.provider == provider)
@@ -605,7 +618,10 @@ async def connection_token(db: DB, workspace_id: str, provider: str):
     )
     if not row:
         raise HTTPException(409, "Conecta primero la herramienta desde el panel.")
+    if exact_scopes is not None and set(row.scopes.split()) - GOOGLE_IDENTITY_SCOPES != exact_scopes:
+        raise HTTPException(403, "La autorización no tiene los permisos exactos del laboratorio.")
     tokens = unseal(row.tokens)
+    verify_effective_scope(tokens, exact_scopes)
     if row.expires > time.time() + 90:
         return tokens["access_token"]
     if not tokens.get("refresh_token"):
@@ -624,6 +640,7 @@ async def connection_token(db: DB, workspace_id: str, provider: str):
     if response.status_code != 200:
         raise HTTPException(409, "La autorización venció. Vuelve a conectar la herramienta.")
     refreshed = response.json()
+    verify_effective_scope(refreshed, exact_scopes)
     tokens.update(refreshed)
     row.tokens = seal(tokens)
     row.expires = int(time.time()) + int(refreshed.get("expires_in", 3600))

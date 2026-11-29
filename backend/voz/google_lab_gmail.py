@@ -107,7 +107,7 @@ async def verify_body(thread, anchor, case, headers):
         raise ValueError("La referencia no coincide con el mensaje de prueba.")
 
 
-async def run_pinned(settings, tool, data, headers):
+async def pinned_anchor(settings, data, headers):
     thread, anchor, case, recipient, expected_subject = fixture(settings)
     if data["mailFixture"] != fixture_signature(settings, data["case"]):
         raise HTTPException(409, "Cambió el hilo de Gmail aprobado.")
@@ -140,6 +140,11 @@ async def run_pinned(settings, tool, data, headers):
         or [address.casefold() for _, address in getaddresses([fields["from"]])] != [recipient.casefold()]
     ):
         raise HTTPException(403, "El asunto o remitente no corresponde al mensaje de laboratorio.")
+    return thread, anchor, case, recipient, subject, message_id, selected[0].get("sizeEstimate")
+
+
+async def run_pinned(settings, tool, data, headers):
+    thread, anchor, case, recipient, subject, message_id, size = await pinned_anchor(settings, data, headers)
     if tool == "mail_thread":
         # Search by exact Message-ID. Drop all other IDs and never fetch their contents.
         query = urlencode(
@@ -157,7 +162,6 @@ async def run_pinned(settings, tool, data, headers):
             or matches.get("threads") != [{"id": thread}]
         ):
             raise ValueError("La búsqueda no identificó un único hilo autorizado.")
-        size = selected[0].get("sizeEstimate")
         if type(size) is not int or not 0 < size <= MESSAGE_LIMIT:
             raise ValueError("El mensaje de prueba excede el tamaño permitido.")
         await verify_body(thread, anchor, case, headers)
