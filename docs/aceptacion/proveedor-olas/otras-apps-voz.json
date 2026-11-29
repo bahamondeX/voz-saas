@@ -1,0 +1,104 @@
+{
+  "base": "72962d99a19038a73cc3241b03ea09ade22030cd",
+  "momento_lima": "2026-11-29T06:34:53-05:00",
+  "navegador": "Chrome activo. Rutas oficiales y controles de accesibilidad.",
+  "revisadas_en_navegador": 9,
+  "rechazadas_antes_de_ejecutar": 3,
+  "lecturas_reales_nuevas": 0,
+  "credenciales_emitidas": 0,
+  "recursos_creados": 0,
+  "acuerdos_aceptados": 0,
+  "gate_previo": {
+    "commit": "b1a5757",
+    "casos_aprobados": 81
+  },
+  "resultados": {
+    "Notion": {
+      "paso": "Abrí Search desde la aplicación autenticada y consulté Voz Lab. La pantalla mostró No results.",
+      "bloqueo": "No apareció la página padre de laboratorio.",
+      "accion": "Abrir directamente la página padre privada de Voz Lab para confirmar el destino antes de vincular el permiso de lectura.",
+      "url": "https://app.notion.com/",
+      "lectura_real_desde_studio": false
+    },
+    "Linear": {
+      "paso": "Entré en API keys y abrí Workspace. El panel mostró Team. El control Team no expuso un destino inequívoco para seleccionar el equipo de pruebas.",
+      "bloqueo": "Falta confirmar el equipo aislado Voz Lab antes de emitir una clave acotada.",
+      "accion": "Abrir el equipo de laboratorio y su panel Security & access.",
+      "url": "https://linear.app/settings/api",
+      "lectura_real_desde_studio": false
+    },
+    "Airtable": {
+      "paso": "Abrí el formulario PAT y el selector Add a base. Se mostró All current and future bases, sin una base Voz Lab identificable.",
+      "bloqueo": "Falta una base de laboratorio seleccionable para acotar data.records:read.",
+      "accion": "Abrir la base privada Voz Lab para fijarla en el selector.",
+      "url": "https://airtable.com/create/tokens",
+      "lectura_real_desde_studio": false
+    },
+    "Asana": {
+      "paso": "Abrí My apps y New app. El formulario OAuth mostró I agree y Terms. El formulario quedó sin guardar.",
+      "bloqueo": "La creación requiere aceptar los términos o reutilizar una app OAuth de laboratorio ya autorizada.",
+      "accion": "Abrir la app de laboratorio existente o revisar los términos directamente en My apps.",
+      "url": "https://app.asana.com/0/my-apps",
+      "lectura_real_desde_studio": false
+    },
+    "Calendly": {
+      "paso": "Abrí Scheduling → Event types e introduje Voz Lab en la búsqueda de tipos de evento. No apareció un tipo de evento de laboratorio identificable.",
+      "bloqueo": "Falta fijar el tipo de evento y la cita sintética a los que limitar la lectura.",
+      "accion": "Abrir el tipo de evento y la cita de prueba de Voz Lab en el perfil activo.",
+      "url": "https://calendly.com/event_types/user/me",
+      "lectura_real_desde_studio": false
+    },
+    "Zoom": {
+      "paso": "Resolví la ambigüedad de accesibilidad seleccionando los controles visibles Develop y Manage por separado. El resultado volvió a App Marketplace sin exponer Build App ni una app de Voz Lab verificable.",
+      "bloqueo": "La sesión no dejó accesible un panel de desarrollo con la cuenta del anfitrión de laboratorio.",
+      "accion": "Dejar abierto Marketplace → Manage en la cuenta del anfitrión de Voz Lab.",
+      "url": "https://marketplace.zoom.us/",
+      "lectura_real_desde_studio": false
+    },
+    "WooCommerce": {
+      "paso": "Abrí My Stores desde la ruta oficial. La página mostró My account y el control Email.",
+      "bloqueo": "La vista no dio acceso al wp-admin de una tienda de laboratorio.",
+      "accion": "Abrir el wp-admin autenticado de la tienda de prueba en WooCommerce → Settings → Advanced → REST API.",
+      "url": "https://woocommerce.com/my-account/my-stores/",
+      "lectura_real_desde_studio": false
+    },
+    "Pipedrive": {
+      "paso": "La revisión automática rechazó el comando que reabriría este proveedor antes de ejecutarlo.",
+      "bloqueo": "La revisión consideró que la ola estaba cerrada y que reabrirla excedía el alcance vigente.",
+      "accion": "Autorizar expresamente reabrir el sandbox Pipedrive en Chrome para verificar Voz Lab.",
+      "url": "https://app.pipedrive.com/settings/api",
+      "rechazo_revision_automatica": true,
+      "lectura_real_desde_studio": false
+    },
+    "Freshdesk": {
+      "paso": "La revisión automática rechazó el comando que reabriría este proveedor antes de ejecutarlo.",
+      "bloqueo": "La revisión consideró que la ola estaba cerrada y que reabrirla excedía el alcance vigente.",
+      "accion": "Autorizar expresamente reabrir Freshdesk en Chrome para verificar el tenant de pruebas Voz Lab.",
+      "url": "https://www.freshworks.com/login/",
+      "rechazo_revision_automatica": true,
+      "lectura_real_desde_studio": false
+    },
+    "Intercom": {
+      "paso": "La revisión automática rechazó el comando que reabriría este proveedor antes de ejecutarlo.",
+      "bloqueo": "La revisión consideró que la ola estaba cerrada y que reabrirla excedía el alcance vigente.",
+      "accion": "Autorizar expresamente reabrir Intercom en Chrome para verificar el workspace de desarrollo Voz Lab.",
+      "url": "https://app.intercom.com/",
+      "rechazo_revision_automatica": true,
+      "lectura_real_desde_studio": false
+    },
+    "QuickBooks Online": {
+      "paso": "Abrí Sandbox companies. Tras cargar, el panel My Hub mostró Review the Terms.",
+      "bloqueo": "La revisión de términos sigue siendo el paso anterior a la empresa sandbox.",
+      "accion": "Revisar el acuerdo directamente en Intuit y, si procede, abrir la empresa sandbox existente.",
+      "url": "https://developer.intuit.com/app/developer/sandbox",
+      "lectura_real_desde_studio": false
+    },
+    "DocuSign": {
+      "paso": "Abrí account-d.docusign.com. Un intento de Log in mostró Password is required. Enfoqué después el campo seguro y busqué la sugerencia nativa. Chrome no ofreció un menú de autocompletado identificable.",
+      "bloqueo": "La cuenta demo aún requiere completar el acceso antes de llegar a Apps & Keys.",
+      "accion": "Iniciar sesión directamente en el entorno demo y dejar Apps & Keys abierto.",
+      "url": "https://account-d.docusign.com/",
+      "lectura_real_desde_studio": false
+    }
+  }
+}
