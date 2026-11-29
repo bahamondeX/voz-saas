@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .b2b_connectors import ConnectorFailure
+from .catalog_cases import NO_MATCH
 from .config import settings
 from .crm_connectors import CATALOG_BATCHES, Case, Provider, fixture_result, lookup
 from .db import Operation, Workspace, get_db
@@ -133,7 +134,10 @@ def prepare(source_id: str, lab=Depends(scope), db: Session = Depends(get_db)):
     key = row.id + ":draft"
     if draft := db.get(Operation, key):
         return public(draft)
-    changes = [{"target": target, "proposal": proposal} for target, proposal in CHANGES[data["provider"]]]
+    proposals = CHANGES[data["provider"]]
+    if data["provider"] == "Linear" and data["outcome"] == NO_MATCH:
+        proposals = [("Equipo del caso", "Proponer una nueva incidencia para la referencia consultada.")]
+    changes = [{"target": target, "proposal": proposal} for target, proposal in proposals]
     draft = Operation(
         id=key,
         workspace_id=row.workspace_id,

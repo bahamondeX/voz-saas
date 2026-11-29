@@ -6,10 +6,10 @@ import pytest
 from test_crm_lab import prepare, read, setup_lab
 from test_platform import account, env  # noqa: F401
 
-from voz import catalog_agenda, catalog_work
+from voz import catalog_agenda, catalog_cases, catalog_work
 from voz.b2b_connectors import ConnectorFailure
 
-PROVIDERS = [*catalog_agenda.CHANGES, *catalog_work.CHANGES]
+PROVIDERS = [*catalog_agenda.CHANGES, *catalog_work.CHANGES, *catalog_cases.CHANGES]
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
@@ -50,4 +50,21 @@ def test_airtable_request_cannot_reference_another_item():
     with pytest.raises(ConnectorFailure):
         catalog_work.inventory_status(
             "ref", {"Reference": "ref", "Units": 4}, {"Reference": "ref", "Inventory": ["other"]}, "item"
+        )
+
+
+@pytest.mark.parametrize(
+    "count, expected", [(0, "Sin coincidencias"), (1, "Una coincidencia"), (2, "Varias coincidencias")]
+)
+def test_linear_duplicate_cardinality(count, expected):
+    item = {"title": "case", "team": {"id": "lab"}, "state": {"type": "started"}}
+    assert catalog_cases.issue_status(
+        "case", "lab", {"nodes": [item] * count, "pageInfo": {"hasNextPage": False}}
+    ).startswith(expected)
+
+
+def test_docusign_rejects_foreign_template():
+    with pytest.raises(ConnectorFailure):
+        catalog_cases.signature_status(
+            "fixture", {"emailSubject": "fixture", "status": "signed"}, {"name": "other"}
         )

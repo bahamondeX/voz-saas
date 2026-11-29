@@ -7,7 +7,7 @@ from uuid import UUID
 import httpx
 from pydantic import Field
 
-from . import catalog_agenda, catalog_work
+from . import catalog_agenda, catalog_cases, catalog_work
 from .b2b_connectors import ConnectorFailure, Grant, provider_request
 from .retail_connectors import Strict
 
@@ -24,6 +24,8 @@ Provider = Literal[
     "Notion",
     "Airtable",
     "Asana",
+    "Linear",
+    "DocuSign",
 ]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,60}$")]
 Ref = Annotated[str, Field(pattern=r"^VOZ-LAB-[A-Za-z0-9-]{4,60}$")]
@@ -60,6 +62,8 @@ class Case(Strict):
     notion: catalog_work.Notion | None = None
     airtable: catalog_work.Airtable | None = None
     asana: catalog_work.Asana | None = None
+    linear: catalog_cases.Linear | None = None
+    docusign: catalog_cases.DocuSign | None = None
     calendly: catalog_agenda.Calendly | None = None
     zoom: catalog_agenda.Zoom | None = None
     woocommerce: catalog_agenda.WooCommerce | None = None
@@ -164,7 +168,7 @@ FIXTURES = {
 }
 
 
-CATALOG_BATCHES = (catalog_agenda, catalog_work)
+CATALOG_BATCHES = (catalog_agenda, catalog_work, catalog_cases)
 for batch in CATALOG_BATCHES:
     READERS.update(batch.READERS)
 
