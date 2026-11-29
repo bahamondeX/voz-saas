@@ -1,0 +1,71 @@
+{
+  "hito": "Fase 1B · Shopify",
+  "commit_probado": "89aa452f563f4b40e5f2a59a3b74054528b1c378",
+  "fecha_lectura_utc": "2026-11-29T02:12:41+00:00",
+  "tienda": "voz-lab-studio-1b.myshopify.com",
+  "app": "Voz Lab Pedidos 1B",
+  "scope": "read_orders",
+  "acceso_protegido_desarrollo": {
+    "nivel": 1,
+    "motivo": "Atención al cliente",
+    "campos_nivel_2_solicitados": 0
+  },
+  "preparacion_en_shopify_admin": {
+    "borrador": "#D11",
+    "pedido": "#1001",
+    "referencia_sintetica": "VOZ-LAB-1B-20261128",
+    "id_proveedor_sha256": "5302ee81155ed770a226f82bb56ac406d738f1a6d408abdccdf37ee96f69ab9d",
+    "pasarela": "Pasarela de pago de prueba",
+    "importe_simulado": {
+      "moneda": "USD",
+      "unidades_menores": 200
+    },
+    "importe_real_cobrado": 0,
+    "estado_de_pago": "Pagado (prueba)",
+    "articulo_fisico": false,
+    "correo_o_telefono_de_cliente_introducido": false,
+    "factura_o_confirmacion_solicitada": false,
+    "aviso_de_nuevo_pedido_al_personal_durante_la_prueba": false,
+    "aviso_restaurado_al_valor_inicial": true,
+    "pedidos_visibles_antes": 0,
+    "pedidos_distintos_visibles_despues": 1
+  },
+  "consulta_en_studio": {
+    "origen": "Probar · sesión OB Auth del propietario en Voz Lab",
+    "modo": "sandbox",
+    "estado": "Proveedor real · Completada",
+    "resultado": "Pedido de prueba · pendiente de envío",
+    "operacion_sha256": "9bdf1eb5786995b26a9c118bfed8fc2374b46f96c8b6ede1a1b9fbd7e8ae3f93",
+    "verificacion_del_proveedor": {
+      "matched_proof": true,
+      "store": {
+        "attempt": true,
+        "response": true,
+        "request_sha256": "a9de1ce162f4fba890fce77a028d29a0ce71b85ef40b660c9b14af30b75a7c5a",
+        "domain_match": true,
+        "dev": true,
+        "scope_match": true
+      },
+      "order": {
+        "attempt": true,
+        "response": true,
+        "request_sha256": "40220022b7afed2e1799fd856b03bd0b327407a039753fe3bc0a2da4323318e9",
+        "id_match": true,
+        "is_test": true,
+        "tag_match": true,
+        "fulfillment": "UNFULFILLED"
+      }
+    }
+  },
+  "devolucion": {
+    "origen": "Borrador local",
+    "estado": "Pendiente de aprobación",
+    "sent": false,
+    "operacion_sha256": "4f40a3f557af945841615afc0b5a09192b87f2546b69b73ccba4fca7f9460bfc",
+    "reembolso_emitido": false
+  },
+  "pruebas_locales": {
+    "casos_aprobados": 5,
+    "cobertura": "Tienda de desarrollo, pedido de prueba, identidad y aislamiento del segundo workspace con cero tráfico en la prueba negativa."
+  }
+}
