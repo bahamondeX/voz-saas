@@ -31,6 +31,7 @@ class Airtable(Grant):
 class Asana(Grant):
     project: str = Field(pattern=r"^[0-9]{1,32}$")
     task: str = Field(pattern=r"^[0-9]{1,32}$")
+    project_name: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 def invoice_status(ref, invoice):
@@ -93,9 +94,12 @@ async def airtable(client, g, ref):
     return inventory_status(ref, inventory["fields"], request["fields"], g.inventory)
 
 
-def project_status(ref, project, task):
-    require(project["name"] == task["name"] == ref and project["gid"] in [p["gid"] for p in task["projects"]])
+def project_status(ref, project, task, project_name=None):
+    require(project["name"] == (project_name or ref) and task["name"] == ref)
+    require(project["gid"] in [p["gid"] for p in task["projects"]])
     require(type(task["completed"]) is bool)
+    if project_name is not None:
+        return "Proyecto verificado · tarea " + ("completada" if task["completed"] else "pendiente")
     label = {
         "on_track": "en plazo",
         "at_risk": "en riesgo",
@@ -114,17 +118,17 @@ async def asana(client, g, ref):
             root + "projects/" + g.project,
             g,
             scopes,
-            params={"opt_fields": "name,current_status_update.status_type"},
+            params={"opt_fields": "name" if g.project_name else "name,current_status_update.status_type"},
         )
     )["data"]
-    require(project["gid"] == g.project and project["name"] == ref)
+    require(project["gid"] == g.project and project["name"] == (g.project_name or ref))
     task = (
         await get(
             client, root + "tasks/" + g.task, g, scopes, params={"opt_fields": "name,completed,projects.gid"}
         )
     )["data"]
     require(task["gid"] == g.task)
-    return project_status(ref, project, task)
+    return project_status(ref, project, task, g.project_name)
 
 
 def fixture(provider, ref):
