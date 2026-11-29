@@ -8,7 +8,7 @@ or retrieve, display, or store arbitrary contact/ticket/chat content.
 
 | Provider | Exercise | Transport and minimum grant |
 | --- | --- | --- |
-| HubSpot | Look up exactly one designated contact; verify its ID | [Official remote MCP](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server) through Streamable HTTP; read-only contact grant `crm.objects.contacts.read`. The tool and input schema must pass the server discovery check before invocation. |
+| HubSpot | Look up exactly one designated contact; verify its ID | [Official Contacts API](https://developers.hubspot.com/docs/api-reference/crm-contacts-v3/guide) with a service key issued in the pinned sandbox and only `crm.objects.contacts.read`. |
 | Zendesk | Look up the designated synthetic support ticket | [Official Tickets API](https://developer.zendesk.com/api-reference/ticketing/tickets/tickets/) with an OAuth token limited to `tickets:read`. [Zendesk Bridge](https://support.zendesk.com/hc/en-us/articles/11400026079130-Connecting-external-AI-agents-to-the-Zendesk-MCP-server-or-Zendesk-AI-agents-EAP) is early access and not assumed available. |
 | Slack | Verify the designated channel exists, belongs to the workspace, is accessible to the installed member, is active and non-shared | The [official MCP inventory](https://docs.slack.dev/ai/slack-mcp-server/#slack-mcp-server-features) documents channel search/list/history, but not a metadata-only lookup restricted to one exact channel. Use official [conversations.info](https://docs.slack.dev/reference/methods/conversations.info/) and `channels:read`, no history or write scopes. |
 | Slack | Prepare and approve a local escalation draft from a completed case | No Slack send or write grant in Phase 1A. Approving the demo persists a local transition without posting. Future sending needs separate design, a dedicated write grant, exact target/body confirmation and no blind retries. |
@@ -22,9 +22,7 @@ cannot read or approve these receipts.
 ## Real-provider acceptance
 
 Only use dedicated free sandbox/developer accounts with non-PII fixture records.
-Do not reuse live organizational connectors. Verify the HubSpot connector and
-grant with its OAuth PKCE flow and the actual server's tools/list; provider
-tool contracts are tested with fixtures here and are not yet verified live.
+Do not reuse live organizational connectors. Verify the service key’s portal and sole scope in the HubSpot installation before binding it to the workspace.
 Keep app credentials, admin contact information and refresh tokens out of this
 application test. Provide only short-lived read tokens with independently
 verified grants using a private mode-0600 local `.env` or injected secret
@@ -33,7 +31,7 @@ environment. Template (placeholders, not values):
 ```text
 STUDIO_B2B_LAB=true
 ACCEPTANCE_ENVIRONMENT=true
-ACCEPTANCE_B2B_JSON='{"workspace":"STUDIO_LAB_WORKSPACE_ID","hubspot":{"token":"PRIVATE_TEST_TOKEN","scopes":["crm.objects.contacts.read"]},"hubspot_contact":"HUBSPOT_CONTACT_NUMERIC_ID","zendesk":{"token":"PRIVATE_TEST_TOKEN","scopes":["tickets:read"]},"zendesk_subdomain":"SANDBOX_SUBDOMAIN","zendesk_ticket":"ZENDESK_TICKET_NUMERIC_ID","slack":{"token":"PRIVATE_TEST_TOKEN","scopes":["channels:read"]},"slack_channel":"SLACK_SANDBOX_CHANNEL_ID"}'
+ACCEPTANCE_B2B_JSON='{"workspace":"STUDIO_LAB_WORKSPACE_ID","hubspot_portal":"52384355","hubspot_contacts":{"portal":"52384355","token":"PRIVATE_TEST_TOKEN","scopes":["crm.objects.contacts.read"]},"hubspot_contact":"HUBSPOT_CONTACT_NUMERIC_ID","zendesk":{"token":"PRIVATE_TEST_TOKEN","scopes":["tickets:read"]},"zendesk_subdomain":"SANDBOX_SUBDOMAIN","zendesk_ticket":"ZENDESK_TICKET_NUMERIC_ID","slack":{"token":"PRIVATE_TEST_TOKEN","scopes":["channels:read"]},"slack_channel":"SLACK_SANDBOX_CHANNEL_ID"}'
 ```
 
 Each platform is read independently under a 2.5-second total request budget,
@@ -56,10 +54,3 @@ uv run --offline ruff check voz/b2b_lab.py voz/b2b_connectors.py tests/test_b2b_
 cd ../frontend
 npm run typecheck
 ```
-
-For a HubSpot MCP installation that grants the mandatory account metadata scope
-`oauth`, verify the installing portal and the full scope set with the official
-token endpoint or its introspection endpoint. Pin the designated portal in
-`hubspot_portal` and record the independently verified portal in `hubspot.portal`.
-The connector accepts the additional metadata scope only when both portal IDs
-match. It rejects additional scopes before making any provider request.

@@ -13,7 +13,7 @@ from voz.config import settings
 from voz.db import Operation
 
 BASE = "/api/v1/studio/b2b-lab"
-HUBSPOT = "https://mcp.hubspot.com/"
+HUBSPOT = "https://api.hubapi.com/crm/v3/objects/contacts/101"
 ZENDESK = "https://voz-test.zendesk.com/api/v2/tickets/101.json"
 SLACK = "https://slack.com/api/conversations.info"
 
@@ -26,7 +26,12 @@ def enable(c, *, hubspot_scope="crm.objects.contacts.read"):
         json.dumps(
             {
                 "workspace": c.get("/api/v1/state").json()["workspaceId"],
-                "hubspot": {"token": "hubspot-fake-credential", "scopes": [hubspot_scope]},
+                "hubspot_portal": "52384355",
+                "hubspot_contacts": {
+                    "portal": "52384355",
+                    "token": "hubspot-fake-credential",
+                    "scopes": [hubspot_scope],
+                },
                 "hubspot_contact": "101",
                 "zendesk": {"token": "zendesk-fake-credential", "scopes": ["tickets:read"]},
                 "zendesk_subdomain": "voz-test",
@@ -50,53 +55,10 @@ def approve(c, draft_id, confirm=True):
     return c.post(BASE + "/" + draft_id + "/approve", headers=headers(c), json={"confirm": confirm})
 
 
-def hubspot_rpc(request, *, mismatch=False):
+def hubspot_read(request):
     assert request.headers["Authorization"] == "Bearer hubspot-fake-credential"
-    body = json.loads(request.content)
-    accept = request.headers["Accept"]
-    assert accept == "application/json, text/event-stream"
-    match body["method"]:
-        case "initialize":
-            result = {"protocolVersion": "2025-06-18"}
-            return httpx.Response(
-                200,
-                headers={"Mcp-Session-Id": "lab-session"},
-                json={"jsonrpc": "2.0", "id": body["id"], "result": result},
-            )
-        case "notifications/initialized":
-            assert request.headers["Mcp-Session-Id"] == "lab-session"
-            return httpx.Response(202)
-        case "tools/list":
-            properties = {
-                "objectType": {"type": "string"},
-                "objectIds": {"type": "array", "items": {"type": "integer"}},
-                "properties": {"type": "array", "items": {"type": "string"}},
-            }
-            result = {
-                "tools": [
-                    {"name": "get_crm_objects", "inputSchema": {"type": "object", "properties": properties}}
-                ]
-            }
-            if mismatch:
-                result["tools"][0]["inputSchema"]["required"] = ["unapproved"]
-        case "tools/call":
-            assert body["params"] == {
-                "name": "get_crm_objects",
-                "arguments": {"objectType": "contacts", "objectIds": [101], "properties": ["hs_object_id"]},
-            }
-            result = {
-                "structuredContent": {
-                    "results": [{"id": "101", "properties": {"unneeded": "private hubspot content"}}]
-                }
-            }
-        case _:
-            raise AssertionError(body["method"])
-    message = {"jsonrpc": "2.0", "id": body["id"], "result": result}
-    return httpx.Response(
-        200,
-        headers={"content-type": "text/event-stream"},
-        content=("event: message\ndata: " + json.dumps(message) + "\n\n").encode(),
-    )
+    assert dict(request.url.params) == {"properties": "hs_object_id", "archived": "false"}
+    return httpx.Response(200, json={"id": "101", "archived": False})
 
 
 def slack_read(request, *, shared=False):
@@ -158,8 +120,7 @@ def test_sandbox_transport_contract_and_no_external_writes(env):
     assert a.get(BASE).json()["sandbox"] is True
     assert b.get(BASE).json()["sandbox"] is False
     with respx.mock(assert_all_called=True) as mock:
-        hubspot = mock.post(HUBSPOT).mock(side_effect=hubspot_rpc)
-        mock.delete(HUBSPOT).respond(204)
+        hubspot = mock.get(HUBSPOT).mock(side_effect=hubspot_read)
         zendesk = mock.get(ZENDESK).respond(
             200, json={"ticket": {"id": 101, "subject": "private ticket body"}}
         )
@@ -170,14 +131,14 @@ def test_sandbox_transport_contract_and_no_external_writes(env):
         assert raw.status_code == 201
         receipt = raw.json()
         assert receipt["status"] == "done"
-        assert [r["transport"] for r in receipt["receipts"]] == ["mcp", "api", "api"]
+        assert [r["transport"] for r in receipt["receipts"]] == ["api", "api", "api"]
         assert {r["provenance"] for r in receipt["receipts"]} == {"Proveedor real"}
         for forbidden in ("credential", "private ticket", "private hubspot", "secret channel", "C012345678"):
             assert forbidden not in raw.text
         draft = prepare(a, receipt["id"]).json()
         assert draft["provenance"] == "Borrador local"
         assert approve(a, draft["id"]).json()["status"] == "approved_local"
-        assert hubspot.call_count == 4 and zendesk.call_count == slack.call_count == 1
+        assert hubspot.call_count == 1 and zendesk.call_count == slack.call_count == 1
 
 
 def test_sandbox_fails_closed_on_provider_scope_drift_and_shared_channel(env):
@@ -193,19 +154,19 @@ def test_sandbox_fails_closed_on_provider_scope_drift_and_shared_channel(env):
         assert prepare(a, res["id"]).status_code == 409
 
 
-def test_unreviewed_mcp_schema_never_calls_tool(env):
+def test_unexpected_contact_id_prevents_escalation(env):
     a = account()
     enable(a)
     with respx.mock(assert_all_called=True) as mock:
-        hubspot = mock.post(HUBSPOT).mock(side_effect=lambda req: hubspot_rpc(req, mismatch=True))
-        mock.delete(HUBSPOT).respond(204)
+        hubspot = mock.get(HUBSPOT).respond(200, json={"id": "102", "archived": False})
         mock.get(ZENDESK).respond(404, json={})
         mock.get(SLACK).mock(side_effect=slack_read)
         res = read(a, "sandbox").json()
         assert res["status"] == "incomplete"
         assert res["receipts"][0]["status"] == "No completada"
         assert res["receipts"][1]["outcome"] == "Sin coincidencia"
-        assert hubspot.call_count == 3
+        assert hubspot.call_count == 1
+        assert prepare(a, res["id"]).status_code == 409
 
 
 def test_hubspot_grant_is_bound_to_verified_portal(env):
@@ -213,23 +174,22 @@ def test_hubspot_grant_is_bound_to_verified_portal(env):
     enable(client)
     settings_obj = settings()
     config = json.loads(settings_obj.acceptance_b2b_json.get_secret_value())
-    config["hubspot"].update(portal="52384355", scopes=["oauth", "crm.objects.contacts.read"])
     for target, extra_scope, allowed in (
         ("", None, False),
         ("52384354", None, False),
         ("52384355", "crm.objects.contacts.write", False),
+        ("52384355", "oauth", False),
         ("52384355", None, True),
     ):
         config["hubspot_portal"] = target
-        config["hubspot"]["scopes"] = ["oauth", "crm.objects.contacts.read"]
+        config["hubspot_contacts"]["scopes"] = ["crm.objects.contacts.read"]
         if extra_scope:
-            config["hubspot"]["scopes"].append(extra_scope)
+            config["hubspot_contacts"]["scopes"].append(extra_scope)
         settings_obj.acceptance_b2b_json = SecretStr(json.dumps(config))
         with respx.mock(assert_all_called=False) as mock:
-            hub = mock.post(HUBSPOT).mock(side_effect=hubspot_rpc)
-            mock.delete(HUBSPOT).respond(204)
+            hub = mock.get(HUBSPOT).mock(side_effect=hubspot_read)
             mock.get(ZENDESK).respond(200, json={"ticket": {"id": 101}})
             mock.get(SLACK).mock(side_effect=slack_read)
             receipt = read(client, "sandbox").json()["receipts"][0]
-            assert hub.call_count == (4 if allowed else 0)
+            assert hub.call_count == (1 if allowed else 0)
             assert (receipt["outcome"] == "Encontrado") == allowed
