@@ -59,23 +59,30 @@ async def calendly(client, grant, reference):
     root = "https://api.calendly.com/"
     kind = root + "event_types/" + str(grant.event_type)
     event_uri = root + "scheduled_events/" + str(grant.event)
-    data = await get(client, event_uri, grant, {"scheduled_events:read", "event_types:read"})
+    scopes = {"scheduled_events:read", "event_types:read"}
+    event_type = (await get(client, kind, grant, scopes))["resource"]
+    require(event_type["uri"] == kind and event_type["name"] == reference and event_type["secret"] is True)
+    data = await get(client, event_uri, grant, scopes)
     event = data["resource"]
     require(event["uri"] == event_uri and event["name"] == reference and event["event_type"] == kind)
+    booked_start = datetime.fromisoformat(event["start_time"])
+    require(booked_start.utcoffset() is not None)
     require(grant.start.utcoffset() is not None)
     start = grant.start.astimezone(UTC)
     result = await get(
         client,
         root + "event_type_available_times",
         grant,
-        {"scheduled_events:read", "event_types:read"},
+        scopes,
         params={
             "event_type": kind,
             "start_time": start.isoformat(),
             "end_time": (start + timedelta(days=1)).isoformat(),
         },
     )
-    return schedule_status(reference, event, result["collection"], kind)
+    outcome = schedule_status(reference, event, result["collection"], kind)
+    booked = booked_start.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    return f"{outcome} · inicio de la cita: {booked}"
 
 
 def zoom_status(reference, meeting):

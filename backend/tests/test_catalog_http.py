@@ -34,13 +34,25 @@ def contracts():
             start="2026-12-01T12:00:00Z",
         ),
         [
-            (event, {"resource": {"uri": event, "name": REF, "status": "active", "event_type": kind}}),
+            (kind, {"resource": {"uri": kind, "name": REF, "secret": True}}),
+            (
+                event,
+                {
+                    "resource": {
+                        "uri": event,
+                        "name": REF,
+                        "status": "active",
+                        "event_type": kind,
+                        "start_time": "2026-12-01T14:00:00Z",
+                    }
+                },
+            ),
             (
                 cal + "event_type_available_times",
                 {"collection": [{"status": "available", "start_time": "2026-12-01T15:00:00Z"}]},
             ),
         ],
-        "15:00 UTC",
+        "15:00 UTC · inicio de la cita: 2026-12-01 14:00 UTC",
     )
     yield (
         agenda.zoom,
@@ -235,7 +247,9 @@ def test_pinned_read_contract_and_permission_gate(reader, grant, rows, expected,
         if reader == cases.linear:
             assert request.method == "POST"
             token = grant.token.get_secret_value()
-            assert request.headers["Authorization"] == (token if token == "lin_api_fixture" else f"Bearer {token}")
+            assert request.headers["Authorization"] == (
+                token if token == "lin_api_fixture" else f"Bearer {token}"
+            )
             query = json.loads(request.content)
             assert query["query"].strip().startswith("query ") and "mutation" not in query["query"]
             assert query["variables"] == {"team": A, "title": REF}
