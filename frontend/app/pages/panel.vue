@@ -453,7 +453,8 @@ onMounted(async () => {
     await load();
     if (state.value?.obAuth) identity.value = await createAuthClient().getUser();
     if (activeNumber.value) step.value = 2;
-    applyProductView(route.query.vista);
+    applyProductView(route.query.oauth === 'success' && sessionStorage.getItem('voz:integration-oauth')
+      ? 'conexiones' : route.query.vista);
     if (route.query.billing) tab.value = 'costos';
     if (route.query.microsoft) tab.value = 'avanzado';
   } catch (cause) { error.value = true; notice.value = (cause as Error).message; }
@@ -569,6 +570,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
             @completed="tested=true"/>
           </div>
           <section v-if="step===3" class="card form-card"><KnowledgeFiles @changed="tested=false"/></section>
+          <VozAppCatalog v-if="step===4" @changed="tested=false"/>
           <template v-if="tab==='agente' && step===4"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>Tu acceso a VOZ</h3><p>{{state.user.googleLinked?'Tu acceso con Google está vinculado.':'Vincula tu cuenta de Google para entrar sin escribir tu contraseña.'}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">Vincular acceso con Google</a><span v-else class="status">Google vinculado</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>Solicitudes para tu aprobación</h3><span class="status pending">{{actions.length}} pendientes</span></div><p>Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{{meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action]||a.action}} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?'Revisión necesaria':'Pendiente'}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">Para: {{a.email}}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><label v-if="a.action==='meeting' && a.provider==='calendar' && a.status==='approval'" class="consent"><input type="checkbox" v-model="separateConfirmation[a.id]"/>Reservar sin invitar por Calendar. Aprobaré la confirmación por Gmail por separado.</label><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">Confirmar y ejecutar</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">Descartar</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.</p></div><div class="integration-grid"><section v-for="(c,i) in state?.connections" :key="c.id" class="card integration-card"><div class="text-between"><span class="integration-logo" :style="{background:['#4285f4','#db4a3b','#0078d4','#ff7a59'][i]}">{{['31','M','O','H'][i]}}</span><span :class="['status',{pending:!c.available}]">{{state.studioSimulation && c.connected?'Simulación de laboratorio':c.tokenExpired?'Autorización por renovar':c.canPreview?'Lista para probar':c.connected?'Conectado':c.available?'Requiere conexión':'No disponible aquí'}}</span></div><h3>{{c.name}}</h3><p>{{c.description}}</p><a v-if="c.available&&(!c.connected||c.tokenExpired)" class="button outline full" :href="'/api/v1/oauth/'+c.id+'/start'">{{c.tokenExpired?'Volver a autorizar':'Conectar con'}} {{c.name}} <ArrowUpRight :size="15"/></a><button v-else-if="c.connected" class="button outline full" :disabled="!!busy" @click="run('disconnect',async()=>{await api('connections/'+c.id,{method:'DELETE'});await load();},'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.')">Desconectar</button></section></div></template>
 
           <section v-if="step===4" class="card form-card">
@@ -577,7 +579,6 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
             <label class="consent"><input type="checkbox" v-model="profile.allowMeeting" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canBook)"/> Preparar una cita para mi aprobación</label>
             <label class="consent"><input type="checkbox" v-model="profile.allowMail" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canNotify)"/> Preparar un seguimiento en Gmail para mi aprobación</label>
           </section>
-          <VozAppCatalog v-if="step===4" @changed="tested=false"/>
           <section v-if="step===6" class="card form-card">
             <h2>{{activeNumber ? 'Actualizar agente' : 'Activar llamadas'}}</h2>
             <p>Borrador v{{revision}} · {{state.agentReady?'Existe una versión publicada':'Aún sin publicar'}}</p>

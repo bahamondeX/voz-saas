@@ -24,6 +24,7 @@ from . import (
     document_lab,
     documents,
     google_lab,
+    integration_catalog,
     notion,
     ob_auth,
     preview,
@@ -84,6 +85,7 @@ app.include_router(commerce_voice.router)
 app.include_router(document_lab.router)
 app.include_router(documents.router)
 app.include_router(notion.router)
+app.include_router(integration_catalog.router)
 app.include_router(app_catalog.router)
 app.include_router(welcome_phone.router)
 app.include_router(preview.router)
