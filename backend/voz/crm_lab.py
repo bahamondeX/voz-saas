@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from . import catalog_agenda
 from .b2b_connectors import ConnectorFailure
 from .config import settings
 from .crm_connectors import FIXTURES, Case, Provider, lookup
@@ -23,6 +24,7 @@ router = APIRouter(prefix="/api/v1/studio/crm-lab")
 READ = "voz-crm-read"
 DRAFT = "voz-crm-draft"
 CHANGES = {
+    **catalog_agenda.CHANGES,
     "Salesforce": [
         ("Oportunidad", "Proponer la etapa de cualificación"),
         ("Tarea de cuenta", "Revisar requisitos con el cliente"),
@@ -75,7 +77,12 @@ def public(row):
 async def read(body: Query, lab=Depends(scope), db: Session = Depends(get_db)):
     status = "done"
     if body.mode == "fixture":
-        outcome, origin = FIXTURES[body.provider], "Simulación"
+        origin = "Simulación"
+        outcome = (
+            catalog_agenda.fixture(body.provider, lab.reference)
+            if body.provider in catalog_agenda.CHANGES
+            else FIXTURES[body.provider]
+        )
     else:
         try:
             outcome = await lookup(body.provider, lab)
@@ -145,6 +152,7 @@ def prepare(source_id: str, lab=Depends(scope), db: Session = Depends(get_db)):
                 "case": data["case"],
                 "origin": "Borrador local",
                 "changes": changes,
+                "read_outcome": data["outcome"],
                 "sent": False,
                 "executed": False,
             }

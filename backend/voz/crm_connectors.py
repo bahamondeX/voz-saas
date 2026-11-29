@@ -7,10 +7,13 @@ from uuid import UUID
 import httpx
 from pydantic import Field
 
+from . import catalog_agenda
 from .b2b_connectors import ConnectorFailure, Grant, provider_request
 from .retail_connectors import Strict
 
-Provider = Literal["Salesforce", "Pipedrive", "Intercom", "Freshdesk"]
+Provider = Literal[
+    "Salesforce", "Pipedrive", "Intercom", "Freshdesk", "Telegram", "Calendly", "Zoom", "WooCommerce"
+]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,60}$")]
 Ref = Annotated[str, Field(pattern=r"^VOZ-LAB-[A-Za-z0-9-]{4,60}$")]
 HexId = Annotated[str, Field(pattern=r"^[a-fA-F0-9]{24}$")]
@@ -42,6 +45,9 @@ class Freshdesk(Grant):
 class Case(Strict):
     workspace: str = Field(min_length=1, max_length=64)
     reference: Ref
+    calendly: catalog_agenda.Calendly | None = None
+    zoom: catalog_agenda.Zoom | None = None
+    woocommerce: catalog_agenda.WooCommerce | None = None
     salesforce: Salesforce | None = None
     pipedrive: Pipedrive | None = None
     intercom: Intercom | None = None
@@ -144,11 +150,11 @@ FIXTURES = {
 
 
 async def lookup(provider: Provider, lab: Case):
-    grant = getattr(lab, provider.lower())
+    grant = getattr(lab, provider.lower(), None)
     if grant is None:
         raise ConnectorFailure("blocked")
     async with (
         asyncio.timeout(8),
         httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=2.5) as client,
     ):
-        return await READERS[provider](client, grant, lab.reference)
+        return await {**READERS, **catalog_agenda.READERS}[provider](client, grant, lab.reference)

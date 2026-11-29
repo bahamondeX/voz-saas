@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const providers = ["Salesforce", "Pipedrive", "Intercom", "Freshdesk"] as const;
+const providers = ["Salesforce", "Pipedrive", "Intercom", "Freshdesk", "Telegram", "Calendly", "Zoom", "WooCommerce"] as const;
 const provider = ref<typeof providers[number]>("Salesforce");
 const mode = ref<"fixture" | "sandbox">("fixture");
 type Read = { id:string; case:string; status:string; origin:string; outcome:string };
@@ -34,7 +34,7 @@ async function run(prepare:boolean) {
 </script>
 <template>
   <section class="card form-card" aria-labelledby="crm-heading">
-    <h2 id="crm-heading">Seguimiento comercial y soporte</h2>
+    <h2 id="crm-heading">Consultas y seguimiento</h2>
     <div class="field-grid">
       <label class="field"><span>Proveedor del caso</span><select v-model="provider" :disabled="busy">
         <option v-for="p in providers" :key="p">{{ p }}</option></select></label>

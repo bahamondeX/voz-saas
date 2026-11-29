@@ -58,7 +58,7 @@ def prepare(c, row):
     return c.post(BASE + "/" + row + "/prepare", headers=headers(c))
 
 
-@pytest.mark.parametrize("provider", CHANGES)
+@pytest.mark.parametrize("provider", ("Salesforce", "Pipedrive", "Intercom", "Freshdesk"))
 def test_authenticated_drafts_and_second_workspace(env, provider):
     owner, other = account(), account("separate-crm@example.com")
     setup_lab(owner, provider)
@@ -83,7 +83,7 @@ def test_authenticated_drafts_and_second_workspace(env, provider):
         assert send.call_count == 0
 
 
-@pytest.mark.parametrize("provider", CHANGES)
+@pytest.mark.parametrize("provider", ("Salesforce", "Pipedrive", "Intercom", "Freshdesk"))
 @pytest.mark.parametrize("valid", [True, False])
 def test_scoped_provider_contract(env, provider, valid):
     owner = account()
@@ -148,7 +148,7 @@ def test_rejects_destination_changes_input_and_expiry(env):
     assert prepare(owner, result["id"]).status_code == 409
 
 
-@pytest.mark.parametrize("provider", CHANGES)
+@pytest.mark.parametrize("provider", ("Salesforce", "Pipedrive", "Intercom", "Freshdesk"))
 def test_rejects_wider_permissions_without_egress(env, provider):
     owner = account()
     cfg = setup_lab(owner, provider)

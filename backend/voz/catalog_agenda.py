@@ -1,0 +1,170 @@
+"""Scheduled work and commerce. Only operator-pinned objects can leave the sandbox boundary."""
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+import httpx
+from pydantic import Field
+
+from .b2b_connectors import ConnectorFailure, Grant, authorization, provider_request
+
+
+class Calendly(Grant):
+    event_type: UUID
+    event: UUID
+    start: datetime
+
+
+class Zoom(Grant):
+    meeting: str = Field(pattern=r"^[0-9]{9,11}$")
+    host: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
+
+
+class WooCommerce(Grant):
+    # The connector targets a lab WordPress.com store, never an arbitrary callback or merchant URL.
+    store: str = Field(pattern=r"^voz-lab-[a-z0-9-]{1,48}\.wordpress\.com$")
+    key: str = Field(pattern=r"^ck_[a-f0-9]{40}$")
+    order: int = Field(gt=0)
+    product: int = Field(gt=0)
+
+
+def require(ok):
+    if not ok:
+        raise ConnectorFailure("protocol")
+
+
+async def get(client, url, grant, scopes, *, params=None, headers=None):
+    auth = authorization(grant, frozenset(scopes))
+    data, _ = await provider_request(client, "GET", url, headers={**auth, **(headers or {})}, params=params)
+    require(isinstance(data, dict))
+    return data
+
+
+def telegram_status(reference, callback):
+    # A callback identifies an explicit button press from the synthetic request.
+    # It provides no delivery or read receipt.
+    require(callback.get("data") == "ack:" + reference)
+    return "Solicitud reconocida mediante el botón de Telegram"
+
+
+def schedule_status(reference, event, times, event_type):
+    require(event["name"] == reference and event["event_type"] == event_type)
+    status = {"active": "activa", "canceled": "cancelada"}[event["status"]]
+    available = [datetime.fromisoformat(t["start_time"]) for t in times if t["status"] == "available"]
+    slot = min(available).astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC") if available else "sin horarios"
+    return f"Cita {status} · próximo horario disponible: {slot}"
+
+
+async def calendly(client, grant, reference):
+    root = "https://api.calendly.com/"
+    kind = root + "event_types/" + str(grant.event_type)
+    event_uri = root + "scheduled_events/" + str(grant.event)
+    data = await get(client, event_uri, grant, {"scheduled_events:read", "event_types:read"})
+    event = data["resource"]
+    require(event["uri"] == event_uri and event["name"] == reference and event["event_type"] == kind)
+    require(grant.start.utcoffset() is not None)
+    start = grant.start.astimezone(UTC)
+    result = await get(
+        client,
+        root + "event_type_available_times",
+        grant,
+        {"scheduled_events:read", "event_types:read"},
+        params={
+            "event_type": kind,
+            "start_time": start.isoformat(),
+            "end_time": (start + timedelta(days=1)).isoformat(),
+        },
+    )
+    return schedule_status(reference, event, result["collection"], kind)
+
+
+def zoom_status(reference, meeting):
+    require(meeting["topic"] == reference and meeting["type"] == 2)
+    label = {"waiting": "en espera", "started": "iniciada", "finished": "terminada"}[meeting["status"]]
+    return f"Reunión programada · {label} · {int(meeting['duration'])} min"
+
+
+async def zoom(client, grant, reference):
+    meeting = await get(
+        client, "https://api.zoom.us/v2/meetings/" + grant.meeting, grant, {"meeting:read:meeting"}
+    )
+    require(str(meeting["id"]) == grant.meeting and meeting["host_id"] == grant.host)
+    return zoom_status(reference, meeting)
+
+
+def woo_status(reference, order, product):
+    require(
+        product["sku"] == reference
+        and any(line["product_id"] == product["id"] for line in order["line_items"])
+    )
+    require(any(m.get("key") == "voz_lab_case" and m.get("value") == reference for m in order["meta_data"]))
+    status = {
+        "processing": "en proceso",
+        "pending": "pendiente",
+        "completed": "completado",
+        "on-hold": "en espera",
+    }[order["status"]]
+    require(type(product["stock_quantity"]) is int and product["stock_quantity"] >= 0)
+    return f"Pedido {status} · stock de la referencia: {product['stock_quantity']} unidades"
+
+
+async def woo(client, grant, reference):
+    require(grant.scopes == {"read"} and grant.token.get_secret_value().startswith("cs_"))
+    root = f"https://{grant.store}/wp-json/wc/v3/"
+    auth = httpx.BasicAuth(grant.key, grant.token.get_secret_value())
+    order, _ = await provider_request(client, "GET", root + f"orders/{grant.order}", headers={}, auth=auth)
+    require(
+        order
+        and order["id"] == grant.order
+        and any(m.get("value") == reference and m.get("key") == "voz_lab_case" for m in order["meta_data"])
+    )
+    product, _ = await provider_request(
+        client, "GET", root + f"products/{grant.product}", headers={}, auth=auth
+    )
+    require(product and product["id"] == grant.product)
+    return woo_status(reference, order, product)
+
+
+def fixture(provider, reference):
+    if provider == "Telegram":
+        return telegram_status(reference, {"data": "ack:" + reference})
+    if provider == "Calendly":
+        return schedule_status(
+            reference,
+            {"name": reference, "status": "active", "event_type": "LAB"},
+            [{"status": "available", "start_time": "2026-12-01T15:00:00+00:00"}],
+            "LAB",
+        )
+    if provider == "Zoom":
+        return zoom_status(reference, {"topic": reference, "type": 2, "duration": 15, "status": "waiting"})
+    return woo_status(
+        reference,
+        {
+            "status": "processing",
+            "line_items": [{"product_id": 12}],
+            "meta_data": [{"key": "voz_lab_case", "value": reference}],
+        },
+        {"sku": reference, "id": 12, "stock_quantity": 8},
+    )
+
+
+CHANGES = {
+    "Telegram": [
+        ("Chat de prueba del caso", "Preparar la notificación de solicitud recibida y próxima revisión.")
+    ],
+    "Calendly": [
+        ("Horario del tipo de evento consultado", "Proponer una reserva en el horario disponible."),
+        ("Cita del caso", "Ofrecer la reprogramación como alternativa a la reserva."),
+    ],
+    "Zoom": [
+        (
+            "Reunión del caso",
+            "Proponer una reunión de seguimiento de 15 minutos y solicitar su enlace al aprobar.",
+        )
+    ],
+    "WooCommerce": [
+        ("Pedido y SKU del caso", "Proponer una incidencia y revisión para cambio o devolución.")
+    ],
+}
+
+READERS = {"Calendly": calendly, "Zoom": zoom, "WooCommerce": woo}
