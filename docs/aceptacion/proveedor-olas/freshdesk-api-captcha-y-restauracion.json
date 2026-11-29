@@ -1,0 +1,25 @@
+{
+  "fecha_lima": "2026-11-29T10:22:42-05:00",
+  "commit_base": "85387b7248b5d2d26b599c2dfeead297c2bff0f5",
+  "entorno": "Freshdesk · Helpdesk : Voz Lab",
+  "ticket_existente": {
+    "id": 4,
+    "referencia": "VOZ-LAB-FRESHDESK-001",
+    "escrituras_en_esta_prueba": 0
+  },
+  "permiso_api": {
+    "inicial": "Deshabilitado",
+    "habilitacion_temporal_autorizada": true,
+    "paso_bloqueado": "My Profile Settings → View API Key → CAPTCHA",
+    "captcha_observado": "I'm not a robot",
+    "credencial_leida": false,
+    "restauracion_confirmada": true,
+    "final_visible": "Your API Key is disabled"
+  },
+  "studio": {
+    "estado": "Bloqueada · CAPTCHA de la clave API",
+    "solicitudes_a_freshdesk": 0,
+    "lecturas_reales": 0
+  },
+  "siguiente_accion": "Coordinar la consulta y completar el CAPTCHA del perfil en Chrome durante la ventana temporal."
+}
