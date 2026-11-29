@@ -1,0 +1,184 @@
+{
+  "fase": "2 · Lote 2",
+  "commit_probado": "28830bd72340653a660b82040b456ebe633b40e0",
+  "origen": "Probar · sesión OB Auth del propietario en Voz Lab",
+  "caso": "VOZ-LAB-CRM-0001",
+  "proveedores": {
+    "Salesforce": {
+      "sandbox": {
+        "referencia_sha256": "ecff84ab9eb0d2023bf1f2c61ce7970deb1e341e959ca1c6cfb6df2f8ff99669",
+        "observado_utc": "2026-11-29T02:49:31+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "5af5405a66397f503f33d490531f272748f310ace483d040dcde9df45929866d",
+        "observado_utc": "2026-11-29T02:49:32+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Cuenta de prueba · oportunidad abierta"
+      },
+      "propuesta": {
+        "referencia_sha256": "e1a78309ebe79a2aaa386e281922ba2ecec148e0ee7200325475f30ef0d9446a",
+        "lectura_sha256": "5af5405a66397f503f33d490531f272748f310ace483d040dcde9df45929866d",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Oportunidad",
+            "proposal": "Proponer la etapa de cualificación"
+          },
+          {
+            "target": "Tarea de cuenta",
+            "proposal": "Revisar requisitos con el cliente"
+          },
+          {
+            "target": "Nota interna",
+            "proposal": "Registrar la revisión comercial del caso"
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "Pipedrive": {
+      "sandbox": {
+        "referencia_sha256": "6253d715de290fab70297918a5b5dd33d0220a20326b2a816f50c2f57cad707b",
+        "observado_utc": "2026-11-29T02:49:34+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "7ac3f7b74b2be49c44c8a753beaf82d2720b7b86bc3112fd2538d537f1d4bde6",
+        "observado_utc": "2026-11-29T02:49:35+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Prospecto de prueba encontrado"
+      },
+      "propuesta": {
+        "referencia_sha256": "2956d1db32c5fdc1b642b14285062034668c3719970251164d4cc2ec5a61429b",
+        "lectura_sha256": "7ac3f7b74b2be49c44c8a753beaf82d2720b7b86bc3112fd2538d537f1d4bde6",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Nuevo prospecto",
+            "proposal": "Proponer el alta de un prospecto de seguimiento, sujeto a comprobación de duplicados"
+          },
+          {
+            "target": "Negocio relacionado",
+            "proposal": "Proponer el movimiento a cualificación tras verificar su vinculación"
+          },
+          {
+            "target": "Siguiente actividad",
+            "proposal": "Programar una revisión comercial del prospecto"
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "Intercom": {
+      "sandbox": {
+        "referencia_sha256": "9c31992a188bd1b0787b9d0dacc9e9eab6418548fe3f5a5e1bc59c942118d452",
+        "observado_utc": "2026-11-29T02:49:38+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "5a0263c11726652e8a15facbe8c9af44d45c5f584a564b9cacd70f59b002d30f",
+        "observado_utc": "2026-11-29T02:49:39+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Contacto de prueba · conversación abierta"
+      },
+      "propuesta": {
+        "referencia_sha256": "b0ba1442af82bb594f3a84858261a04c8901a104a4ea76101c9fbcef5f83eab3",
+        "lectura_sha256": "5a0263c11726652e8a15facbe8c9af44d45c5f584a564b9cacd70f59b002d30f",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Nota interna",
+            "proposal": "Resumir el caso para el equipo de soporte"
+          },
+          {
+            "target": "Derivación",
+            "proposal": "Proponer la transferencia de la conversación a soporte de segundo nivel"
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "Freshdesk": {
+      "sandbox": {
+        "referencia_sha256": "5abe26982bcf02484891e81cd26d3ade2cbc0f7254891bff42c31b8bab6bb848",
+        "observado_utc": "2026-11-29T02:49:42+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "8615249f336fa67bacc54f363cdad4be0e3a29bfa1e7cbb649cb8dd6ca4d78a6",
+        "observado_utc": "2026-11-29T02:49:42+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Caso de prueba abierto"
+      },
+      "propuesta": {
+        "referencia_sha256": "6f8524af0364f4b386600f6cf36dc3e6fbfccf2d799694a26afa5f280643c2f5",
+        "lectura_sha256": "8615249f336fa67bacc54f363cdad4be0e3a29bfa1e7cbb649cb8dd6ca4d78a6",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Nuevo ticket",
+            "proposal": "Proponer un ticket de seguimiento del caso"
+          },
+          {
+            "target": "Clasificación",
+            "proposal": "Asignar la categoría Consulta de laboratorio"
+          },
+          {
+            "target": "Equipo",
+            "proposal": "Proponer la asignación al equipo de soporte de laboratorio"
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    }
+  },
+  "lecturas_reales_verificadas": 0,
+  "prueba_negativa": "Workspace distinto autenticado mediante registro local y SQLite desechable; transporte HTTP saliente instrumentado en cada operación.",
+  "pruebas": {
+    "tests/test_crm_lab.py": 17,
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  }
+}

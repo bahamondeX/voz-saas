@@ -1,6 +1,6 @@
 # Prompt maestro · Voz Studio: catálogo de 19 integraciones y flujos de voz
 
-**Estado: propuesto para el roadmap.**
+[Consultar el estado de aceptación de las 19 aplicaciones](catalogo-19-aceptacion.md).
 
 Actúa como ingeniero principal de Voz Studio. Continúa en el hilo existente desde el último commit verificado. Conserva Nuxt/Vue, el backend y el flujo Configurar → Probar → Activar, con la claridad de Vapi y una identidad propia. No rehagas las integraciones de Google Workspace ya validadas ni incluyas Microsoft. El objetivo de este sprint largo es entregar un catálogo de 19 aplicaciones, una base reutilizable para conectarlas y dos demos que funcionen de punta a punta. Una tarjeta no cuenta como integración.
 
