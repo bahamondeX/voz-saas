@@ -1,0 +1,51 @@
+{
+  "commit_probado": "3eb831bf1b631b2a352dc5e93b3565742869afb8",
+  "entorno": "Freshdesk · Helpdesk : Voz Lab · prueba gratuita separada",
+  "ticket": {
+    "id": 4,
+    "referencia": "VOZ-LAB-FRESHDESK-001",
+    "estado_verificado": "Open",
+    "escrituras_en_esta_validacion": 0
+  },
+  "lectura_desde_studio": {
+    "workspace_autenticado_propietario": true,
+    "workspace_sha256": "1939b5eb715b7f5eb849f8f358a7948e2494a3d2f7144683e22a799677de405f",
+    "ruta_ui": "Probar → Freshdesk → Sandbox del proveedor → Consultar Freshdesk",
+    "completada_utc": "2026-11-29T15:48:33+00:00",
+    "visible": [
+      "Proveedor real · Completada",
+      "VOZ-LAB-FRESHDESK-001 · Caso abierto verificado en el equipo de soporte"
+    ],
+    "operacion_sha256": "338aae798c4d56524c3be8af7976b48106c67a22b4695af692f3c66f8e547bd2",
+    "solicitudes": [
+      {
+        "método": "GET",
+        "recurso": "ticket sintético fijado",
+        "url_sha256": "2f958b70d711c765b9074ceae8c443c2df219b67c1157f6bad16175374ab082c",
+        "respuesta": true,
+        "id_coincide": true,
+        "asunto_coincide": true,
+        "abierto": true
+      }
+    ],
+    "limite_aplicado": "Un GET a la ruta exacta del ticket #4, sin reintentos"
+  },
+  "limpieza": {
+    "captcha_resuelto_por_propietario": true,
+    "clave_del_agente_limitada_localmente_a_la_lectura_fijada": true,
+    "permiso_final": "Deshabilitado",
+    "confirmacion_visible": "Your API Key is disabled",
+    "archivo_temporal_de_clave_eliminado": true,
+    "copia_loopback_cerrada": true
+  },
+  "pruebas_locales": {
+    "pasaron": 4,
+    "comando": "python -m pytest -q tests/test_catalog_20.py -k freshdesk",
+    "segundo_workspace_fixture": {
+      "lectura_fixture": 409,
+      "lectura_sandbox": 409,
+      "preparacion": 409,
+      "solicitudes_al_proveedor": 0
+    }
+  }
+}
