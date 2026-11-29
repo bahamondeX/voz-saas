@@ -644,9 +644,9 @@ def test_tasks_and_meet_use_pinned_workspace_and_scopes(lab, env):
     with respx.mock() as mock:
         tasks = mock.get("https://tasks.googleapis.com/tasks/v1/lists/pinned-list/tasks?maxResults=100")
         tasks.respond(200, json={"items": [{"id": "test-task"}]})
-        meet = mock.post("https://meet.googleapis.com/v2/spaces").respond(
-            200, json={"name": "spaces/test", "meetingUri": "https://meet.google.com/abc-defg-hij"}
-        )
+        space_result = {"name": "spaces/test", "meetingUri": "https://meet.google.com/abc-defg-hij"}
+        meet = mock.post("https://meet.googleapis.com/v2/spaces").respond(200, json=space_result)
+        reread = mock.get("https://meet.googleapis.com/v2/spaces/test").respond(200, json=space_result)
         for tool in ("tasks-read", "meet-create"):
             assert review(outsider, other, tool, target="pinned-list").status_code == 409
         assert review(owner, state, "tasks-read", target="some-other-list").status_code == 403
@@ -656,5 +656,5 @@ def test_tasks_and_meet_use_pinned_workspace_and_scopes(lab, env):
         first = run(owner, space).json()
         assert "https://meet.google.com/abc-defg-hij" in first["result"]
         assert run(owner, space).json() == first
-        assert tasks.call_count == meet.call_count == 1
-        assert json.loads(meet.calls.last.request.content) == {"config": {"accessType": "RESTRICTED"}}
+        assert tasks.call_count == meet.call_count == reread.call_count == 1
+        assert json.loads(meet.calls.last.request.content) == {}

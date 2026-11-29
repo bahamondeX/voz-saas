@@ -139,7 +139,7 @@ def targets(wid, mode):
         "tab": s.acceptance_google_sheet_tab,
         "slides": s.acceptance_google_slides,
         **({"tasks": s.acceptance_google_tasks_list} if s.acceptance_google_tasks_list else {}),
-        **({"meet": "restricted"} if s.acceptance_google_meet else {}),
+        **({"meet": "account-default"} if s.acceptance_google_meet else {}),
     }
 
 
@@ -316,7 +316,7 @@ def describe(tool, draft):
         "create": f"Crear documento · {title}",
         "find": f"Buscar por referencia · {case}",
         "tasks-read": f"Consultar lista de tareas autorizada · {case}",
-        "meet-create": f"Crear espacio restringido sin invitados · {case}",
+        "meet-create": f"Crear espacio de prueba sin invitados · {case}",
         "slide": f"Añadir diapositiva · {title}\n{summary}",
         "draft": f"Asunto · {title}\n\nHola, {name}. Hemos registrado tu solicitud de {service}. Referencia {case}.",
     }[tool]
@@ -544,16 +544,18 @@ async def real(db, wid, data, key):
             raise ValueError("Falta una tarea de prueba en la lista autorizada")
         return "Tarea de la lista verificada · " + items[0]["id"]
     if tool == "meet-create":
-        space = await remote(
-            "POST",
-            "https://meet.googleapis.com/v2/spaces",
-            headers=headers,
-            payload={"config": {"accessType": "RESTRICTED"}},
-        )
-        link = space.get("meetingUri", "")
-        if not space.get("name") or not re.fullmatch(r"https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}", link):
+        endpoint = "https://meet.googleapis.com/v2/spaces"
+        # Personal accounts can create spaces but cannot override their access policy.
+        space = await remote("POST", endpoint, headers=headers, payload={})
+        name, link = space.get("name", ""), space.get("meetingUri", "")
+        if not re.fullmatch(r"spaces/[A-Za-z0-9_-]+", name) or not re.fullmatch(
+            r"https://meet\.google\.com/[a-z]{3}-[a-z]{4}-[a-z]{3}", link
+        ):
             raise ValueError("Falta el enlace del espacio de Meet")
-        return "Espacio restringido creado · " + link
+        confirmed = await remote("GET", f"{endpoint}/{name.removeprefix('spaces/')}", headers=headers)
+        if confirmed.get("name") != name or confirmed.get("meetingUri") != link:
+            raise ValueError("La relectura no confirmó el enlace de Meet")
+        return "Espacio y enlace verificados · " + link
     if tool in MAINTENANCE:
         return await maintenance(db, wid, data, key, headers)
     if tool in MAIL_TOOLS:

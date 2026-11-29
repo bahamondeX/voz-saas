@@ -40,7 +40,7 @@ def main():
     parser.add_argument("--tasks-acceptance", action="store_true",
                         help="Request read-only Tasks access for an inventoried list.")
     parser.add_argument("--meet-acceptance", action="store_true",
-                        help="Request access to create a private Meet test space.")
+                        help="Request access to create and verify a Meet test space.")
     args = parser.parse_args()
     if (args.tasks_acceptance or args.meet_acceptance) and not args.workspace_acceptance:
         parser.error("Tasks and Meet acceptance require --workspace-acceptance")
