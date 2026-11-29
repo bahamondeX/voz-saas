@@ -15,7 +15,7 @@ Las propuestas probadas quedan en borrador local pendiente, con sent=false y exe
 | Pipedrive | Real en laboratorio | Buscar prospecto por referencia y proponer etapa o actividad. | Prospecto VOZ-LAB-PIPEDRIVE-001 encontrado. [Recibo](pipedrive-studio-real.json) |
 | Intercom | Real en laboratorio | Consultar contacto y conversación, proponer nota o derivación. | Contacto y conversación abierta de VOZ-LAB-INTERCOM-001. [Recibo](intercom-studio-real.json) |
 | Freshdesk | Real en laboratorio | Consultar ticket y proponer seguimiento, categoría o equipo. | Ticket abierto #4. Permiso de API restaurado a deshabilitado. [Recibo](freshdesk-studio-real.json) |
-| Notion | Adaptador con fixture | Leer página fijada y preparar nota o cambio de estado. | Fixture. Recurso de laboratorio no identificado. |
+| Notion | Página privada creada · lectura real pendiente | Leer página fijada y preparar nota o cambio de estado. | Fixture. Notion solicita aceptar los Developer Terms antes de guardar la conexión interna. [Recibo](notion-pagina-privada-pendiente-terms.json) |
 | Linear | Adaptador con fixture | Buscar incidencia exacta y preparar escalación. | Fixture. Incidencia y equipo de laboratorio sin verificar. |
 | Airtable | Adaptador con fixture | Leer inventario y solicitud, preparar alta o actualización. | Fixture. Base de laboratorio no identificada. |
 | Asana | Adaptador con fixture | Leer proyecto y tarea y preparar una propuesta de tarea. | Fixture. Términos de alta y proyecto de laboratorio. |
@@ -31,7 +31,7 @@ Las propuestas probadas quedan en borrador local pendiente, con sent=false y exe
 
 ## Desbloqueos en el orden solicitado
 
-- **Notion.** Abrir la página padre privada Voz Lab y su página sintética fijada. [Abrir el proveedor](https://app.notion.com/)
+- **Notion.** Autorizar los Developer Terms para crear la conexión de solo lectura de la subpágina privada ya creada. [Términos de Notion](https://notion.notion.site/Developer-Terms-ba4131408d0844e08330da2cbb225c20)
 - **Linear.** Abrir VOZ-LAB-LINEAR-001 dentro del equipo de pruebas. [Abrir el proveedor](https://linear.app/settings/api)
 - **Airtable.** Abrir la base privada Voz Lab con sus dos registros sintéticos para acotar data.records:read. [Abrir el proveedor](https://airtable.com/)
 - **Asana.** Abrir una app de lectura ya autorizada y su proyecto de pruebas, o revisar los términos del alta. [Abrir el proveedor](https://app.asana.com/0/my-apps)

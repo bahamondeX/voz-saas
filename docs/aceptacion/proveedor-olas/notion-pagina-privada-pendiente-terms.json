@@ -1,0 +1,38 @@
+{
+  "fecha_lima": "2026-11-29T11:36:54-05:00",
+  "commit_base": "511d011097e32627341318c31307bb6f5daae267",
+  "notion": {
+    "paginas_creadas": 2,
+    "padre": {
+      "titulo": "Voz Lab",
+      "estado": "Private",
+      "id_sha256": "87c58ed6407e95a055af317e3b0ae13555e2d9cfae84af014cb7fe6f2994740e"
+    },
+    "hija": {
+      "titulo": "VOZ-LAB-NOTION-001",
+      "id_sha256": "dea409f77f96d5fb1895b78ec7074d1696c7d8b8eab6c7552cddc486e15e335f",
+      "anidada_bajo_voz_lab": true,
+      "acceso_general": "Only people invited",
+      "contenido": "Una frase ficticia de prueba"
+    },
+    "publicaciones": 0,
+    "invitaciones": 0
+  },
+  "conexion": {
+    "estado": "Bloqueada · Developer Terms",
+    "observacion": "No connections yet. Crear la conexión implica aceptar Developer Terms de Notion.",
+    "creada": false,
+    "alcance_previsto": "Solo Read content y solo la página hija.",
+    "terminos": "https://notion.notion.site/Developer-Terms-ba4131408d0844e08330da2cbb225c20"
+  },
+  "studio": {
+    "lecturas_reales_en_esta_sesion": 0,
+    "borrador_local_pendiente_de_lectura": true,
+    "pruebas_fixture_pasaron": 4,
+    "segundo_workspace_fixture": {
+      "lectura": 409,
+      "preparacion": 409,
+      "llamadas_externas": 0
+    }
+  }
+}
