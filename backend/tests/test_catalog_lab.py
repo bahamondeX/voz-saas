@@ -6,10 +6,10 @@ import pytest
 from test_crm_lab import prepare, read, setup_lab
 from test_platform import account, env  # noqa: F401
 
-from voz import catalog_agenda
+from voz import catalog_agenda, catalog_work
 from voz.b2b_connectors import ConnectorFailure
 
-PROVIDERS = list(catalog_agenda.CHANGES)
+PROVIDERS = [*catalog_agenda.CHANGES, *catalog_work.CHANGES]
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
@@ -36,3 +36,18 @@ def test_foreign_telegram_callback_and_zoom_topic_are_rejected():
         catalog_agenda.telegram_status("fixture", {"data": "ack:other"})
     with pytest.raises(ConnectorFailure):
         catalog_agenda.zoom_status("fixture", {"topic": "other"})
+
+
+@pytest.mark.parametrize("balance", [-1, 81, "sensitive", float("nan")])
+def test_unexpected_invoice_fields_are_rejected(balance):
+    with pytest.raises(ConnectorFailure):
+        catalog_work.invoice_status(
+            "ref", {"DocNumber": "ref", "CurrencyRef": {"value": "USD"}, "TotalAmt": 80, "Balance": balance}
+        )
+
+
+def test_airtable_request_cannot_reference_another_item():
+    with pytest.raises(ConnectorFailure):
+        catalog_work.inventory_status(
+            "ref", {"Reference": "ref", "Units": 4}, {"Reference": "ref", "Inventory": ["other"]}, "item"
+        )

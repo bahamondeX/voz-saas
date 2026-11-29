@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const providers = ["Salesforce", "Pipedrive", "Intercom", "Freshdesk", "Telegram", "Calendly", "Zoom", "WooCommerce"] as const;
+const providers = ["Salesforce", "Pipedrive", "Intercom", "Freshdesk", "Telegram", "Calendly", "Zoom", "WooCommerce", "QuickBooks Online", "Notion", "Airtable", "Asana"] as const;
 const provider = ref<typeof providers[number]>("Salesforce");
 const mode = ref<"fixture" | "sandbox">("fixture");
 type Read = { id:string; case:string; status:string; origin:string; outcome:string };

@@ -7,12 +7,23 @@ from uuid import UUID
 import httpx
 from pydantic import Field
 
-from . import catalog_agenda
+from . import catalog_agenda, catalog_work
 from .b2b_connectors import ConnectorFailure, Grant, provider_request
 from .retail_connectors import Strict
 
 Provider = Literal[
-    "Salesforce", "Pipedrive", "Intercom", "Freshdesk", "Telegram", "Calendly", "Zoom", "WooCommerce"
+    "Salesforce",
+    "Pipedrive",
+    "Intercom",
+    "Freshdesk",
+    "Telegram",
+    "Calendly",
+    "Zoom",
+    "WooCommerce",
+    "QuickBooks Online",
+    "Notion",
+    "Airtable",
+    "Asana",
 ]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,60}$")]
 Ref = Annotated[str, Field(pattern=r"^VOZ-LAB-[A-Za-z0-9-]{4,60}$")]
@@ -45,6 +56,10 @@ class Freshdesk(Grant):
 class Case(Strict):
     workspace: str = Field(min_length=1, max_length=64)
     reference: Ref
+    quickbooks_online: catalog_work.QuickBooks | None = None
+    notion: catalog_work.Notion | None = None
+    airtable: catalog_work.Airtable | None = None
+    asana: catalog_work.Asana | None = None
     calendly: catalog_agenda.Calendly | None = None
     zoom: catalog_agenda.Zoom | None = None
     woocommerce: catalog_agenda.WooCommerce | None = None
@@ -149,12 +164,24 @@ FIXTURES = {
 }
 
 
+CATALOG_BATCHES = (catalog_agenda, catalog_work)
+for batch in CATALOG_BATCHES:
+    READERS.update(batch.READERS)
+
+
+def fixture_result(provider, reference):
+    for batch in CATALOG_BATCHES:
+        if provider in batch.CHANGES:
+            return batch.fixture(provider, reference)
+    return FIXTURES[provider]
+
+
 async def lookup(provider: Provider, lab: Case):
-    grant = getattr(lab, provider.lower(), None)
+    grant = getattr(lab, provider.lower().replace(" ", "_"), None)
     if grant is None:
         raise ConnectorFailure("blocked")
     async with (
         asyncio.timeout(8),
         httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=2.5) as client,
     ):
-        return await {**READERS, **catalog_agenda.READERS}[provider](client, grant, lab.reference)
+        return await READERS[provider](client, grant, lab.reference)
