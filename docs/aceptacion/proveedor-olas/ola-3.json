@@ -1,0 +1,128 @@
+{
+  "wave": 3,
+  "tested_commit": "0de56f8a29adcf3825ab061e0b4da1572b0c75e0",
+  "provider_promotions": 0,
+  "fixture_origin": "Studio compilado · dos cuentas autenticadas de laboratorio · base de pruebas aislada",
+  "results": {
+    "Salesforce": {
+      "route": "ruta de autenticación",
+      "required": "Vincular sandbox con MCP de lectura autorizado, o Developer Edition con rol lector y cuenta y oportunidad sintéticas.",
+      "url": "https://test.salesforce.com/",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "293eb569b353802932721be9d2fc8b27fefee5ab143e5fe1cd8ddf738580a9b8",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "5e08287ba8814986c1a8814dc8f6538382a8daf1c18627fa1bad87d05eeb6838",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Cuenta de prueba · oportunidad abierta"
+        },
+        "draft": {
+          "ref_sha256": "c8d68a8cf7110fbd8ef9ddef45ebb3a4719ffc1bf0ff1e737e63ad0b0c07997d",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "QuickBooks Online": {
+      "route": "ruta de autenticación",
+      "required": "Vincular la empresa sandbox y una factura sintética con un grant de contabilidad aislado.",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/develop/sandboxes",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "239c63b7d0e181ff3d35e7a59e57751c1ff76970067de469b218b202323898b3",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "0f19133faf052311d82d3bfcc764958beea90ca0a056602ec073899d9387cdba",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Factura USD 80.00 · saldo USD 25.00"
+        },
+        "draft": {
+          "ref_sha256": "b81e74193b57543fad3757721d7725a392b22927e008f525ade0e560857c14d2",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "DocuSign": {
+      "route": "ruta de autenticación",
+      "required": "Vincular el grant signature de la cuenta demo autorizada y fijar sobre y plantilla sintéticos.",
+      "url": "https://account-d.docusign.com/",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "ed4558eb475b916ecc011386f6ee46aaf2b628574758dcdfa002306f0dd1754d",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "ca7d44ddd772faf1fded58d51079fbe3f023004889bab2f1c2a9fa2dc686ad92",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Sobre en borrador · plantilla de laboratorio verificada"
+        },
+        "draft": {
+          "ref_sha256": "a12cb3c51ad776eb6bc5dadea8b3f26785bfe1589ec266c0719425066153b44f",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "WhatsApp Business": {
+      "route": "sin indicador de una sesión de laboratorio",
+      "required": "Identificar el porfolio y la app de laboratorio, con un evento auténtico preexistente y verificable del número de prueba.",
+      "url": "https://developers.facebook.com/apps/",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "493f84bd0fbcc3f7737157281d59bba5b5b790838cc9448fb9da3eb208637201",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Falta un evento de entrega verificable de este sandbox."
+        },
+        "fixture": {
+          "ref_sha256": "9586942ae4a3621a89ab4ec76dc8cc827acb28268dc3717664fba40461b99524",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Fixture local · estado de ejemplo: entregado"
+        },
+        "draft": {
+          "ref_sha256": "ff44cf0ea325fbbb2eaf159f09d7c6d454cdde1dc4525f02df102ac8a65ca1d7",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    }
+  }
+}
