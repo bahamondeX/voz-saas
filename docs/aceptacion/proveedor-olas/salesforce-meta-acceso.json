@@ -1,0 +1,47 @@
+{
+  "base": "c5cca81fc122c214bfeeb2bbd28a92a48b21f532",
+  "autorizacion": "Autorización directa en este hilo para abrir las dos consolas en Chrome.",
+  "revision": {
+    "apertura_salesforce": "permitida",
+    "apertura_meta": "permitida"
+  },
+  "catalogo": {
+    "lecturas_reales_previas": 4,
+    "lecturas_externas_pendientes": 16,
+    "promociones": 0
+  },
+  "efectos": {
+    "credenciales_emitidas": 0,
+    "registros_externos_creados": 0,
+    "envios": 0
+  },
+  "gate_catalogo": {
+    "checkpoint": "b1a5757",
+    "casos_aprobados": 81,
+    "ejecucion": "previa"
+  },
+  "proveedores": {
+    "Salesforce": {
+      "entorno": "Salesforce Sandbox",
+      "url": "https://test.salesforce.com/",
+      "pasos": [
+        "Se abrió el sitio Sandbox autorizado en el perfil activo de Chrome.",
+        "Login mostró el formulario de Email. El enlace Username abrió el formulario alternativo.",
+        "Username permaneció vacío al enfocar el campo y buscar una sugerencia nativa de Chrome. No se identificó un menú de autocompletado para ese campo."
+      ],
+      "impedimento": "Falta una sesión autenticada del Sandbox de Voz Lab o el My Domain preciso que tenga asociada la credencial guardada.",
+      "accion": "Abrir el Sandbox Voz Lab ya autenticado o indicar su URL My Domain oficial."
+    },
+    "WhatsApp Business": {
+      "entorno": "Meta Apps",
+      "url": "https://developers.facebook.com/apps/",
+      "pasos": [
+        "Se abrió la consola autenticada de Meta Apps en el perfil activo.",
+        "Crear aplicación abrió un formulario sin guardar. Se introdujo el nombre sintético Voz Lab WA y se seleccionó Conecta con los clientes a través de WhatsApp.",
+        "En Empresa, la pantalla preguntó Qué porfolio empresarial y ofreció Crear un porfolio. No apareció uno de Voz Lab identificable y Siguiente estaba deshabilitado."
+      ],
+      "impedimento": "Falta un porfolio autorizado de Voz Lab y un recurso de laboratorio verificable.",
+      "accion": "Abrir un porfolio existente de Voz Lab en Meta Apps para identificar su número de prueba y un evento sintético existente."
+    }
+  }
+}
