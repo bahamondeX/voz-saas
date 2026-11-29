@@ -1,0 +1,37 @@
+{
+  "hito": "A",
+  "commit_probado": "ecf2e295017142f79a8b383a64175f04817c83cc",
+  "cliente": "Voz Lab",
+  "proyecto": "esoteric-ripple-516120-a4",
+  "escritura": "gmail.drafts.create",
+  "lectura": "gmail.readonly",
+  "endpoint": "https://gmailmcp.googleapis.com/mcp/v1",
+  "origen": "Sesión autenticada de Studio",
+  "estado_proveedor": "Proveedor real · Completada",
+  "entrega": "pending_approval",
+  "sent": false,
+  "referencia_recibo_sha256": "91c6f7c9474ea9be28ba6a90d582fd0ee513b4f787036178c07e3a0fc7030a09",
+  "borrador_sha256": "6bc66c582515c52a398a6bda7e92055a2fc038028ff8622c5363b3923c8820aa",
+  "mismo_id_releido": true,
+  "mismo_hilo": true,
+  "destinatario_verificado": true,
+  "DRAFT": true,
+  "SENT": false,
+  "borradores_en_hilo": 1,
+  "mensajes_nuevos_con_SENT": 0,
+  "conciliacion_previa": {
+    "anclas": 1,
+    "otros_mensajes": 0,
+    "borradores": 0
+  },
+  "segundo_workspace_prueba_local": {
+    "HTTP": 409,
+    "solicitudes_a_Google": 0
+  },
+  "pruebas_gmail": 24,
+  "typecheck": "OK",
+  "build": "OK",
+  "recibos_previos": 28,
+  "sha256_recibos_previos": "e99c2e72abd0b696d62552c5f26d00fe84db2e00e4c5b92758c6eb81390922d7",
+  "Tasks_Meet": "Fuera del conector probado"
+}
