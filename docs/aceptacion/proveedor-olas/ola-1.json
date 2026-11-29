@@ -1,0 +1,219 @@
+{
+  "wave": 1,
+  "tested_commit": "0de56f8a29adcf3825ab061e0b4da1572b0c75e0",
+  "provider_promotions": 0,
+  "fixture_origin": "Studio compilado · dos cuentas autenticadas de laboratorio · base de pruebas aislada",
+  "results": {
+    "Stripe": {
+      "route": "ruta de autenticación",
+      "required": "Acceder al sandbox existente y vincular una clave restringida con lectura de factura y PaymentIntent sintéticos.",
+      "url": "https://dashboard.stripe.com/test/dashboard",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "69dd6e075047013354124170cef0b42d90c97e9372378c14efd52975e9552554",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "b094b75e274843199d4c6a00c517590426b84c595514630ed97ae5a8768ae1c5",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Factura abierta · pago pendiente de confirmación"
+        },
+        "draft": {
+          "ref_sha256": "34ad214a14066787fc59cc61042c0277cb7340899201eb021f2158aca792719a",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "owner_browser_partial": {
+        "sandbox": {
+          "ref_sha256": "bf35f7833e99b007a7d821b7440cb4bdd925962724f2dd39f3505a5d7e86728a",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa",
+          "observed_utc": "2026-11-29T09:04:30+00:00"
+        },
+        "fixture": {
+          "ref_sha256": "4d75e5360a8dd14d5f078b0289518a8ea5fd297a926e8b5d44c75c119495ca8e",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Factura abierta · pago pendiente de confirmación",
+          "observed_utc": "2026-11-29T09:04:31+00:00"
+        },
+        "draft": {
+          "ref_sha256": "13e8d24e233948045a537b290be93becee5a52407de7da2a42d5886858817513",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "Notion": {
+      "route": "ruta de autenticación",
+      "required": "Vincular una integración interna con Read content y acceso a la página Voz Lab y su página padre.",
+      "url": "https://www.notion.so/developers/connections",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "c812f18d9098803b64feb69a76ca01c74ee93712844a7430e57e9f1045816573",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "20aad1a4f9a8ebd4beabbe5ea8c385b3c817a8998eab3ae515b796d3aff6d10a",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Conocimiento del caso · revisar el inventario antes de confirmar la solicitud"
+        },
+        "draft": {
+          "ref_sha256": "9b6cbbe2e0947f6dba9c452e155c678af7693646f6e37b11c6c4fb37f25f7e89",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "owner_browser_partial": {
+        "sandbox": {
+          "ref_sha256": "d2f1461c0dba5a252574c89158ab5b74d80bb9b186f3afd5dc0f285975e54f63",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa",
+          "observed_utc": "2026-11-29T09:05:25+00:00"
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "Linear": {
+      "route": "ruta de autenticación",
+      "required": "Vincular OAuth de lectura para la organización y equipo de prueba con una incidencia sintética por referencia.",
+      "url": "https://linear.app/developers/oauth-2-0-authentication",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "40edd773de88266459a211e8278ed1fb8beb14f2603b0ac017dbb23f4b42b599",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "5999539d3b588705562f33aef5da1eff18e600d571e1f4ab45b9dca0838d7642",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Una coincidencia exacta · incidencia en curso"
+        },
+        "draft": {
+          "ref_sha256": "a53be63105236cb6027effe8a14e2f057e785895feafc8ea1865bdaba431ca4b",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "Airtable": {
+      "route": "ruta de autenticación",
+      "required": "Vincular PAT con data.records:read en la base Voz Lab y fijar tablas y registros sintéticos.",
+      "url": "https://airtable.com/create/tokens",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "fb9144e297295ac9cc4e861439f44abc5e0f70a1f260d47dac475afde197634d",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "197d494b96f1b26c7be52a7652dc995a3e637be2342b5eb075d7ec04cddcfaf1",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Inventario: 12 unidades · solicitud abierta"
+        },
+        "draft": {
+          "ref_sha256": "88f54f32b345c0c1ade47f76f933fc121b16985319d66b10c18f39aadb222828",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "Asana": {
+      "route": "ruta de autenticación",
+      "required": "Vincular OAuth projects:read y tasks:read de una cuenta aislada, con proyecto y tarea sintéticos.",
+      "url": "https://app.asana.com/0/developer-console",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "3bdd837858844012834845ba3e5f9a444ae5846c1a94e027246bacceb9cae669",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "6208e25c5137e60117e51de19f5be51e1a2c0c5d77a3b3b9f537e322adcfc050",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Proyecto en plazo · tarea pendiente"
+        },
+        "draft": {
+          "ref_sha256": "f6e3c43d7e31170e4dfa15aa26eb683427255443085778624f4444359e385320",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    },
+    "Telegram": {
+      "route": "sin sesión activa de laboratorio en las pestañas",
+      "required": "Identificar bot y chat de pruebas propios con un CallbackQuery auténtico, preexistente y atribuible al caso.",
+      "url": "https://core.telegram.org/bots/api#callbackquery",
+      "runs": {
+        "sandbox": {
+          "ref_sha256": "7057b3ba3252468cdc1964c1147b367f12bddb5c9980db498d9c32cd85a12b20",
+          "status": "blocked",
+          "origin": "Sin ejecución verificada",
+          "result": "Bloqueada por credencial externa"
+        },
+        "fixture": {
+          "ref_sha256": "0371a756adab8b2a793036ff15c9b8d4ffc5e1e75b3002f7f80160dc5c2dffa4",
+          "status": "done",
+          "origin": "Simulación",
+          "result": "Solicitud reconocida mediante el botón de Telegram"
+        },
+        "draft": {
+          "ref_sha256": "387597a11cbd2d126f451b64838e14daede4b6c882558b298d29f252fe5c9b8e",
+          "status": "pending_approval",
+          "sent": false,
+          "executed": false
+        }
+      },
+      "isolation": {
+        "read": 409,
+        "prepare": 409,
+        "external_requests": 0
+      }
+    }
+  }
+}

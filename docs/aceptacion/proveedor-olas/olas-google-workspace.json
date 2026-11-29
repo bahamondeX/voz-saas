@@ -1,0 +1,172 @@
+{
+  "base_revisada": "0de56f8",
+  "recibos_verificados": [
+    {
+      "archivo": "workspace-20261128/recibos-google-workspace.json",
+      "sha256": "e99c2e72abd0b696d62552c5f26d00fe84db2e00e4c5b92758c6eb81390922d7",
+      "commit_probado": "e9b64d63af9e986a4f308382096290a7af2ae8a8",
+      "sello": "81f9c75"
+    },
+    {
+      "archivo": "gmail-mcp/hito-a.json",
+      "sha256": "7d5db389098b03b97d2f6436a8d03bb988e9f11d1d4bd7d1049346632e11fb1b",
+      "commit_probado": "ecf2e295017142f79a8b383a64175f04817c83cc",
+      "sello": "b637267"
+    }
+  ],
+  "workspace": {
+    "recibos": 28,
+    "operaciones": [
+      {
+        "operacion": "availability",
+        "estado": "Consulta preparada sin ejecución",
+        "total": 2
+      },
+      {
+        "operacion": "availability",
+        "estado": "Proveedor real · Completada",
+        "total": 9
+      },
+      {
+        "operacion": "book",
+        "estado": "Proveedor real · Completada",
+        "total": 1
+      },
+      {
+        "operacion": "cleanup",
+        "estado": "Proveedor real · Completada",
+        "total": 1
+      },
+      {
+        "operacion": "find",
+        "estado": "Lectura sin validar",
+        "total": 1
+      },
+      {
+        "operacion": "find",
+        "estado": "Proveedor real · Completada",
+        "total": 2
+      },
+      {
+        "operacion": "mail_reply",
+        "estado": "Pendiente de aprobación · borrador local de Studio",
+        "total": 1
+      },
+      {
+        "operacion": "mail_thread",
+        "estado": "Proveedor real · Completada",
+        "total": 2
+      },
+      {
+        "operacion": "read-doc",
+        "estado": "Lectura sin validar",
+        "total": 1
+      },
+      {
+        "operacion": "read-doc",
+        "estado": "Proveedor real · Completada",
+        "total": 2
+      },
+      {
+        "operacion": "read-row",
+        "estado": "Lectura sin validar",
+        "total": 2
+      },
+      {
+        "operacion": "read-row",
+        "estado": "Proveedor real · Completada",
+        "total": 2
+      },
+      {
+        "operacion": "reschedule",
+        "estado": "Proveedor real · Completada",
+        "total": 1
+      },
+      {
+        "operacion": "row",
+        "estado": "Proveedor real · Completada",
+        "total": 1
+      }
+    ],
+    "calendar": {
+      "misma_cita_sha256": "adf31f3247fdae33b658bb859174640366f0b54ea0d3740b4a9e0418ce8a478e",
+      "creadas": 1,
+      "reprogramadas": 1,
+      "eliminadas": 1,
+      "ambas_ventanas_libres_al_final": true,
+      "verificaciones_pre_mutacion": [
+        "private",
+        "sin asistentes",
+        "sin recordatorios",
+        "marcador privado de esta reserva"
+      ],
+      "notificaciones": "sendUpdates=none"
+    },
+    "sheets": {
+      "pestana_fijada": 0,
+      "filas_anexadas": 1,
+      "posicion_releida": 1
+    },
+    "aislamiento": {
+      "cuenta": "segundo workspace autenticado local con base desechable",
+      "HTTP": {
+        "availability": 409,
+        "book": 409,
+        "reschedule": 409,
+        "cleanup": 409,
+        "row": 409,
+        "note": 409,
+        "read-doc": 409,
+        "read-row": 409,
+        "draft": 409,
+        "followup": 409,
+        "mail_thread": 409,
+        "mail_reply": 409,
+        "create": 409,
+        "find": 409,
+        "slide": 409
+      },
+      "solicitudes_google": 0
+    },
+    "tasks_meet": {
+      "Tasks": "Sin operación en el conector de aceptación",
+      "Meet": "Sin operación de conferencia en el conector de aceptación"
+    }
+  },
+  "gmail_mcp": {
+    "entrega": "pending_approval",
+    "sent": false,
+    "mismo_id_releido": true,
+    "mismo_hilo": true,
+    "destinatario_verificado": true,
+    "DRAFT": true,
+    "SENT": false,
+    "borradores_en_hilo": 1,
+    "mensajes_nuevos_con_SENT": 0,
+    "segundo_workspace_prueba_local": {
+      "HTTP": 409,
+      "solicitudes_a_Google": 0
+    },
+    "escritura": "gmail.drafts.create",
+    "lectura": "gmail.readonly",
+    "endpoint": "https://gmailmcp.googleapis.com/mcp/v1"
+  },
+  "frontera_mcp": {
+    "herramientas": [
+      "create_draft",
+      "get_draft"
+    ],
+    "confirmacion_puntual": true,
+    "envio_disponible": false
+  },
+  "regresion": {
+    "sqlite_aprobadas": 127,
+    "sqlite_omitidas_por_bloqueo_de_fila": 1,
+    "postgres_concurrencia_gmail_aprobada": 1,
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  },
+  "delta_pendiente": false,
+  "nuevas_operaciones_en_google": 0
+}
