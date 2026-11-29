@@ -23,6 +23,7 @@ from . import (
     documents,
     google_lab,
     b2b_lab,
+    crm_lab,
     retail_lab,
     notion,
     ob_auth,
@@ -74,6 +75,7 @@ app.include_router(workspaces.router)
 app.include_router(studio.router)
 app.include_router(google_lab.router)
 app.include_router(b2b_lab.router)
+app.include_router(crm_lab.router)
 app.include_router(retail_lab.router)
 app.include_router(actions.router)
 app.include_router(billing.router)
