@@ -22,7 +22,6 @@ READ = "voz-retail-read"
 PROPOSAL = "voz-retail-proposal"
 PROPOSALS = {
     "Shopify": "Revisar la devolución del pedido sintético del caso.",
-    "Stripe": "Revisar la propuesta de enlace de pago para la factura sintética del caso.",
     "WhatsApp": "Plantilla de seguimiento · Hola, hemos registrado tu consulta de prueba. Te avisaremos cuando haya una actualización.",
 }
 
@@ -94,6 +93,8 @@ def prepare(source_id: str, lab=Depends(scope), db: Session = Depends(get_db)):
     if row is None or row.expires <= time.time():
         raise HTTPException(409, "Vuelve a consultar el caso.")
     data = json.loads(row.data)
+    if data["provider"] not in PROPOSALS:
+        raise HTTPException(409, "Este servicio ya no está disponible en el laboratorio.")
     if row.status != "done" and data["provider"] != "WhatsApp":
         raise HTTPException(409, "Falta verificar el caso.")
     draft_id = row.id + ":draft"

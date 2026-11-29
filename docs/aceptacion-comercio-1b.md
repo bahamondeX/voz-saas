@@ -1,15 +1,13 @@
-# Comercio en Voz Lab
+# Aceptación de Shopify y WhatsApp Business
 
-En **Probar → Pedidos, pagos y seguimiento**, elige el servicio y el origen. Con el fixture de Shopify, introduce la prueba sintética que indica el formulario. Una prueba incorrecta bloquea el pedido y su devolución. Consulta Stripe y revisa la propuesta local de enlace. En WhatsApp el evento sintético pertenece a un mensaje anterior del fixture. La plantilla nueva permanece pendiente de aprobación. Cada propuesta se vincula al recibo de su consulta durante quince minutos.
+En **Probar → Pedidos y seguimiento**, selecciona el servicio y el origen del caso. Cada propuesta queda vinculada al recibo de consulta del mismo workspace durante quince minutos.
 
-## Acceso de laboratorio
-
-Habilitar `STUDIO_RETAIL_LAB` y `ACCEPTANCE_ENVIRONMENT` solo en la copia de aceptación. Inyectar `ACCEPTANCE_RETAIL_JSON` desde el almacén privado del operador. El campo obligatorio `workspace` identifica al propietario. Los campos opcionales `shopify` y `stripe` siguen los modelos del módulo `retail_connectors`. Con solo el workspace se puede ensayar el recorrido completo con fixtures. El entorno de producción devuelve 404.
-
-| Servicio | Acceso requerido para la lectura real | Operación |
+| Operación | Evidencia | Alcance |
 |---|---|---|
-| Shopify | Dev store verificada, permiso exclusivo `read_orders`, un pedido de prueba vinculado al cliente sintético mediante etiqueta y una prueba aleatoria privada con vencimiento entregada fuera de Studio | Primero se valida la prueba del cliente. La API comprueba dominio, plan de desarrollo y scopes antes de leer el pedido fijado. Solo se muestra su estado de envío. [ShopPlan](https://shopify.dev/docs/api/admin-graphql/latest/objects/ShopPlan) |
-| Stripe | Clave restringida `rk_test_` del sandbox con lectura de facturas y PaymentIntents. Fijar los dos IDs sintéticos y el mismo valor de `metadata.voz_lab_case` en ambos | Dos GET comprueban los IDs, el caso y `livemode=false`. La propuesta queda local. [API de facturas](https://docs.stripe.com/api/invoices/retrieve) · [API de pagos](https://docs.stripe.com/api/payment_intents/retrieve) |
-| WhatsApp | El fixture local reproduce un estado de webhook de Meta | La entrega real queda bloqueada mientras no haya un evento verificable. Se puede preparar la plantilla aunque falte el estado de entrega. [WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview/) |
+| Consultar el pedido de Shopify | Recibo sellado en `3a27104`, pedido de prueba #1001 | Studio verificó la identidad sintética, la tienda de desarrollo, el permiso exclusivo `read_orders`, el ID, la etiqueta del caso y el estado de preparación `UNFULFILLED`. El artículo se configuró como no físico y el pedido indicaba «No se requiere envío». |
+| Preparar la devolución | Borrador local vinculado al recibo anterior | Pendiente de aprobación, sin reembolso. |
+| Preparar seguimiento de WhatsApp | En **Sandbox del proveedor**, consulta WhatsApp y elige **Preparar plantilla de seguimiento** | El borrador local queda disponible incluso cuando la consulta de estado está bloqueada. El recibo registra `pending_approval` y `sent=false`. |
+| Consultar el estado de WhatsApp | El modo **Fixture sintético** muestra un ejemplo local. El modo **Sandbox del proveedor** indica que falta un evento verificable. | Para aceptar un evento de Meta hacen falta un origen verificable, la cuenta de prueba y su vínculo con el workspace. Un callback de prueba solo permite comprobar su procesamiento. La entrega a un teléfono sigue pendiente. |
+| Aislamiento | Dos cuentas autenticadas en la API local, con el transporte saliente instrumentado | La segunda cuenta recibe HTTP 409 al consultar o preparar y genera cero solicitudes externas. |
 
-La API de Shopify permite fijar un pedido sin solicitar los datos personales requeridos por su MCP de cuentas de cliente. En Stripe, los GET por ID evitan listar otras facturas o pagos. Ninguna propuesta puede ejecutarse desde estas rutas. Para reproducir los contratos, ejecutar `pytest tests/test_retail_lab.py` desde el backend.
+La copia privada usa `STUDIO_RETAIL_LAB`, `ACCEPTANCE_ENVIRONMENT` y el inventario de servidor `ACCEPTANCE_RETAIL_JSON`. El inventario fija el workspace y, para Shopify, su dev store y el pedido. El backend de producción deshabilita las rutas de laboratorio. La implementación actual de WhatsApp prepara borradores locales y carece de un receptor de eventos Meta. La prueba negativa y los contratos se ejecutan con `pytest tests/test_retail_lab.py`.

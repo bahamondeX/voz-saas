@@ -10,6 +10,7 @@ from pydantic import SecretStr
 from test_platform import account, env, headers  # noqa: F401
 
 from voz.config import settings
+from voz.db import Operation
 
 ROOT = "/api/v1/studio/retail-lab"
 proof = "private-synthetic-proof-for-one-client"
@@ -34,7 +35,6 @@ def setup_lab(c):
         "stripe": {"token": "rk_test_fixture", "invoice": "in_lab123", "payment": "pi_lab123", "case": case},
     }
     s.acceptance_retail_json = SecretStr(json.dumps(config))
-    return config
 
 
 def read(c, p, mode, code=None):
@@ -49,7 +49,8 @@ def test_fixture_walk_and_isolation(env):
     owner, other = account(), account("other-retail@example.com")
     setup_lab(owner)
     with patch.object(httpx.AsyncClient, "send", side_effect=AssertionError) as outbound:
-        for provider in ("Shopify", "Stripe", "WhatsApp"):
+        assert read(owner, "Stripe", "sandbox").status_code == 422
+        for provider in ("Shopify", "WhatsApp"):
             assert read(other, provider, "sandbox", proof).status_code == 409
             assert read(other, provider, "fixture").status_code == 409
             result = read(owner, provider, "fixture", "CLIENTE-DEMO").json()
@@ -64,10 +65,13 @@ def test_fixture_walk_and_isolation(env):
             bad = read(owner, "Shopify", mode, "bad").json()
             assert bad["status"] == "blocked" and post(owner, bad["id"] + "/prepare").status_code == 409
         unavailable = read(owner, "WhatsApp", "sandbox").json()
-        assert (
-            unavailable["status"] == "blocked"
-            and post(owner, unavailable["id"] + "/prepare").json()["sent"] is False
-        )
+        assert unavailable["status"] == "blocked"
+        path = unavailable["id"] + "/prepare"
+        assert post(other, path).status_code == 409
+        draft = post(owner, path).json()
+        assert draft["origin"] == "Borrador local"
+        assert draft["sent"] is False and draft["status"] == "pending_approval"
+        assert post(owner, path).json() == draft
         assert outbound.call_count == 0
 
 
@@ -121,30 +125,13 @@ def test_shopify_dev_store_and_subject(env, development, test_order, tag, allowe
         assert ("enviado" in res["outcome"]) == allowed
 
 
-@pytest.mark.parametrize(
-    "token,live,allowed",
-    [("rk_live_fixture", False, False), ("rk_test_fixture", True, False), ("rk_test_fixture", False, True)],
-)
-def test_stripe_test_only(env, token, live, allowed):
-    c = account()
-    cfg = setup_lab(c)
-    cfg["stripe"]["token"] = token
-    settings().acceptance_retail_json = SecretStr(json.dumps(cfg))
-    with respx.mock(assert_all_called=False) as mock:
-        for path, kind, ref, status in [
-            ("invoices", "invoice", "in_lab123", "open"),
-            ("payment_intents", "payment_intent", "pi_lab123", "requires_confirmation"),
-        ]:
-            mock.get(f"https://api.stripe.com/v1/{path}/{ref}").respond(
-                200,
-                json={
-                    "id": ref,
-                    "object": kind,
-                    "livemode": live,
-                    "metadata": {"voz_lab_case": case},
-                    "status": status,
-                },
-            )
-        result = read(c, "Stripe", "sandbox").json()
-        assert (result["status"] == "done") == allowed
-        assert len(mock.calls) == (0 if token.startswith("rk_live") else 1 if live else 2)
+def test_retired_provider_receipt_cannot_prepare(env):
+    client = account()
+    setup_lab(client)
+    source = read(client, "WhatsApp", "fixture").json()
+    with env() as db:
+        row = db.get(Operation, source["id"])
+        payload = json.loads(row.data)
+        row.data = json.dumps({**payload, "provider": "Stripe"})
+        db.commit()
+    assert post(client, source["id"] + "/prepare").status_code == 409
