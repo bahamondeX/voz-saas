@@ -53,11 +53,16 @@ def issue_status(ref, team, issues):
 
 
 async def linear(client, g, ref):
+    headers = authorization(g, frozenset({"read"}))
+    token = g.token.get_secret_value()
+    if token.startswith("lin_api_"):
+        # Linear accepts personal API keys directly in Authorization.
+        headers["Authorization"] = token
     result, _ = await provider_request(
         client,
         "POST",
         "https://api.linear.app/graphql",
-        headers=authorization(g, frozenset({"read"})),
+        headers=headers,
         json={"query": ISSUE_QUERY, "variables": {"team": str(g.team), "title": ref}},
     )
     require(

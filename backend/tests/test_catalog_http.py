@@ -193,6 +193,22 @@ def contracts():
         ],
         cases.NO_MATCH,
     )
+    yield (
+        cases.linear,
+        cases.Linear(token="lin_api_fixture", scopes={"read"}, team=A, organization=B),
+        [
+            (
+                "https://api.linear.app/graphql",
+                {
+                    "data": {
+                        "organization": {"id": B},
+                        "issues": {"nodes": [], "pageInfo": {"hasNextPage": False}},
+                    }
+                },
+            )
+        ],
+        cases.NO_MATCH,
+    )
     ds = "https://demo.docusign.net/restapi/v2.1/accounts/" + A + "/"
     yield (
         cases.docusign,
@@ -218,6 +234,8 @@ def test_pinned_read_contract_and_permission_gate(reader, grant, rows, expected,
         assert request.headers.get("Authorization")
         if reader == cases.linear:
             assert request.method == "POST"
+            token = grant.token.get_secret_value()
+            assert request.headers["Authorization"] == (token if token == "lin_api_fixture" else f"Bearer {token}")
             query = json.loads(request.content)
             assert query["query"].strip().startswith("query ") and "mutation" not in query["query"]
             assert query["variables"] == {"team": A, "title": REF}
