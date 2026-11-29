@@ -1,0 +1,47 @@
+{
+  "lote": "stripe",
+  "disponibilidad": "Sin sesión de pruebas identificada en las pestañas de los proveedores ni concesión vinculada en el inventario de laboratorio.",
+  "commit_probado": "716cd82343de1e509ec5f989c00f9abc5f3dab53",
+  "origen": "Probar · sesión OB Auth del propietario en Voz Lab",
+  "caso": "VOZ-LAB-CATALOGO-0020",
+  "proveedores": {
+    "Stripe": {
+      "sandbox": {
+        "referencia_sha256": "6f9a66dee644252ed0d159a0ec414932fa8c4bf4c00d7016ee2c4ba8633a47a1",
+        "observado_utc": "2026-11-29T07:01:56+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "4a540dbf208b5e78599fd3ba133dbe2a2e4cb9c227f2d4c48bcc5b6659c4184e",
+        "observado_utc": "2026-11-29T07:01:56+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Factura abierta · pago pendiente de confirmación"
+      },
+      "propuesta": {
+        "referencia_sha256": "14cbc8e4a1ccff9cde97f8693b5f76234408594f5c339134ce2dc82a6e8e5284",
+        "lectura_sha256": "4a540dbf208b5e78599fd3ba133dbe2a2e4cb9c227f2d4c48bcc5b6659c4184e",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": "Proponer un enlace de pago para la factura de prueba del caso.",
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    }
+  },
+  "lecturas_reales_verificadas": 0,
+  "prueba_negativa": "Workspace distinto autenticado mediante registro local y SQLite desechable; transporte HTTP saliente instrumentado en cada operación.",
+  "pruebas": {
+    "test_retail_lab.py": 9,
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  }
+}
