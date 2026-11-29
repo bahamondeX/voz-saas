@@ -114,7 +114,7 @@ def contracts():
                 {
                     "id": B,
                     "parent": {"page_id": A},
-                    "archived": False,
+                    "in_trash": False,
                     "properties": {"Name": {"type": "title", "title": [{"plain_text": REF}]}},
                 },
             ),

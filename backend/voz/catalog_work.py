@@ -48,7 +48,8 @@ async def quickbooks(client, g, ref):
 
 
 def knowledge(ref, page, blocks):
-    require(notion.title(page) == ref and page.get("archived") is False)
+    in_trash = page.get("in_trash", page.get("archived"))
+    require(notion.title(page) == ref and in_trash is False)
     for block in blocks:
         if block.get("type") == "paragraph":
             text = "".join(part["plain_text"] for part in block["paragraph"]["rich_text"])
