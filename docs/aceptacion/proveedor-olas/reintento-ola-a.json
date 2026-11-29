@@ -1,0 +1,48 @@
+{
+  "ola": "A",
+  "comprobado_utc": "2026-11-29T10:16:14.949034+00:00",
+  "base": "d5b0a0b482c50908f439598ee99711c5901efdf7",
+  "suite_aplicable": "81/81 en b1a5757. Desde ese checkpoint solo cambió documentación. Se reutilizó su resultado.",
+  "sesion": "Chrome activo del propietario. Navegación e interacción mediante controles de Accessibility.",
+  "lecturas_promovidas": 0,
+  "credenciales_emitidas": 0,
+  "registros_externos_creados": 0,
+  "resultados": {
+    "Notion": {
+      "paso": "En la consola oficial, New connection abrió el formulario que presentaba Connection name y Create connection. En app.notion.com se abrió Search y se buscó Voz Lab mediante el campo accesible y el teclado. La respuesta visible fue No results.",
+      "bloqueo": "Página padre de laboratorio accesible al propietario.",
+      "accion": "Abrir la página padre privada de Voz Lab en la sesión autenticada de Notion o indicar su enlace.",
+      "url": "https://app.notion.com/",
+      "documentacion": "https://developers.notion.com/reference/capabilities",
+      "resultado": "Fixture · lectura externa bloqueada",
+      "lectura_real_desde_studio": false
+    },
+    "Linear": {
+      "paso": "Abrí el panel autenticado API keys y comprobé el acceso a Security & access.",
+      "bloqueo": "El panel no identificó un equipo de pruebas Voz Lab para limitar una clave a ese equipo.",
+      "accion": "Abrir el equipo de laboratorio en Linear y su panel Security & access para verificar una clave Read restringida al equipo.",
+      "url": "https://linear.app/settings/api",
+      "documentacion": "https://linear.app/docs/mcp",
+      "resultado": "Fixture · lectura externa bloqueada",
+      "lectura_real_desde_studio": false
+    },
+    "Airtable": {
+      "paso": "Abrí Personal access tokens, pulsé Create token para llegar al formulario y abrí Add a base.",
+      "bloqueo": "El selector de recursos no mostró una coincidencia Voz Lab verificable. El formulario requiere fijar la base para acotar data.records:read.",
+      "accion": "Dar acceso en esta cuenta a la base privada Voz Lab y abrirla para confirmarla en Add a base.",
+      "url": "https://airtable.com/create/tokens",
+      "documentacion": "https://support.airtable.com/articles/9897799762-using-the-airtable-mcp-server",
+      "resultado": "Fixture · lectura externa bloqueada",
+      "lectura_real_desde_studio": false
+    },
+    "Asana": {
+      "paso": "Abrí My apps con la sesión activa y pulsé New app para ver el formulario OAuth.",
+      "bloqueo": "El formulario incluye una casilla I agree junto al enlace Terms. Se requiere una decisión del propietario sobre esos términos para crear la app.",
+      "accion": "Revisar y aceptar los términos desde My apps si se desea crear una app OAuth de pruebas, o abrir la app de laboratorio ya autorizada.",
+      "url": "https://app.asana.com/0/my-apps",
+      "documentacion": "https://developers.asana.com/docs/oauth",
+      "resultado": "Fixture · lectura externa bloqueada",
+      "lectura_real_desde_studio": false
+    }
+  }
+}
