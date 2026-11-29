@@ -1,0 +1,29 @@
+{
+  "observado_utc": "2026-11-29T01:48:11+00:00",
+  "tienda": "voz-lab-studio-1b.myshopify.com",
+  "app": "Voz Lab Pedidos 1B",
+  "app_id": "453329780737",
+  "alcance_configurado": [
+    "read_orders"
+  ],
+  "categorias_aceptadas": [
+    "clientes",
+    "empleados y colaboradores",
+    "pedidos de la tienda"
+  ],
+  "instalacion": {
+    "resultado": "Completada",
+    "evidencia": "Voz Lab Pedidos 1B aparece bajo Apps instaladas en el administrador de Voz Lab Studio 1B."
+  },
+  "conexion_desde_studio": {
+    "estado": "Pendiente de verificación personal",
+    "pantalla_shopify": "Verifica tu cuenta para continuar · Verificación con clave de acceso",
+    "token_obtenido": false
+  },
+  "pedido": {
+    "inventario_en_admin": "Los pedidos se mostrarán aquí",
+    "id_fijado": false,
+    "consulta_real_desde_studio": "Pendiente",
+    "pedidos_creados_en_esta_ejecucion": 0
+  }
+}
