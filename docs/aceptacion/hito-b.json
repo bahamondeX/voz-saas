@@ -1,0 +1,67 @@
+{
+  "hito": "B",
+  "commit_probado": "7059b6b25fcec2f92fcaeb01a4617fa1fe2f39a2",
+  "origen": "Voz Studio autenticado · Voz Lab",
+  "hubspot": {
+    "portal": "52384355",
+    "contacto_sintetico": "265375725613",
+    "credencial": "Service Key",
+    "scopes": [
+      "crm.objects.contacts.read"
+    ]
+  },
+  "zendesk": "#2",
+  "slack": "#voz-studio-test",
+  "consulta_sha256": "f71d52e99c4c9e5412c49180dc96b330e4b9f5de94cc7032d7f14cb94676857d",
+  "pasos": [
+    {
+      "provider": "HubSpot",
+      "kind": "read",
+      "transport": "api",
+      "provenance": "Proveedor real",
+      "status": "Completada",
+      "outcome": "Encontrado"
+    },
+    {
+      "provider": "Zendesk",
+      "kind": "read",
+      "transport": "api",
+      "provenance": "Proveedor real",
+      "status": "Completada",
+      "outcome": "Encontrado"
+    },
+    {
+      "provider": "Slack",
+      "kind": "read",
+      "transport": "api",
+      "provenance": "Proveedor real",
+      "status": "Completada",
+      "outcome": "Canal habilitado"
+    }
+  ],
+  "escalacion": {
+    "referencia_sha256": "3283179c9c83892879bb5840183e1466a23af4ad7ee1f7baf5359e782e4f0065",
+    "estado": "pending_approval",
+    "sent": false,
+    "origen": "Borrador local"
+  },
+  "aislamiento": {
+    "autenticacion": "Registro real en la API local de la candidata con SQLite desechable, mediante TestClient. El propietario usa OB Auth en la copia de aceptación.",
+    "workspace_distinto": true,
+    "configuracion": "Grants del laboratorio vinculados al ID original",
+    "sandbox_disponible": false,
+    "historial_inicial": 0,
+    "estado": "incomplete",
+    "proveedores_bloqueados": [
+      "HubSpot",
+      "Zendesk",
+      "Slack"
+    ],
+    "solicitudes_salientes": 0
+  },
+  "pruebas": {
+    "backend": 29,
+    "typecheck": "OK",
+    "build": "OK"
+  }
+}
