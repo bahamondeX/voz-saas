@@ -6,7 +6,7 @@ import time
 from typing import Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from .b2b_connectors import ConnectorFailure, provider_request
 
@@ -25,20 +25,20 @@ class ShopifyGrant(Strict):
     subject_tag: str = Field(pattern=r"^VOZ-LAB-[A-Za-z0-9-]{6,64}$")
 
 
+class StripeGrant(Strict):
+    token: SecretStr
+    invoice: str = Field(pattern=r"^in_[A-Za-z0-9]+$")
+    payment: str = Field(pattern=r"^pi_[A-Za-z0-9]+$")
+    case: str = Field(pattern=r"^VOZ-LAB-[A-Za-z0-9-]{6,64}$")
+
+
 class RetailSandbox(Strict):
     workspace: str = Field(min_length=1, max_length=64)
     shopify: ShopifyGrant | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def discard_retired_grant(cls, value):
-        # Older lab inventories can still contain a credential for the retired provider.
-        if isinstance(value, dict) and "stripe" in value:
-            return {key: item for key, item in value.items() if key != "stripe"}
-        return value
+    stripe: StripeGrant | None = None
 
 
-Provider = Literal["Shopify", "WhatsApp"]
+Provider = Literal["Shopify", "Stripe", "WhatsApp"]
 Mode = Literal["fixture", "sandbox"]
 FIXTURE_PROOF = "CLIENTE-DEMO"
 FULFILLMENT = {
@@ -100,6 +100,54 @@ async def shopify(client: httpx.AsyncClient, grant: ShopifyGrant, proof: SecretS
     return "Pedido de prueba · " + FULFILLMENT[order["displayFulfillmentStatus"]]
 
 
+async def stripe(client: httpx.AsyncClient, grant: StripeGrant) -> str:
+    if not grant or not grant.token.get_secret_value().startswith("rk_test_"):
+        raise ConnectorFailure("denied")
+    headers = {"Authorization": "Bearer " + grant.token.get_secret_value()}
+    states = []
+    for kind, path, ref, statuses in (
+        (
+            "invoice",
+            "invoices",
+            grant.invoice,
+            {
+                "open": "abierta",
+                "paid": "pagada",
+                "draft": "borrador",
+                "void": "anulada",
+                "uncollectible": "incobrable",
+            },
+        ),
+        (
+            "payment_intent",
+            "payment_intents",
+            grant.payment,
+            {
+                "succeeded": "completado",
+                "requires_payment_method": "pendiente de método",
+                "requires_confirmation": "pendiente de confirmación",
+                "processing": "en proceso",
+                "requires_action": "pendiente de acción",
+                "requires_capture": "pendiente de captura",
+                "canceled": "cancelado",
+            },
+        ),
+    ):
+        data, _ = await provider_request(
+            client, "GET", f"https://api.stripe.com/v1/{path}/{ref}", headers=headers
+        )
+        if (
+            not data
+            or data.get("livemode") is not False
+            or data.get("object") != kind
+            or data.get("id") != ref
+            or (data.get("metadata") or {}).get("voz_lab_case") != grant.case
+        ):
+            raise ConnectorFailure("denied")
+        states.append(statuses[data["status"]])
+    return f"Factura {states[0]} · pago {states[1]}"
+
+
 class DeliveryStatus(BaseModel):
     id: str
     status: Literal["sent", "delivered", "read", "failed"]
@@ -130,11 +178,16 @@ async def lookup(provider: Provider, mode: Mode, lab: RetailSandbox, proof: Secr
             raise ConnectorFailure("denied")
         if provider == "WhatsApp":
             return fixture_delivery()
-        return "Pedido de prueba · enviado"
-    if provider == "WhatsApp" or not lab.shopify:
+        return {
+            "Shopify": "Pedido de prueba · enviado",
+            "Stripe": "Factura abierta · pago pendiente de confirmación",
+        }[provider]
+    if provider == "WhatsApp" or not getattr(lab, provider.lower()):
         raise ConnectorFailure("blocked")
     async with (
         asyncio.timeout(6),
         httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=2) as client,
     ):
-        return await shopify(client, lab.shopify, proof)
+        if provider == "Shopify":
+            return await shopify(client, lab.shopify, proof)
+        return await stripe(client, lab.stripe)

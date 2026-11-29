@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/v1/studio/retail-lab")
 READ = "voz-retail-read"
 PROPOSAL = "voz-retail-proposal"
 PROPOSALS = {
+    "Stripe": "Proponer un enlace de pago para la factura de prueba del caso.",
     "Shopify": "Revisar la devolución del pedido sintético del caso.",
     "WhatsApp": "Plantilla de seguimiento · Hola, hemos registrado tu consulta de prueba. Te avisaremos cuando haya una actualización.",
 }
@@ -68,6 +69,8 @@ async def read(body: Query, lab=Depends(scope), db: Session = Depends(get_db)):
         outcome = "Consulta sin verificar. Revisa la identidad, el fixture y el acceso al sandbox."
         if body.provider == "WhatsApp" and body.mode == "sandbox":
             outcome = "Falta un evento de entrega verificable de este sandbox."
+        if body.provider == "Stripe" and not lab.stripe:
+            outcome = "Bloqueada por credencial externa"
         status = "blocked"
         origin = "Sin ejecución verificada"
     row = Operation(
@@ -114,6 +117,7 @@ def prepare(source_id: str, lab=Depends(scope), db: Session = Depends(get_db)):
                 "origin": "Borrador local",
                 "outcome": PROPOSALS[data["provider"]],
                 "sent": False,
+                "executed": False,
             }
         ),
     )

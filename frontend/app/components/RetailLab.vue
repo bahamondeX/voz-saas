@@ -1,9 +1,9 @@
 <script setup lang="ts">
-type Provider = "Shopify" | "WhatsApp";
+type Provider = "Shopify" | "Stripe" | "WhatsApp";
 type Mode = "fixture" | "sandbox";
 type Receipt = { id: string; status: string; provider: Provider; mode: Mode; origin: string; outcome: string; sent?: false };
-const providers: Provider[] = ["Shopify", "WhatsApp"];
-const actions = {Shopify:"Preparar solicitud de devolución", WhatsApp:"Preparar plantilla de seguimiento"};
+const providers: Provider[] = ["Shopify", "Stripe", "WhatsApp"];
+const actions = {Shopify:"Preparar solicitud de devolución", Stripe:"Preparar propuesta de enlace", WhatsApp:"Preparar plantilla de seguimiento"};
 const provider = ref<Provider>("Shopify");
 const mode = ref<Mode>("fixture");
 const proof = ref("");
@@ -39,7 +39,7 @@ async function run(prepare: boolean) {
 </script>
 <template>
   <section class="card form-card" aria-labelledby="retail-title">
-    <h2 id="retail-title">Pedidos y seguimiento</h2>
+    <h2 id="retail-title">Pedidos, pagos y seguimiento</h2>
     <div class="field-grid">
       <label class="field"><span>Servicio de comercio</span><select v-model="provider" :disabled="busy">
         <option v-for="p in providers" :key="p">{{ p }}</option></select></label>

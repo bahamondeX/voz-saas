@@ -35,6 +35,7 @@ def setup_lab(c):
         "stripe": {"token": "rk_test_fixture", "invoice": "in_lab123", "payment": "pi_lab123", "case": case},
     }
     s.acceptance_retail_json = SecretStr(json.dumps(config))
+    return config
 
 
 def read(c, p, mode, code=None):
@@ -49,8 +50,7 @@ def test_fixture_walk_and_isolation(env):
     owner, other = account(), account("other-retail@example.com")
     setup_lab(owner)
     with patch.object(httpx.AsyncClient, "send", side_effect=AssertionError) as outbound:
-        assert read(owner, "Stripe", "sandbox").status_code == 422
-        for provider in ("Shopify", "WhatsApp"):
+        for provider in ("Shopify", "Stripe", "WhatsApp"):
             assert read(other, provider, "sandbox", proof).status_code == 409
             assert read(other, provider, "fixture").status_code == 409
             result = read(owner, provider, "fixture", "CLIENTE-DEMO").json()
@@ -59,7 +59,7 @@ def test_fixture_walk_and_isolation(env):
             assert post(other, path).status_code == 409
             draft = post(owner, path).json()
             assert draft == post(owner, path).json()
-            assert draft["status"] == "pending_approval" and draft["sent"] is False
+            assert draft["status"] == "pending_approval" and draft["sent"] is draft["executed"] is False
             assert post(owner, draft["id"] + "/execute").status_code in {404, 405}
         for mode in ("fixture", "sandbox"):
             bad = read(owner, "Shopify", mode, "bad").json()
@@ -132,6 +132,35 @@ def test_retired_provider_receipt_cannot_prepare(env):
     with env() as db:
         row = db.get(Operation, source["id"])
         payload = json.loads(row.data)
-        row.data = json.dumps({**payload, "provider": "Stripe"})
+        row.data = json.dumps({**payload, "provider": "Retired"})
         db.commit()
     assert post(client, source["id"] + "/prepare").status_code == 409
+
+
+@pytest.mark.parametrize(
+    "token,live,allowed",
+    [("rk_live_fixture", False, False), ("rk_test_fixture", True, False), ("rk_test_fixture", False, True)],
+)
+def test_stripe_test_only(env, token, live, allowed):
+    c = account()
+    cfg = setup_lab(c)
+    cfg["stripe"]["token"] = token
+    settings().acceptance_retail_json = SecretStr(json.dumps(cfg))
+    with respx.mock(assert_all_called=False) as mock:
+        for path, kind, ref, status in [
+            ("invoices", "invoice", "in_lab123", "open"),
+            ("payment_intents", "payment_intent", "pi_lab123", "requires_confirmation"),
+        ]:
+            mock.get(f"https://api.stripe.com/v1/{path}/{ref}").respond(
+                200,
+                json={
+                    "id": ref,
+                    "object": kind,
+                    "livemode": live,
+                    "metadata": {"voz_lab_case": case},
+                    "status": status,
+                },
+            )
+        result = read(c, "Stripe", "sandbox").json()
+        assert (result["status"] == "done") == allowed
+        assert len(mock.calls) == (0 if token.startswith("rk_live") else 1 if live else 2)
