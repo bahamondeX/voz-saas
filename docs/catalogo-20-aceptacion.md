@@ -1,5 +1,7 @@
 # Voz Studio · aceptación de 20 aplicaciones
 
+La matriz maestra registra la evidencia vigente. [Matriz de 20 aplicaciones](aceptacion/proveedor-olas/matriz-maestra-20-voz-studio.md).
+
 Cuatro aplicaciones tienen una lectura de proveedor acreditada desde Studio en los hitos anteriores. Las otras dieciséis tienen una demostración con fixtures y la lectura externa bloqueada. Los once casos incorporados o recuperados en este sprint se recorrieron en **Probar**, con la sesión OB Auth del propietario de Voz Lab. Las escrituras de esta aceptación se limitan a los recibos y borradores de la base local.
 
 | Aplicación | Origen de la lectura | Operación observada | Propuesta o requisito pendiente | Recibo |

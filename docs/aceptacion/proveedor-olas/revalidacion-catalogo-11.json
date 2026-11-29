@@ -1,0 +1,164 @@
+{
+  "fecha_lima": "2026-11-29T11:22:06-05:00",
+  "base": "6ef1d32",
+  "codigo_probado": "9e7fef648336d2b3d9b4d1b769802ec734b14880",
+  "total_catalogo": 20,
+  "real_en_laboratorio": 7,
+  "nuevas_promociones": 0,
+  "nuevas_lecturas_desde_studio_a_proveedores": 0,
+  "nuevas_credenciales": 0,
+  "nuevas_escrituras_en_proveedores": 0,
+  "freshdesk_reconsultado": false,
+  "pagos": 0,
+  "despliegues": 0,
+  "pausa_chrome": {
+    "minutos": 5,
+    "pestanas_locales_cerradas": 7
+  },
+  "gate": {
+    "catalogo": {
+      "pasaron": 81,
+      "xfail": 0,
+      "segundo_workspace_http": 409,
+      "solicitudes_al_proveedor": 0,
+      "modo": "TestClient autenticado con fixtures"
+    },
+    "regresion_ampliada": {
+      "pasaron": 128,
+      "omitidas": 10
+    },
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  },
+  "hashes_receipts_historicos": {
+    "hito-b.json": "aaf0b8319309941f9e090009030414449f8010e380d8bdd38efa1dd5073ee099",
+    "shopify-pedido-1001.json": "e35b46450b679771bc47754c48379c5dd71d0606f513255ca87ab081160707b4",
+    "pipedrive-studio-real.json": "6ea6c85fe14e8ce77f47f7a21e0217b7cc0bea094da8dc461d0057d79a985a95",
+    "intercom-studio-real.json": "e24298fb7b2b16a252654014143b08b6aa06878c1d430a209e7abd6e0181fa6f",
+    "freshdesk-studio-real.json": "29a2625be44bffe20237a6a553e89c5bb40c3074243e9ff590f0612e67889e1d"
+  },
+  "intentos": [
+    {
+      "orden": 1,
+      "proveedor": "Notion",
+      "accion_producto": "Leer página fijada y preparar nota o cambio de estado.",
+      "evidencia_navegador": "La búsqueda de Voz Lab en el workspace abierto mostró No results.",
+      "estado": "Fixture",
+      "impedimento": "Recurso de laboratorio no identificado",
+      "siguiente_accion": "Abrir la página padre privada Voz Lab y su página sintética fijada.",
+      "url": "https://app.notion.com/",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 2,
+      "proveedor": "Linear",
+      "accion_producto": "Buscar incidencia exacta y preparar escalación.",
+      "evidencia_navegador": "La búsqueda exacta se ejecutó en la sesión activa. La referencia apareció como consulta, sin una incidencia ni equipo Voz Lab verificables.",
+      "estado": "Fixture",
+      "impedimento": "Incidencia y equipo de laboratorio sin verificar",
+      "siguiente_accion": "Abrir VOZ-LAB-LINEAR-001 dentro del equipo de pruebas.",
+      "url": "https://linear.app/settings/api",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 3,
+      "proveedor": "Airtable",
+      "accion_producto": "Leer inventario y solicitud, preparar alta o actualización.",
+      "evidencia_navegador": "La búsqueda de Voz Lab mostró No matching results.",
+      "estado": "Fixture",
+      "impedimento": "Base de laboratorio no identificada",
+      "siguiente_accion": "Abrir la base privada Voz Lab con sus dos registros sintéticos para acotar data.records:read.",
+      "url": "https://airtable.com/",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 4,
+      "proveedor": "Asana",
+      "accion_producto": "Leer proyecto y tarea y preparar una propuesta de tarea.",
+      "evidencia_navegador": "En My apps, New app abrió App name, I agree y Terms. Se dejó el formulario sin guardar. No se confirmó un proyecto de laboratorio.",
+      "estado": "Fixture",
+      "impedimento": "Términos de alta y proyecto de laboratorio",
+      "siguiente_accion": "Abrir una app de lectura ya autorizada y su proyecto de pruebas, o revisar los términos del alta.",
+      "url": "https://app.asana.com/0/my-apps",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 5,
+      "proveedor": "Calendly",
+      "accion_producto": "Consultar cita y horario y proponer reserva o reprogramación.",
+      "evidencia_navegador": "El listado autenticado Event types permitió buscar. No se pudo vincular un tipo de evento y una cita a Voz Lab.",
+      "estado": "Fixture",
+      "impedimento": "Tipo de evento y cita sin verificar",
+      "siguiente_accion": "Abrir el tipo de evento y la cita sintética del laboratorio.",
+      "url": "https://calendly.com/event_types/user/me",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 6,
+      "proveedor": "Zoom",
+      "accion_producto": "Consultar estado de reunión y proponer seguimiento.",
+      "evidencia_navegador": "La sesión abrió My Meetings y Upcoming. No se identificó una reunión ni un anfitrión de Voz Lab.",
+      "estado": "Fixture",
+      "impedimento": "Reunión y anfitrión sin verificar",
+      "siguiente_accion": "Abrir la reunión sintética desde la cuenta del anfitrión del laboratorio.",
+      "url": "https://zoom.us/meeting",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 7,
+      "proveedor": "WooCommerce",
+      "accion_producto": "Consultar pedido y stock de SKU y proponer incidencia o devolución.",
+      "evidencia_navegador": "My stores abrió My account. No se identificó el administrador de una tienda Voz Lab.",
+      "estado": "Fixture",
+      "impedimento": "Tienda de laboratorio sin verificar",
+      "siguiente_accion": "Abrir el wp-admin de la tienda de prueba con el pedido y el SKU sintéticos.",
+      "url": "https://woocommerce.com/my-account/my-stores/",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 8,
+      "proveedor": "Salesforce",
+      "accion_producto": "Consultar cuenta y oportunidad y proponer etapa, tarea o nota.",
+      "evidencia_navegador": "El portal de acceso a sandbox mostró Log In. No se verificó un dominio de desarrollo ni una cuenta de laboratorio.",
+      "estado": "Fixture",
+      "impedimento": "Sesión de sandbox no verificada",
+      "siguiente_accion": "Abrir el sandbox de Voz Lab ya autenticado y su cuenta y oportunidad de prueba.",
+      "url": "https://test.salesforce.com/",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 9,
+      "proveedor": "QuickBooks Online",
+      "accion_producto": "Consultar factura y saldo y preparar seguimiento de cobranza.",
+      "evidencia_navegador": "El portal de desarrollo mostró Review the Terms. No se aceptó el acuerdo ni se identificó una empresa sandbox vinculada.",
+      "estado": "Fixture",
+      "impedimento": "Acuerdo de desarrollador",
+      "siguiente_accion": "Revisar los términos en Intuit y abrir la empresa sandbox con su factura sintética.",
+      "url": "https://developer.intuit.com/app/developer/qbo/docs/develop/sandboxes",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 10,
+      "proveedor": "DocuSign",
+      "accion_producto": "Consultar sobre y plantilla y preparar un sobre local.",
+      "evidencia_navegador": "La cuenta demo mostró Log in y Email. No se verificó una sesión de demo con sobre y plantilla de Voz Lab.",
+      "estado": "Fixture",
+      "impedimento": "Inicio de sesión de demo",
+      "siguiente_accion": "Iniciar sesión en Demo y abrir los recursos de prueba y Apps & Keys.",
+      "url": "https://admindemo.docusign.com/",
+      "nuevas_lecturas_reales_studio": 0
+    },
+    {
+      "orden": 11,
+      "proveedor": "WhatsApp Business",
+      "accion_producto": "Interpretar estado de entrega de ejemplo y preparar plantilla local.",
+      "evidencia_navegador": "Se abrió Meta Apps. No se pudo confirmar un porfolio, número de pruebas o evento de entrega atribuibles a Voz Lab. El adaptador actual solo interpreta fixtures.",
+      "estado": "Simulación",
+      "impedimento": "Porfolio y evento auténtico no identificados",
+      "siguiente_accion": "Abrir el porfolio y número de prueba de Voz Lab y localizar un evento de entrega preexistente para verificar su origen.",
+      "url": "https://developers.facebook.com/apps/",
+      "nuevas_lecturas_reales_studio": 0
+    }
+  ]
+}
