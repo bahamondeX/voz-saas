@@ -1,0 +1,51 @@
+{
+  "base": "08dbb44",
+  "codigo_probado": "6ce28256f5819d9f56e715cc1ac77b2da378e092",
+  "catalogo": {
+    "casos": 81,
+    "aprobados": 81,
+    "xfail": 0,
+    "comando": "cd backend && python -m pytest -q tests/test_catalog_20.py"
+  },
+  "b2b": {
+    "proveedores": [
+      "HubSpot",
+      "Zendesk",
+      "Slack"
+    ],
+    "lectura_foreign": [
+      409,
+      409
+    ],
+    "preparacion_foreign": 409,
+    "solicitudes_externas": 0,
+    "grant_deserializado_para_workspace_ajeno": false,
+    "recibo_ajeno_e_inexistente_indistinguibles": true,
+    "workspace_propietario_recibo_inexistente": 404,
+    "no_autenticado": 401,
+    "borradores": {
+      "estado": "pending_approval",
+      "sent": false,
+      "executed": false
+    },
+    "escalacion_slack_preexistente": "Relectura y aprobación local verificadas"
+  },
+  "regresion": {
+    "pytest": 215,
+    "omitidos_sqlite": 1,
+    "motivo_omision": "Bloqueo de filas de PostgreSQL para el borrador de Gmail, probado en el checkpoint previo",
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK",
+    "playwright": {
+      "escritorio": "OK",
+      "movil": "OK",
+      "cuenta": "Sintética autenticada",
+      "salida_externa": 0
+    }
+  },
+  "capturas_sha256": {
+    "b2b-81-desktop.png": "c4b970d87363b5f7ea9a176a4e8ffc4475ac29eb8473bc584530c920f1103b2f",
+    "b2b-81-mobile.png": "667ccdeb87e3f37b837869800913fa345977183bac082119f42f2caf6e91f58f"
+  }
+}
