@@ -1,0 +1,96 @@
+{
+  "codigo_base": "e906ab8c7abc5ca31a2c967221b9eac6298a4121",
+  "fecha_lima": "2026-11-29T07:37:30-05:00",
+  "promociones_real_desde_studio": 0,
+  "regresion_aislamiento": {
+    "aprobadas": 6
+  },
+  "efectos_externos": {
+    "workspaces_dev_intercom": 1,
+    "apps_dev_intercom": 1,
+    "contactos_sinteticos_intercom": 1,
+    "mensajes_enviados": 0,
+    "nuevos_acuerdos_aceptados": 0,
+    "cargos": 0
+  },
+  "resultados": {
+    "Intercom": {
+      "entorno": "Voz Lab · Development workspace",
+      "app": "Voz Lab Studio",
+      "aplicaciones_creadas": 1,
+      "workspaces_creados": 1,
+      "permisos_persistidos": [
+        "Read and list users and companies",
+        "Read conversations"
+      ],
+      "otros_permisos_activos": 0,
+      "credencial_en_llavero_local": true,
+      "contacto_sintetico": "VOZ-LAB-INTERCOM-001",
+      "contacto_con_correo_vacio": true,
+      "contacto_workspace_sha256": "dc84d746ee2411c2daf683b529052750320f8c6064dd7c193bdd908b7e7a43d8",
+      "contacto_sha256": "9d42235f94e4fc1e7818141c0b7c258c5ffe7fff7e04f51ff7ce4166dd2df8d2",
+      "contacto_confirmado_en_web_del_proveedor": true,
+      "contacto_confirmado_por_api": false,
+      "preflight_api": {
+        "hecha_desde_studio": false,
+        "hecha_al_proveedor": false,
+        "punto": "La lectura de la entrada del llavero no llegó a devolver la credencial al proceso. macOS mostró un cuadro del Llavero."
+      },
+      "conversacion_sintetica_vinculada": false,
+      "bloqueo": "El flujo integrado necesita una conversación sintética asociada y acceso de lectura al secreto desde el proceso local.",
+      "accion": "Completar el permiso de uso de la entrada de lectura en macOS y fijar una conversación interna de prueba asociada al contacto de Voz Lab.",
+      "url": "https://app.intercom.com/a/apps/_/developer-hub",
+      "studio": {
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa",
+        "recibo_sha256": "da6a43afa8a84c45fd891412ea14391ba4b297cbacc0826e4d1f83b2c2ca0e1a",
+        "consulta_utc": "2026-11-29T12:33:04+00:00",
+        "lectura_real": false
+      },
+      "aislamiento": {
+        "lectura_otro_workspace": 409,
+        "preparacion_otro_workspace": 409,
+        "llamadas_externas": 0,
+        "tipo": "sesiones sintéticas autenticadas en pruebas de API"
+      }
+    },
+    "Pipedrive": {
+      "paso": "Abrí Company settings → API en la cuenta activa y el formulario oficial de Developer Sandbox.",
+      "bloqueo": "El formulario pide aceptar el Developer Agreement y los términos. La sesión no mostró un Developer Hub de sandbox reutilizable.",
+      "accion": "Revisar el Developer Agreement y, si procede, completar el alta de Developer Sandbox.",
+      "url": "https://developers.pipedrive.com/",
+      "studio": {
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa",
+        "recibo_sha256": "eaa7281d6c3fc2bd7714f21f7098d1ac886af8543e8ad3e222e17a99be15666a",
+        "consulta_utc": "2026-11-29T12:33:06+00:00",
+        "lectura_real": false
+      },
+      "aislamiento": {
+        "lectura_otro_workspace": 409,
+        "preparacion_otro_workspace": 409,
+        "llamadas_externas": 0,
+        "tipo": "sesiones sintéticas autenticadas en pruebas de API"
+      }
+    },
+    "Freshdesk": {
+      "paso": "Abrí Developer Assist y pulsé Login. El inicio de sesión mostró CAPTCHA.",
+      "bloqueo": "El CAPTCHA impide entrar al catálogo patrocinado desde esta sesión.",
+      "accion": "Completar el CAPTCHA directamente en el portal Developer Assist y abrir la solicitud de suscripción de desarrollo.",
+      "url": "https://dev-assist.freshworks.com/support/home",
+      "studio": {
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa",
+        "recibo_sha256": "6b968c21d76e0f779eace5fb05314727ed00fab0a9b37325911444e5917e8b82",
+        "consulta_utc": "2026-11-29T12:33:08+00:00",
+        "lectura_real": false
+      },
+      "aislamiento": {
+        "lectura_otro_workspace": 409,
+        "preparacion_otro_workspace": 409,
+        "llamadas_externas": 0,
+        "tipo": "sesiones sintéticas autenticadas en pruebas de API"
+      }
+    }
+  }
+}
