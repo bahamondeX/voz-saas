@@ -1,0 +1,42 @@
+{
+  "fecha_lima": "2026-11-29T10:01:33-05:00",
+  "commit_probado": "e86c85f0342544198cb0e9a8fa1e6718b2ebd2d3",
+  "entorno": {
+    "cuenta": "Helpdesk : Voz Lab",
+    "dedicada": true,
+    "modalidad": "Prueba gratuita sin tarjeta",
+    "correo_verificado": true,
+    "alta_de_ia_omitida": true,
+    "buzones_conectados": 0
+  },
+  "ticket": {
+    "referencia": "VOZ-LAB-FRESHDESK-001",
+    "id": 4,
+    "estado": "Open",
+    "evidencia": "Freshdesk mostró Ticket created y luego el asunto exacto y el estado Open en la ficha.",
+    "creaciones": 1,
+    "contacto": {
+      "nombre_ficticio": true,
+      "solo_identificador_externo": true,
+      "correo": false,
+      "telefono": false
+    },
+    "accion_de_ui": "Create",
+    "respuestas_enviadas": 0
+  },
+  "lectura_desde_studio": {
+    "estado": "Bloqueada · permiso de API del agente deshabilitado",
+    "solicitudes_a_freshdesk": 0,
+    "revision_automatica": {
+      "accion_rechazada": "Habilitar temporalmente Grant API key access",
+      "motivo": "El ajuste es un cambio persistente de seguridad y la autorización de lectura no cubría ese cambio.",
+      "permiso_modificado": false
+    },
+    "pruebas_fixture_pasadas": 4,
+    "segundo_workspace_fixture": {
+      "lectura": 409,
+      "preparacion": 409,
+      "solicitudes_a_freshdesk": 0
+    }
+  }
+}
