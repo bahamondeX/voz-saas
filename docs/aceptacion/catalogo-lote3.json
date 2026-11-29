@@ -1,0 +1,161 @@
+{
+  "lote": "lote3",
+  "disponibilidad": "Sin sesión de pruebas identificada en las pestañas de los proveedores ni concesión vinculada en el inventario de laboratorio.",
+  "commit_probado": "08c74bafea68f43118b8463518d51553e3c75795",
+  "origen": "Probar · sesión OB Auth del propietario en Voz Lab",
+  "caso": "VOZ-LAB-CATALOGO-0020",
+  "proveedores": {
+    "Telegram": {
+      "sandbox": {
+        "referencia_sha256": "79fa7b942e54f182dc727363b42a931f0583f51bb139fd1466219777650a2b36",
+        "observado_utc": "2026-11-29T07:04:35+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "c488c6d4dc5a8011c21baeca7e17d32c04de3b36f552a278ee952bd28ad6db15",
+        "observado_utc": "2026-11-29T07:04:36+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Solicitud reconocida mediante el botón de Telegram"
+      },
+      "propuesta": {
+        "referencia_sha256": "feea47bfa8e1004743e089e127ad8980245847ac20d1ec9e8a7a67418bb761ed",
+        "lectura_sha256": "c488c6d4dc5a8011c21baeca7e17d32c04de3b36f552a278ee952bd28ad6db15",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Chat de prueba del caso",
+            "proposal": "Preparar la notificación de solicitud recibida y próxima revisión."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "Calendly": {
+      "sandbox": {
+        "referencia_sha256": "5f6cf35ea0689df71b4d9eb48ba16bc38e408855831332fe497be509020d7faa",
+        "observado_utc": "2026-11-29T07:04:38+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "bff8add6a94c557eafeda385ecd8b6db8d98af763d859b179a59abae98cff51d",
+        "observado_utc": "2026-11-29T07:04:39+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Cita activa · próximo horario disponible: 2026-12-01 15:00 UTC"
+      },
+      "propuesta": {
+        "referencia_sha256": "72338e536649db3b375110866cea008ab6a111093ed8b11edf169de12998b642",
+        "lectura_sha256": "bff8add6a94c557eafeda385ecd8b6db8d98af763d859b179a59abae98cff51d",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Horario del tipo de evento consultado",
+            "proposal": "Proponer una reserva en el horario disponible."
+          },
+          {
+            "target": "Cita del caso",
+            "proposal": "Ofrecer la reprogramación como alternativa a la reserva."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "Zoom": {
+      "sandbox": {
+        "referencia_sha256": "cd3beb9078bbd289b4743dd1fa235c7d0890a3e4bd4558c5f1927f45a56b8022",
+        "observado_utc": "2026-11-29T07:04:41+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "c502319a4507e770e5897eb68d57bac91036ccff3052e2eaf0b601f5c73e18d0",
+        "observado_utc": "2026-11-29T07:04:42+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Reunión programada · en espera · 15 min"
+      },
+      "propuesta": {
+        "referencia_sha256": "50b46742d3a3ef4fb56d16537f740d1ef918fce3707fb6ee8a808aaad9d5eba5",
+        "lectura_sha256": "c502319a4507e770e5897eb68d57bac91036ccff3052e2eaf0b601f5c73e18d0",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Reunión del caso",
+            "proposal": "Proponer una reunión de seguimiento de 15 minutos y solicitar su enlace al aprobar."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    },
+    "WooCommerce": {
+      "sandbox": {
+        "referencia_sha256": "129968321730d68e9b8c0f0756259c2c28abce6ee2d26e433573dc3759389bda",
+        "observado_utc": "2026-11-29T07:04:44+00:00",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada",
+        "resultado": "Bloqueada por credencial externa"
+      },
+      "fixture": {
+        "referencia_sha256": "e3684aa876b46487b494573237051b1a32cf04f6787bffb19bfadd1b353d452e",
+        "observado_utc": "2026-11-29T07:04:45+00:00",
+        "estado": "done",
+        "origen": "Simulación",
+        "resultado": "Pedido en proceso · stock de la referencia: 8 unidades"
+      },
+      "propuesta": {
+        "referencia_sha256": "3612b9d40fef33b74f89320965c67371c9a90714dfc5f2c24535611f236f35de",
+        "lectura_sha256": "e3684aa876b46487b494573237051b1a32cf04f6787bffb19bfadd1b353d452e",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "cambios": [
+          {
+            "target": "Pedido y SKU del caso",
+            "proposal": "Proponer una incidencia y revisión para cambio o devolución."
+          }
+        ],
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "HTTP_consultar": 409,
+        "HTTP_preparar_recibo_del_propietario": 409,
+        "solicitudes_externas": 0
+      }
+    }
+  },
+  "lecturas_reales_verificadas": 0,
+  "prueba_negativa": "Workspace distinto autenticado mediante registro local y SQLite desechable; transporte HTTP saliente instrumentado en cada operación.",
+  "pruebas": {
+    "test_catalog_lab.py": 5,
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  }
+}
