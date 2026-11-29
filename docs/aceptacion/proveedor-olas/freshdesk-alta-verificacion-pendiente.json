@@ -1,0 +1,31 @@
+{
+  "fecha_lima": "2026-11-29T09:36:58-05:00",
+  "commit_probado": "adbb94f2500297c68f45f264618755b16eaf4579",
+  "entorno_solicitado": "Voz Lab",
+  "alta": {
+    "formulario": "https://www.freshworks.com/freshdesk/signup/",
+    "modalidad": "Prueba gratuita sin tarjeta",
+    "correo_profesional_expresamente_autorizado": true,
+    "telefono": false,
+    "marketing": false,
+    "solicitudes_enviadas_en_esta_sesion": 1,
+    "respuesta_visible": "Let's verify your email to get started!",
+    "codigo_de_verificacion_emitido_por_freshdesk": true,
+    "recaptcha_activo": true,
+    "aprovisionamiento_verificado": false
+  },
+  "aceptacion_desde_studio": {
+    "estado": "Bloqueada · reCAPTCHA y verificación de correo",
+    "tickets_creados": 0,
+    "lecturas_reales": 0,
+    "solicitudes_api_a_freshdesk_desde_studio": 0,
+    "pruebas_fixture_pasadas": 4,
+    "segundo_workspace": {
+      "lectura_sandbox": 409,
+      "lectura_fixture": 409,
+      "preparacion": 409,
+      "solicitudes_al_proveedor": 0
+    }
+  },
+  "siguiente_accion": "Completar el desafío y confirmar el correo en la pestaña oficial de Freshdesk que quedó abierta."
+}
