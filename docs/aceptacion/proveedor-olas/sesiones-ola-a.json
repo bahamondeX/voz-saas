@@ -1,0 +1,216 @@
+{
+  "ola": "A",
+  "fecha_utc": "2026-11-29T10:03:38.632551+00:00",
+  "codigo_probado": "6ce28256f5819d9f56e715cc1ac77b2da378e092",
+  "proveedores_promovidos": 0,
+  "credenciales_emitidas": 0,
+  "registros_externos_creados": 0,
+  "prueba": "Studio compilado, dos cuentas sintéticas autenticadas, sin tráfico a los proveedores.",
+  "checkpoints": {
+    "suite_catalogo": 81,
+    "xfail": 0,
+    "regresion": 134,
+    "omitidas_sqlite": 1,
+    "playwright": "OK",
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  },
+  "resultados": {
+    "Notion": {
+      "pagina_oficial": "https://www.notion.so/developers/connections",
+      "documentacion": "https://developers.notion.com/guides/mcp/overview",
+      "transporte_propuesto": "REST con integración interna Read content y páginas seleccionadas. El MCP de usuario documenta lectura, búsqueda y edición.",
+      "observado": "Home autenticado mostró la referencia del evento sintético de Calendar. Quedó sin identificar una página y página padre de Notion de laboratorio.",
+      "accion": "Vincular una página ficticia y su página padre a una integración interna de lectura en Voz Lab.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Home",
+          "Voz Lab (AXButton)"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "3fc3580d09b7d1917251396bfd902b7838a663e8f60f3ec90b65f3bd3fe9e21a",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "a68d3b3fc99425cd631294396942306754e476d0d0db6b0df338a0eae17f7945",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Conocimiento del caso · revisar el inventario antes de confirmar la solicitud"
+          },
+          "draft": {
+            "ref_sha256": "b548820801e69b13cc578c46ec5286f8d5f2b0d00ffc685d9d331eca5b79315b",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "Linear": {
+      "pagina_oficial": "https://linear.app/docs/mcp",
+      "documentacion": "https://linear.app/docs/mcp",
+      "transporte_propuesto": "MCP oficial Streamable HTTP con scope read o clave restringida. La lectura debe quedar limitada al equipo y a la referencia del caso.",
+      "observado": "Home y Projects disponibles en la sesión. La interfaz revisada no identificó un equipo Voz Lab ni una incidencia sintética fijada.",
+      "accion": "Identificar el equipo Voz Lab y una incidencia sintética, y vincular la concesión de solo lectura de ese equipo.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Home",
+          "Projects"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "f2b6190540550ae83de8e0b7bc87406c152f02cbbc90ad639c08bf37f910c8b9",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "d9d339b92b8bd4d666311454476a5b08b5b7fd3d21085cc2a7ad0add7a6adf3e",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Una coincidencia exacta · incidencia en curso"
+          },
+          "draft": {
+            "ref_sha256": "111c3000f4d273d605188f05a088706c2f56307276a9e0267631cde337c1b2b0",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "Airtable": {
+      "pagina_oficial": "https://airtable.com/create/tokens",
+      "documentacion": "https://support.airtable.com/articles/9897799762-using-the-airtable-mcp-server",
+      "transporte_propuesto": "MCP oficial si el token y el rol solo cubren la base de laboratorio. REST con PAT data.records:read como alternativa acotada.",
+      "observado": "El formulario de PAT abrió Add a base. El selector revisado no mostró un destino Voz Lab verificable.",
+      "accion": "Hacer disponible la base Voz Lab en el selector y fijar los dos registros sintéticos vinculados antes de emitir el PAT.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Create token",
+          "Developers",
+          "Integrations",
+          "Personal access tokens"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "4c4003fc90819784effcea8e7a66d7817ad0729832d7fdcd7b650ce41a1d2d2f",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "e443cf11dbdd588d25f3e4665cc5eeb1ce1cf499b837a4c5e2e46e487197312e",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Inventario: 12 unidades · solicitud abierta"
+          },
+          "draft": {
+            "ref_sha256": "c5441afb33370ead7165e619151c13adc1bccaed4bb41a155fe2403dafc92c1a",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "Asana": {
+      "pagina_oficial": "https://app.asana.com/0/developer-console",
+      "documentacion": "https://developers.asana.com/docs/integrating-with-asanas-mcp-server",
+      "transporte_propuesto": "REST con OAuth projects:read y tasks:read. El grant MCP documenta scope default y acceso a los tools disponibles.",
+      "observado": "Home, Projects y Dashboard disponibles. Quedó sin identificar un proyecto de pruebas atribuible a Voz Lab.",
+      "accion": "Identificar el workspace de prueba, el proyecto y su tarea, con OAuth limitado a lectura de proyectos y tareas.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Dashboard",
+          "Home",
+          "Projects"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "deb58eee42943d22f3c5fdac2aad9d8e4e3ed5ed9ed4ed9610185dd8a9a23ef1",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "111b8f2286d549ac9b9b1df8bd73df5c711df34688d5bc8a0a7764639a7d2cab",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Proyecto en plazo · tarea pendiente"
+          },
+          "draft": {
+            "ref_sha256": "65e03a1949b4e57efbbf48048ac152bc7263fc186e29ad3d956568ba757d84bd",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    }
+  }
+}
