@@ -1,0 +1,85 @@
+{
+  "hito": "C",
+  "commit_probado": "dc91527167c2e6c3185fd986d4d3a9c992ac37ea",
+  "entorno": "Voz Lab con OB Auth, recorrido desde Probar",
+  "casos": {
+    "Shopify": {
+      "fixture_desde_studio": {
+        "referencia_sha256": "11b85cc7f8d352002283a0f87882e80c56622c0ef23ee018bd3652677b6239c4",
+        "origen": "Simulación",
+        "resultado": "Pedido de prueba · enviado"
+      },
+      "propuesta": {
+        "referencia_sha256": "c42c51801db6bf5361d78ff59cba944ec0d13b2ae6f3956979540c1064ee03c1",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "sent": false
+      },
+      "sandbox_desde_studio": {
+        "referencia_sha256": "9d2d797aafc4023e29832c7a4f778e06333922a18fe930cc7872ae7606d38dab",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada"
+      },
+      "identidad_ausente": {
+        "resultado": "Bloqueada",
+        "recibo_sha256": "14293289ab4f3e1358347f02b09c472a99a3679522a741e9c986cf51183ca069"
+      }
+    },
+    "Stripe": {
+      "fixture_desde_studio": {
+        "referencia_sha256": "2e7a82a8650a35ba57ad1b72aa94f52e5f1c2f837fae87d5e414091cd834ea6d",
+        "origen": "Simulación",
+        "resultado": "Factura abierta · pago pendiente de confirmación"
+      },
+      "propuesta": {
+        "referencia_sha256": "9549b6f257465bb4c047fe92a84282a1ac56d66bfe2ecae8f2d603004db4c0f0",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "sent": false
+      },
+      "sandbox_desde_studio": {
+        "referencia_sha256": "57830475fb7c5fba7b9aa13886d4d374c9d74e186207a44c5a6eca9ad2a012df",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada"
+      }
+    },
+    "WhatsApp": {
+      "fixture_desde_studio": {
+        "referencia_sha256": "b268f025e2b1110b151ec827e8c8e3eee936966c243dd3f15a2a046e61a0f15c",
+        "origen": "Simulación",
+        "resultado": "Evento de prueba · entregado"
+      },
+      "propuesta": {
+        "referencia_sha256": "453d282c5462a2f9a9ffcff981216207e4972268e628e77a3fbcb07dac188ff6",
+        "origen": "Borrador local",
+        "estado": "pending_approval",
+        "sent": false
+      },
+      "sandbox_desde_studio": {
+        "referencia_sha256": "1c9e341b40c13525db97e94cc8a87d72cc17be780847f370754a005aadd1abea",
+        "estado": "blocked",
+        "origen": "Sin ejecución verificada"
+      }
+    }
+  },
+  "aislamiento": {
+    "metodo": "Dos cuentas autenticadas en la API local con TestClient y transporte instrumentado",
+    "consultas_fixture_y_sandbox_otro_workspace": 409,
+    "preparacion_otro_workspace": 409,
+    "ejecucion_sin_aprobacion": "Ruta ausente",
+    "solicitudes_externas": 0
+  },
+  "acceso_a_proveedores": {
+    "Shopify": "Log in: la cuenta existente no está conectada a Google, requiere contraseña propia.",
+    "Stripe": "Confirm your Stripe credentials to link your Google account.",
+    "WhatsApp": "Meta exige un porfolio. Crear uno solicita nombre público de empresa, nombre completo y correo empresarial. Sin porfolio de prueba identificado ni evento de entrega autorizado."
+  },
+  "pruebas": {
+    "sqlite": 76,
+    "omitida_en_sqlite": 1,
+    "misma_prueba_en_postgresql_desechable": 1,
+    "typecheck": "OK",
+    "build": "OK"
+  },
+  "entrega_whatsapp_real_verificada": false
+}
