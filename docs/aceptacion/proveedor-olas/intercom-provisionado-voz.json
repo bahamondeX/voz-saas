@@ -1,0 +1,20 @@
+{
+  "base": "01ab8a114a6276d535e8e0377ce708bc3ee1fe39",
+  "provedor": "Intercom",
+  "workspace": "Voz Lab",
+  "entorno": "Development workspace",
+  "app": "Voz Lab Studio",
+  "workspaces_creados": 1,
+  "apps_creadas": 1,
+  "sin_tarjeta_ni_plan_pagado": true,
+  "permisos_persistidos": [
+    "Read and list users and companies",
+    "Read conversations"
+  ],
+  "otros_permisos_activos": 0,
+  "permisos_comprobados": "Reapertura de Edit tras Save en Authentication",
+  "oauth_activado": false,
+  "credencial_exportada_o_usada": false,
+  "lectura_real_desde_studio": false,
+  "referencia": "https://app.intercom.com/a/apps/_/developer-hub"
+}
