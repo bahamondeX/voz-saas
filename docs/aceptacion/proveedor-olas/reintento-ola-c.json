@@ -1,0 +1,50 @@
+{
+  "ola": "C",
+  "comprobado_utc": "2026-11-29T10:33:35.683311+00:00",
+  "base": "d5b0a0b482c50908f439598ee99711c5901efdf7",
+  "suite_aplicable": "81/81 en b1a5757. Desde ese checkpoint solo cambió documentación. Se reutilizó su resultado.",
+  "sesion": "Chrome activo del propietario. Navegación e interacción mediante controles de Accessibility.",
+  "lecturas_promovidas": 0,
+  "credenciales_emitidas": 0,
+  "registros_externos_creados": 0,
+  "resultados": {
+    "Salesforce": {
+      "paso": "Solicité abrir la entrada oficial de Salesforce Sandbox en Chrome. La revisión automática rechazó el comando antes de ejecutarlo.",
+      "bloqueo": "La revisión indicó que Salesforce estaba fuera del alcance vigente y que la delegación no acreditaba una aprobación explícita del usuario.",
+      "accion": "Autorizar directamente en este hilo la apertura de Salesforce Sandbox en Chrome para comprobar el acceso de Voz Lab.",
+      "url": "https://test.salesforce.com/",
+      "documentacion": "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/references/reference/sobject-reads.html",
+      "rechazo_revision_automatica": true,
+      "resultado": "Fixture · lectura externa bloqueada",
+      "lectura_real_desde_studio": false
+    },
+    "QuickBooks Online": {
+      "paso": "Abrí el panel oficial de Intuit con la sesión existente. Apareció Sandbox companies, seguido de Review the Terms. La pantalla de revisión mostró la opción AGREE, que quedó sin pulsar.",
+      "bloqueo": "El paso de revisión de términos impidió llegar a la empresa sandbox y a la app de lectura sin una decisión del propietario.",
+      "accion": "Revisar el acuerdo de Intuit y, si procede, aceptarlo directamente para abrir la empresa sandbox de Voz Lab.",
+      "url": "https://developer.intuit.com/app/developer/sandbox",
+      "documentacion": "https://developer.intuit.com/app/developer/docs/develop/sandboxes",
+      "resultado": "Fixture · lectura externa bloqueada",
+      "lectura_real_desde_studio": false
+    },
+    "DocuSign": {
+      "paso": "Abrí Admin Demo en el perfil activo. Una vez cargada, la página mostró Log in y el campo Email.",
+      "bloqueo": "La sesión disponible no daba acceso a Apps & Keys en la cuenta demo, donde se fija el sobre y la plantilla de prueba.",
+      "accion": "Iniciar sesión directamente en la cuenta demo existente y dejar abierto Apps & Keys de ese entorno.",
+      "url": "https://admindemo.docusign.com/",
+      "documentacion": "https://developers.docusign.com/platform/account/",
+      "resultado": "Fixture · lectura externa bloqueada",
+      "lectura_real_desde_studio": false
+    },
+    "WhatsApp Business": {
+      "paso": "Solicité abrir la consola oficial Meta Apps en Chrome. La revisión automática rechazó la navegación antes de ejecutarla.",
+      "bloqueo": "La revisión indicó que el acceso a WhatsApp y Meta se había cerrado explícitamente y que abrir la consola requería reautorizar ese alcance.",
+      "accion": "Autorizar directamente en este hilo la apertura de Meta Apps para comprobar el porfolio y el recurso de pruebas de Voz Lab.",
+      "url": "https://developers.facebook.com/apps/",
+      "documentacion": "https://developers.facebook.com/docs/whatsapp/cloud-api/get-started/",
+      "rechazo_revision_automatica": true,
+      "resultado": "Fixture · lectura externa bloqueada",
+      "lectura_real_desde_studio": false
+    }
+  }
+}
