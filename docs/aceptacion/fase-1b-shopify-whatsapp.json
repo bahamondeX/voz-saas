@@ -1,0 +1,50 @@
+{
+  "hito": "C · Fase 1B",
+  "commit_probado": "e1cb70ccee27b1e5e4c2c8c2de34628f933ac3db",
+  "proveedores": [
+    "Shopify",
+    "WhatsApp Business"
+  ],
+  "Shopify": {
+    "commit_del_recibo": "3a27104",
+    "recibo": "shopify-pedido-1001.json",
+    "sha256": "e35b46450b679771bc47754c48379c5dd71d0606f513255ca87ab081160707b4",
+    "pedido": "#1001",
+    "test": true,
+    "fulfillment": "UNFULFILLED",
+    "envio_fisico": false,
+    "devolucion": "Borrador local · Pendiente de aprobación",
+    "nuevos_pedidos_en_este_cierre": 0
+  },
+  "WhatsApp Business": {
+    "origen": "Panel Probar · sesión OB Auth del propietario en Voz Lab",
+    "fecha_consulta_utc": "2026-11-29T02:18:11+00:00",
+    "consulta_sha256": "a60be185bd2ecf8393493e459980143c378f1f3b6e1f12a473a52766d3f99225",
+    "modo": "sandbox",
+    "consulta_de_estado": "blocked",
+    "resultado": "Falta un evento de entrega verificable de este sandbox.",
+    "borrador_sha256": "e1d233cd81d632494838cdba78f7654b07a4bb994f9ea9974f52c59738af43e4",
+    "procedencia": "Borrador local",
+    "estado": "pending_approval",
+    "sent": false,
+    "texto_sintetico": "Plantilla de seguimiento · Hola, hemos registrado tu consulta de prueba. Te avisaremos cuando haya una actualización.",
+    "consulta_proveedor_real": false,
+    "publicado_en_Meta": false,
+    "evento_de_Meta_verificado": false,
+    "entrega_a_telefono_verificada": false,
+    "preflight": "El panel oficial de apps devolvió cero coincidencias al buscar Voz Lab en la cuenta autorizada. No se identificó un evento existente ni un receptor Meta aprobado para este workspace."
+  },
+  "aislamiento": {
+    "metodo": "Segundo workspace autenticado mediante registro local en SQLite desechable, con el ID original del workspace fijado. Transporte HTTP saliente instrumentado.",
+    "HTTP_consulta": 409,
+    "HTTP_preparar_desde_recibo_del_propietario": 409,
+    "solicitudes_a_proveedor": 0
+  },
+  "pruebas": {
+    "suite": "tests/test_retail_lab.py",
+    "aprobadas": 6,
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  }
+}
