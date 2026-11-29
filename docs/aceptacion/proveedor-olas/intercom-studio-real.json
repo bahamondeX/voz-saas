@@ -1,0 +1,70 @@
+{
+  "commit_probado": "08acd1bfe0f63cf2a49f9260c9e9d4d7c6567d80",
+  "entorno": "Voz Lab · workspace de desarrollo de Intercom · Studio aislado en loopback",
+  "referencia": "VOZ-LAB-INTERCOM-001",
+  "llavero": {
+    "permiso_confirmado": true,
+    "app_de_lectura": "Voz Lab Studio",
+    "credencial_solo_en_memoria": true
+  },
+  "mensaje_de_prueba": {
+    "estado": "Confirmado en Intercom",
+    "http": 200,
+    "mensajes_autorizados": 1,
+    "intentos_post": 1,
+    "conversaciones_antes": 0,
+    "alcance": "Entrada in-app iniciada por el contacto sintético, sin correo en el contacto",
+    "correos_o_avisos_externos_solicitados": 0,
+    "id_conversacion_sha256": "ee2ab59f4e542c149b841b56bedc10758fcb5b93dbc1db93d01a5cdc97cefad1",
+    "destino_intercom_sha256": "dc84d746ee2411c2daf683b529052750320f8c6064dd7c193bdd908b7e7a43d8",
+    "contacto_sha256": "9d42235f94e4fc1e7818141c0b7c258c5ffe7fff7e04f51ff7ce4166dd2df8d2"
+  },
+  "lectura_desde_studio": {
+    "sesion_autenticada_del_propietario": true,
+    "workspace_studio_sha256": "1939b5eb715b7f5eb849f8f358a7948e2494a3d2f7144683e22a799677de405f",
+    "ruta_ui": "Probar → Intercom → Sandbox del proveedor → Consultar Intercom",
+    "completada_utc": "2026-11-29T13:06:54+00:00",
+    "operacion_sha256": "6ab8e77defd1291e9cde59185c468d4b16c61b37476ebb94897503517b32908c",
+    "visible": [
+      "Proveedor real · Completada",
+      "VOZ-LAB-INTERCOM-001 · Contacto verificado · conversación abierta"
+    ],
+    "solicitudes": [
+      {
+        "método": "GET",
+        "recurso": "contacto",
+        "url_sha256": "7a0bdd595e4f7e66baf20bb71f66307fdd0773f5c815af9e2aa3015a162b8dbd",
+        "respuesta": true
+      },
+      {
+        "método": "GET",
+        "recurso": "conversación",
+        "url_sha256": "fa01be4c0c1275466d7b2cc93d8f2a64ed3e42c02a830a7f4b75e0019539ab47",
+        "respuesta": true
+      }
+    ]
+  },
+  "limpieza": {
+    "app_temporal": "Voz Lab Fixture",
+    "permiso_antes": "Write conversations",
+    "permisos_restantes_verificados": [
+      "Read conversations"
+    ],
+    "escritura_retirada": true,
+    "studio_conserva_permisos_de_lectura": [
+      "Read and list users and companies",
+      "Read conversations"
+    ]
+  },
+  "pruebas_locales": {
+    "comando": "python -m pytest -q tests/test_catalog_20.py",
+    "pasaron": 81,
+    "segundo_workspace": {
+      "lectura_sandbox": 409,
+      "lectura_fixture": 409,
+      "preparacion": 409,
+      "solicitudes_al_proveedor": 0,
+      "entorno": "prueba automatizada con fixture"
+    }
+  }
+}

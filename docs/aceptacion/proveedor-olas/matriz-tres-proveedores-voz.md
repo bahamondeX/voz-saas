@@ -1,6 +1,6 @@
 # Voz Studio · laboratorio de Intercom, Pipedrive y Freshdesk
 
-Intercom tiene un nuevo workspace de desarrollo, la app Voz Lab Studio con dos permisos de lectura y un contacto sintético sin correo. Studio autenticado mostró los tres flujos de sandbox bloqueados. Las seis pruebas de aislamiento pasaron con doble 409 por proveedor y cero solicitudes externas. Las cuatro lecturas reales históricas se conservan. [Recibo redactado](tres-proveedores-lab.json).
+Studio autenticado verificó una conversación sintética en el workspace de desarrollo de Intercom. Se conservan las cuatro lecturas reales anteriores y las pruebas de aislamiento de los tres proveedores. [Recibo de Intercom](intercom-studio-real.json). [Recibo anterior](tres-proveedores-lab.json).
 
 | Aplicación | Estado de lectura | Observación y acción pendiente |
 |---|---|---|
@@ -21,6 +21,6 @@ Intercom tiene un nuevo workspace de desarrollo, la app Voz Lab Studio con dos p
 | WooCommerce | Fixture · lectura externa pendiente | Abrí My Stores desde la ruta oficial. La página mostró My account y el control Email. Abrir el wp-admin autenticado de la tienda de prueba en WooCommerce → Settings → Advanced → REST API. [Página oficial](https://woocommerce.com/my-account/my-stores/) |
 | Pipedrive | Fixture · lectura real bloqueada | El formulario pide aceptar el Developer Agreement y los términos. La sesión no mostró un Developer Hub de sandbox reutilizable. Revisar el Developer Agreement y, si procede, completar el alta de Developer Sandbox. [Página oficial](https://developers.pipedrive.com/) |
 | Freshdesk | Fixture · lectura real bloqueada | El CAPTCHA impide entrar al catálogo patrocinado desde esta sesión. Completar el CAPTCHA directamente en el portal Developer Assist y abrir la solicitud de suscripción de desarrollo. [Página oficial](https://dev-assist.freshworks.com/support/home) |
-| Intercom | Recursos creados en sandbox · lectura integrada pendiente | El flujo integrado necesita una conversación sintética asociada y acceso de lectura al secreto desde el proceso local. Completar el permiso de uso de la entrada de lectura en macOS y fijar una conversación interna de prueba asociada al contacto de Voz Lab. [Página oficial](https://app.intercom.com/a/apps/_/developer-hub) |
+| Intercom | Proveedor real · Completada | Un mensaje in-app de prueba de `VOZ-LAB-INTERCOM-001`. Studio verificó el contacto y la conversación abierta con dos consultas de solo lectura. [Recibo](intercom-studio-real.json) |
 | QuickBooks Online | Fixture · lectura externa pendiente | Abrí Sandbox companies. Tras cargar, el panel My Hub mostró Review the Terms. Revisar el acuerdo directamente en Intuit y, si procede, abrir la empresa sandbox existente. [Página oficial](https://developer.intuit.com/app/developer/sandbox) |
 | DocuSign | Fixture · lectura externa pendiente | Abrí account-d.docusign.com. Un intento de Log in mostró Password is required. Enfoqué después el campo seguro y busqué la sugerencia nativa. Chrome no ofreció un menú de autocompletado identificable. Iniciar sesión directamente en el entorno demo y dejar Apps & Keys abierto. [Página oficial](https://account-d.docusign.com/) |
