@@ -1,0 +1,282 @@
+{
+  "ola": "C",
+  "fecha_utc": "2026-11-29T10:05:55.874850+00:00",
+  "codigo_probado": "6ce28256f5819d9f56e715cc1ac77b2da378e092",
+  "proveedores_promovidos": 0,
+  "credenciales_emitidas": 0,
+  "registros_externos_creados": 0,
+  "prueba": "Studio compilado, dos cuentas sintéticas autenticadas, sin tráfico a los proveedores.",
+  "checkpoints": {
+    "suite_catalogo": 81,
+    "xfail": 0,
+    "regresion": 134,
+    "omitidas_sqlite": 1,
+    "playwright": "OK",
+    "ruff": "OK",
+    "typecheck": "OK",
+    "build": "OK"
+  },
+  "resultados": {
+    "Salesforce": {
+      "pagina_oficial": "https://test.salesforce.com/",
+      "documentacion": "https://developer.salesforce.com/docs/platform/hosted-mcp-servers/references/reference/sobject-reads.html",
+      "transporte_propuesto": "MCP sobject-reads de sandbox con la aplicación autorizada y acceso a objetos mínimos. REST de lectura bajo un rol de pruebas como alternativa.",
+      "observado": "No apareció una pestaña de Salesforce ni una ruta de sandbox Salesforce en la ventana autorizada.",
+      "accion": "Abrir el sandbox existente y fijar cuenta y oportunidad sintéticas para un usuario lector.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [],
+        "marcadores": []
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "2951bbd7b5d6641d0ce636a4f17cc0369799d32bccd25846be16fc854ff1f26d",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "6981714d2a14b1093f82993c7b1fb45bab1f095e4f70d94deadc08466031f1f8",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Cuenta de prueba · oportunidad abierta"
+          },
+          "draft": {
+            "ref_sha256": "7d9e713d31e12f2ee1374dabe006527f32efb4da5f0f42402d6c96ff514d0579",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "QuickBooks Online": {
+      "pagina_oficial": "https://developer.intuit.com/app/developer/docs/develop/sandboxes",
+      "documentacion": "https://static.developer.intuit.com/output_html/qbo/docs/mcp-connector.html",
+      "transporte_propuesto": "Verificar el MCP de Intuit con workspace, objetos y permisos acotados. API sandbox de facturas si el conector no puede limitarse efectivamente a lectura.",
+      "observado": "La pestaña de Intuit no era la lista de compañías sandbox y no identificó una empresa de pruebas fijada.",
+      "accion": "Abrir la empresa sandbox de Voz Lab y fijar el ID de la factura sintética.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": []
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "5c31bd9b2288d0c99183a5f85b6b41adddee582fe15b759a6ab5caaf34e056f0",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "673f913cff1f0ef18c7eb85232d07d2d39f95759abcd4ad0d2a61483c5973bcd",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Factura USD 80.00 · saldo USD 25.00"
+          },
+          "draft": {
+            "ref_sha256": "bbb24c6b3a927f047fbbc73f04031532a16895aaf9a916eee14ccb7cab19b67b",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "DocuSign": {
+      "pagina_oficial": "https://admindemo.docusign.com/",
+      "documentacion": "https://developers.docusign.com/platform/mcp-server/mcp-tools",
+      "transporte_propuesto": "Considerar los tools de lectura del MCP si el grant demo es acotado. REST demo limitado a leer el sobre y la plantilla como alternativa.",
+      "observado": "La pestaña de integraciones no estaba en un host DocuSign demo. Quedó sin verificar una cuenta demo con sobre y plantilla sintéticos.",
+      "accion": "Abrir la cuenta demo existente y fijar el sobre y la plantilla de laboratorio.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "ruta sin indicador de sandbox",
+            "lab": false
+          }
+        ],
+        "marcadores": [
+          "Connections",
+          "Home",
+          "INTEGRATIONS",
+          "Integrations",
+          "Verificación o acuerdo"
+        ]
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "13e5cfb917bdb8e574b1c05efdf8df111aff38c77557410248311c160e5d4207",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "5e310ad46b4466d91189333d85545932a6e4fa74eebeee89c9511ca7a893fcc2",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Sobre en borrador · plantilla de laboratorio verificada"
+          },
+          "draft": {
+            "ref_sha256": "a1f470c88cdf16bf267779193c166fa21a1801d8b7a96bf7053e3da429e83ee6",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "WhatsApp Business": {
+      "pagina_oficial": "https://developers.facebook.com/apps/",
+      "documentacion": "https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks/components",
+      "transporte_propuesto": "Verificar un evento de estado preexistente mediante la fuente oficial de webhook y un número de prueba.",
+      "observado": "La consola Meta estaba abierta, sin una identificación verificable de porfolio, número de prueba y evento de estado sintético.",
+      "accion": "Identificar el porfolio y la app de laboratorio con un evento auténtico preexistente del número de prueba.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [
+          {
+            "kind": "documentación o consola",
+            "lab": false
+          }
+        ],
+        "marcadores": []
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "4d33a43600bf2159a712560f94b21b2d4965ba94ca07ab9132bd9bdb1b61d8f1",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Falta un evento de entrega verificable de este sandbox."
+          },
+          "fixture": {
+            "ref_sha256": "83a130ee409ea699c3317a68e40b9a4947795028e5ffa437f47d5e84dceacb3c",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Fixture local · estado de ejemplo: entregado"
+          },
+          "draft": {
+            "ref_sha256": "05d3392859760de69cfdcfcaa26569a38e77bfe0cdd1ff79f4cecd9265cb08ce",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "Stripe": {
+      "pagina_oficial": "https://dashboard.stripe.com/test/dashboard",
+      "documentacion": "https://docs.stripe.com/mcp",
+      "transporte_propuesto": "MCP con una clave restringida de pruebas y herramientas de lectura exactas si está disponible. Consultas REST por ID en Modo Test como alternativa.",
+      "observado": "Sin pestaña Stripe ni concesión Test Mode vinculada en la copia de Studio.",
+      "accion": "Abrir Stripe en el sandbox existente y vincular una clave restringida de lectura a la factura y al PaymentIntent de prueba.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [],
+        "marcadores": []
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "c0524b3a10681cccc9938d8be13efe88b7298fab5cb5adc670b6c2395de0cd4e",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "ec6118b18f4343bf52492d993e14eb13e74138af1c23702719e7bfda4a8fdd25",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Factura abierta · pago pendiente de confirmación"
+          },
+          "draft": {
+            "ref_sha256": "cbae77107093c965437bc433641f45b3eb6e8c194d75ec35d623071e475373bc",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    },
+    "Telegram": {
+      "pagina_oficial": "https://core.telegram.org/bots/api#callbackquery",
+      "documentacion": "https://core.telegram.org/bots/api#callbackquery",
+      "transporte_propuesto": "Acuse explícito de botón a partir de un CallbackQuery auténtico preexistente de Bot API; getMe verifica identidad del bot.",
+      "observado": "Sin pestaña Telegram, bot de laboratorio identificado ni CallbackQuery sintético auténtico.",
+      "accion": "Identificar el bot y chat de pruebas propios con un CallbackQuery auténtico preexistente ligado al caso.",
+      "estado": "Fixture · Bloqueada por credencial externa",
+      "observacion_navegador": {
+        "tabs": [],
+        "marcadores": []
+      },
+      "declaracion_de_mcp": "Documentación oficial revisada. La llamada autenticada queda pendiente de una concesión y un recurso de laboratorio verificables.",
+      "studio": {
+        "runs": {
+          "sandbox": {
+            "ref_sha256": "97333aef64c0f4b59d5810dcde8259a37bed8dc50ec03712a6ab9df358fd0401",
+            "status": "blocked",
+            "origin": "Sin ejecución verificada",
+            "result": "Bloqueada por credencial externa"
+          },
+          "fixture": {
+            "ref_sha256": "3d6a21f4577f7fef167d27e3cefd1086a6a0e2e9b14b7aad1074ee1feeff0784",
+            "status": "done",
+            "origin": "Simulación",
+            "result": "Solicitud reconocida mediante el botón de Telegram"
+          },
+          "draft": {
+            "ref_sha256": "38556aba417cd32c3130a84c2ab07345f66f9770f94d47e1288ee52d80393168",
+            "status": "pending_approval",
+            "sent": false,
+            "executed": false
+          }
+        },
+        "isolation": {
+          "read": 409,
+          "prepare": 409,
+          "external_requests": 0
+        }
+      }
+    }
+  }
+}
