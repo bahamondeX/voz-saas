@@ -1,0 +1,27 @@
+{
+  "base": "272f14e17050797f3f8a71441d12a25f549086c9",
+  "fecha_lima": "2026-11-29T07:45:26-05:00",
+  "workspace_dev": "Voz Lab",
+  "referencia_contacto": "VOZ-LAB-INTERCOM-001",
+  "llavero": {
+    "aviso_reabierto": true,
+    "ventana_observada": true,
+    "limite_segundos": 120,
+    "resultado": "El proceso agotó el tiempo sin obtener la credencial.",
+    "credencial_revelada": false,
+    "consulta_GET_realizada": false
+  },
+  "intercom": {
+    "creacion_conversacion": "Pendiente. La operación documentada crea un mensaje in-app y el Inbox requiere enviar el primer mensaje antes de agregar una nota.",
+    "mensajes_creados": 0,
+    "conversaciones_creadas": 0,
+    "fuentes": [
+      "https://developers.intercom.com/docs/references/rest-api/api.intercom.io/conversations/createconversation",
+      "https://www.intercom.com/help/en/articles/6433002-start-a-conversation-from-the-inbox"
+    ]
+  },
+  "studio": {
+    "lectura_real_completada": false,
+    "estado": "Pendiente de credencial disponible y ID de conversación sintética asociada"
+  }
+}
