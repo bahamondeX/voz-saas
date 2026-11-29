@@ -1,8 +1,10 @@
-# Prompt maestro · Voz Studio: catálogo de 19 integraciones y flujos de voz
+# Prompt maestro · Voz Studio: catálogo de 20 integraciones y flujos de voz
 
-[Consultar el estado de aceptación de las 19 aplicaciones](catalogo-19-aceptacion.md).
+[Consultar el estado de aceptación de las 20 aplicaciones](catalogo-20-aceptacion.md).
 
-Actúa como ingeniero principal de Voz Studio. Continúa en el hilo existente desde el último commit verificado. Conserva Nuxt/Vue, el backend y el flujo Configurar → Probar → Activar, con la claridad de Vapi y una identidad propia. No rehagas las integraciones de Google Workspace ya validadas ni incluyas Microsoft. El objetivo de este sprint largo es entregar un catálogo de 19 aplicaciones, una base reutilizable para conectarlas y dos demos que funcionen de punta a punta. Una tarjeta no cuenta como integración.
+Actúa como ingeniero principal de Voz Studio. Continúa en el hilo existente desde el último commit verificado. Conserva Nuxt/Vue, el backend y el flujo Configurar → Probar → Activar, con la claridad de Vapi y una identidad propia. No rehagas las integraciones de Google Workspace ya validadas ni incluyas Microsoft. El objetivo de este sprint largo es entregar un catálogo de 20 aplicaciones, una base reutilizable para conectarlas y dos demos que funcionen de punta a punta. Una tarjeta no cuenta como integración.
+
+La ejecución de laboratorio conserva toda acción externa como borrador local pendiente de aprobación, con `sent=false` y `executed=false`. La matriz de aceptación identifica los recorridos disponibles hoy.
 
 1. Catálogo y funcionalidades
 
@@ -20,6 +22,7 @@ Mensajería, agenda y reuniones
 - Calendly. Buscar el tipo de evento adecuado, preparar un enlace de reserva y conciliar una reserva confirmada con el caso de Voz. Usa la API y webhooks oficiales. Crear un enlace no equivale a reservar.
 - Zoom. Preparar una reunión de diagnóstico, generar su enlace cuando esté autorizado y consultar fecha y estado. Usa la API oficial, o un MCP del proveedor si ofrece esas operaciones con permiso suficiente. No invites a terceros ni accedas a grabaciones en esta demo.
 Comercio, cobros y contratos
+- Stripe. Consultar la factura y el pago sintéticos en Modo Test y preparar la propuesta local de enlace de pago.
 - Shopify. Consultar estado de un pedido para un cliente autenticado y, por separado, buscar inventario para un operador autorizado. Usa Customer Accounts MCP si la tienda cumple los requisitos y para datos del comprador; usa GraphQL Admin para operaciones del comercio. Un MCP de documentación no accede a pedidos reales.
 - WooCommerce. Buscar productos, confirmar stock y consultar un pedido por referencia verificada. Usa WooCommerce REST API contra la URL aprobada de la tienda, con acceso de lectura para el primer flujo.
 - DocuSign. Consultar si un documento está pendiente de firma y preparar un borrador de sobre con una plantilla aprobada. Usa eSignature REST API y el entorno de demostración; no envíes el sobre.
@@ -37,5 +40,5 @@ Conocimiento y gestión del trabajo
 3. Cierra el sprint con dos demos y evidencia
 - Demo 1, recepción B2B: HubSpot + Zendesk + Slack. Una llamada reconoce al contacto, prepara el ticket y muestra la alerta del equipo. Prueba el camino completo desde Studio con fixtures o un workspace de laboratorio autorizado, incluyendo contacto ambiguo, destino denegado y reintento sin duplicados.
 - Demo 2 de comercio con Shopify y WhatsApp Business. Verifica la identidad del cliente, consulta su pedido sintético y prepara la solicitud de devolución y la plantilla de seguimiento para su aprobación. Demuestra controles de identidad y de destino, y evita incluir datos sensibles en la transcripción.
-- Para las 19 aplicaciones, entrega fichas versionadas: caso de uso, operaciones, MCP o API elegido, fuente oficial, autenticación, permisos, datos que se exponen, pasos de configuración, test y estado diseñada / simulada / validada en laboratorio / bloqueada. No dejes una fila como «Conectada» sin evidencia.
+- Para las 20 aplicaciones, entrega fichas versionadas: caso de uso, operaciones, MCP o API elegido, fuente oficial, autenticación, permisos, datos que se exponen, pasos de configuración, test y estado diseñada / simulada / validada en laboratorio / bloqueada. No dejes una fila como «Conectada» sin evidencia.
 - Criterio de cierre: commits locales, pruebas de contrato y de pantalla en escritorio/móvil, dos guiones de demo reproducibles, evidencia redactada y un backlog priorizado. Dentro del mismo turno, resuelve los bloqueos reversibles y avanza las integraciones independientes. No hagas push, no actives ElevenLabs Enterprise ni toques producción.
