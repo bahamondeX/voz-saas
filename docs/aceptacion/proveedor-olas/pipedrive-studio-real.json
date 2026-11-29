@@ -1,0 +1,58 @@
+{
+  "commit_probado": "e60728ddebf23996995517ed516d8fc95154caa6",
+  "referencia": "VOZ-LAB-PIPEDRIVE-001",
+  "sandbox": {
+    "nombre": "SmartPro - Sandbox",
+    "tipo": "Developer Sandbox",
+    "alta_oficial": true,
+    "creacion_sintetica": {
+      "prospectos": 1,
+      "organizaciones_obligatorias": 1,
+      "personas_contacto": 0,
+      "prospecto_sha256": "88a2bc667f1f7e9fe220536231bb3308b7f49cfeeb827f414bd80c57cc2718d3"
+    }
+  },
+  "oauth": {
+    "app": "Voz Lab prospectos",
+    "privada": true,
+    "consentimiento_verificado": [
+      "Access to basic information",
+      "Leads: Read only"
+    ],
+    "dominio_del_token_verificado": true,
+    "alcance_de_lectura": "leads:read"
+  },
+  "lectura_desde_studio": {
+    "workspace_autenticado_propietario": true,
+    "workspace_sha256": "1939b5eb715b7f5eb849f8f358a7948e2494a3d2f7144683e22a799677de405f",
+    "ruta_ui": "Probar → Pipedrive → Sandbox del proveedor → Consultar Pipedrive",
+    "completada_utc": "2026-11-29T14:03:52+00:00",
+    "visible": [
+      "Proveedor real · Completada",
+      "VOZ-LAB-PIPEDRIVE-001 · Prospecto encontrado por referencia exacta"
+    ],
+    "operacion_sha256": "863c7759dc01f741d9469075ee090a6abbdbecce9bdd225a9f38c9ffb171dd10",
+    "red": [
+      {
+        "método": "GET",
+        "ruta": "/api/v2/leads/search",
+        "referencia_exacta": true,
+        "destino_sha256": "d78e9d0a4ce4eb7aea3a41f2a1423af773723dd03ca765d888452242e0cf0240",
+        "respuesta": true
+      }
+    ]
+  },
+  "pruebas_locales": {
+    "pasaron": 8,
+    "seleccion": [
+      "Pipedrive",
+      "Freshdesk"
+    ],
+    "segundo_workspace_fixture": {
+      "lectura_fixture": 409,
+      "lectura_sandbox": 409,
+      "preparacion": 409,
+      "solicitudes_al_proveedor": 0
+    }
+  }
+}
