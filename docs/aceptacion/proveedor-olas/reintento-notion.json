@@ -1,0 +1,18 @@
+{
+  "base": "d5b0a0b482c50908f439598ee99711c5901efdf7",
+  "proveedor": "Notion",
+  "resultado": "Bloqueada por recurso de laboratorio",
+  "sesion": "Chrome activo, perfil existente. Consola y aplicación accesibles.",
+  "pasos_observados": [
+    "En la consola oficial, New connection abrió el formulario que presentaba Connection name y Create connection.",
+    "En app.notion.com se abrió Search y se buscó Voz Lab mediante el campo accesible y el teclado. La respuesta visible fue No results."
+  ],
+  "recurso_faltante": "Página padre de laboratorio accesible al propietario.",
+  "accion_humana": "Abrir la página padre privada de Voz Lab en la sesión autenticada de Notion o indicar su enlace.",
+  "enlace_oficial": "https://app.notion.com/",
+  "documentacion": "https://developers.notion.com/reference/capabilities",
+  "lectura_proveedor_desde_studio": false,
+  "credenciales_emitidas": 0,
+  "escrituras_externas": 0,
+  "estado_catalogo": "Fixture · lectura externa bloqueada"
+}
