@@ -165,6 +165,7 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
                            and settings().providers_ready and settings().encryption_key),
         "studioModels": approved_models(),
         "studioSimulation": simulation,
+        "retailLab": settings().studio_retail_lab and settings().acceptance_environment and not settings().secure,
         "b2bLab": settings().studio_b2b_lab and not settings().secure,
         "workspaceLab": simulation or settings().studio_workspace_lab or settings().acceptance_environment,
         "agentReady": bool(w.agent_id),

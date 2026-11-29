@@ -22,7 +22,7 @@ type Billing = {
 };
 type State = {
   obAuth: boolean; user: { name: string; email: string; googleLinked: boolean; emailVerified: boolean };
-  canPublish?:boolean; workspaceLab?:boolean; b2bLab?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
+  canPublish?:boolean; workspaceLab?:boolean; b2bLab?:boolean; retailLab?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
   telephonyActive: boolean; activated: boolean; balancePenCents: number; rates: Rates;
   previewBudget?: { available: boolean; maxSeconds: number; reason?:string };
   promotion?: { status: string; remainingCents: number; remainingSeconds: number; expires: number } | null;
@@ -532,6 +532,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
             <button class="button outline" type="button" @click="openCatalog(quote && !activeNumber ? 'confirm' : 'numbers')">{{quote && !activeNumber?'Revisar selección':activeNumber?'Ver inventario':'Elegir número'}}</button>
           </section>
 
+          <RetailLab v-if="state.retailLab && step===5" :key="state.workspaceId"/>
           <B2BIntegrationLab v-if="state.b2bLab && step===5" :key="state.workspaceId"/>
           <GoogleWorkspaceLab ref="googleLab" v-if="state.workspaceLab && [2,5,6].includes(step)" :key="state.workspaceId" :step="step" @navigate="step=$event"/>
           <div v-if="step===2 || step===5" :class="step===2?'studio-columns':'studio-test'">
