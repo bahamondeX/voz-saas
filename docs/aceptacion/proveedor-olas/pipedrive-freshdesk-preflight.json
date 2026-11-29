@@ -1,0 +1,56 @@
+{
+  "fecha_lima": "2026-11-29T08:21:30-05:00",
+  "commit_probado": "d1e9a40cb35a0aa34930e70ccf145b7118f58d80",
+  "Pipedrive": {
+    "estado": "Bloqueada · acuerdo del sandbox",
+    "comprobado_en_chrome": [
+      "Sign up for a Sandbox account",
+      "Terms of Service",
+      "Developer Agreement",
+      "Privacy Notice"
+    ],
+    "sandbox_voz_lab_verificado": false,
+    "alta_enviada": false,
+    "casos_creados": 0,
+    "lectura_real_desde_studio": false,
+    "siguiente_paso": "Revisar los términos y completar el alta del Developer Sandbox en el formulario oficial de Pipedrive.",
+    "formulario": "https://developers.pipedrive.com/"
+  },
+  "Freshdesk": {
+    "estado": "Bloqueada · falta cuenta de producto Voz Lab",
+    "autenticado_en_developer_assist": true,
+    "pantallas": [
+      "Service Catalog",
+      "Sponsored Developer Subscription",
+      "Account URL",
+      "Freshworks Developer Terms of Service"
+    ],
+    "recaptcha_visible_en_login": true,
+    "desafio_solicitado_en_acceso_con_google": false,
+    "sandbox_voz_lab_verificado": false,
+    "suscripcion_patrocinada_solicitada": false,
+    "casos_creados": 0,
+    "lectura_real_desde_studio": false,
+    "siguiente_paso": "Revisar los términos de Freshworks y completar el alta gratuita de una cuenta Freshdesk separada para Voz Lab, o abrir una cuenta de laboratorio ya existente.",
+    "alta": "https://freshworks.dev/"
+  },
+  "pruebas_locales": {
+    "comando": "python -m pytest -q tests/test_catalog_20.py -k 'pipedrive or freshdesk'",
+    "pasaron": 8,
+    "deseleccionadas": 73,
+    "por_proveedor": {
+      "fixture_autenticada": "Simulación",
+      "borrador_local": {
+        "status": "pending_approval",
+        "sent": false,
+        "executed": false
+      },
+      "segundo_workspace": {
+        "lectura_fixture": 409,
+        "lectura_sandbox": 409,
+        "preparacion": 409,
+        "solicitudes_al_proveedor": 0
+      }
+    }
+  }
+}
