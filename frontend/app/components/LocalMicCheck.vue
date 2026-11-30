@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const props = defineProps<{ deviceId: string }>();
+const { t } = useStudioPreferences();
 const phase = ref<"idle" | "permission" | "listening">("idle");
 const message = ref("");
 const level = ref(0);
@@ -57,10 +58,10 @@ async function check() {
       frame = requestAnimationFrame(sample);
     }
     phase.value = "listening";
-    const label = track.label || "Micrófono";
-    message.value = label + " · entrada local abierta.";
+    const label = track.label || t("Micrófono");
+    message.value = t("{device} · entrada local abierta.", { device: label });
     sample();
-    timeout = setTimeout(() => finish(label + " · pista cerrada."), 6000);
+    timeout = setTimeout(() => finish(t("{device} · pista cerrada.", { device: label })), 6000);
   } catch (e) {
     if (attempt !== version) return;
     finish(
@@ -76,13 +77,12 @@ onBeforeUnmount(() => finish(""));
 
 <template>
   <div class="local-mic">
-    <h4>Micrófono del navegador</h4>
+    <h4>{{ t('Micrófono del navegador') }}</h4>
     <p>
-      Comprueba la entrada durante seis segundos. El audio permanece en este
-      dispositivo.
+      {{ t('Comprueba la entrada durante seis segundos. El audio permanece en este dispositivo.') }}
     </p>
     <button v-if="phase === 'idle'" class="button outline small" @click="check">
-      Probar solo mi micrófono
+      {{ t('Probar solo mi micrófono') }}
     </button>
     <button
       v-else
@@ -90,12 +90,12 @@ onBeforeUnmount(() => finish(""));
       @click="finish('Prueba local finalizada. Micrófono liberado.')"
     >
       {{
-        phase === "permission" ? "Cancelar permiso" : "Terminar prueba local"
+        t(phase === "permission" ? "Cancelar permiso" : "Terminar prueba local")
       }}
     </button>
-    <p v-if="message" role="status">{{ message }}</p>
+    <p v-if="message" role="status">{{ t(message) }}</p>
     <label v-if="phase === 'listening' && level > 0"
-      >Señal de entrada <meter min="0" max="1" :value="level"
+      >{{ t('Señal de entrada') }} <meter min="0" max="1" :value="level"
     /></label>
   </div>
 </template>

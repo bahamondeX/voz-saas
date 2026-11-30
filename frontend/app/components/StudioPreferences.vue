@@ -10,7 +10,7 @@ const { locale, theme, setLocale, setTheme, t } = useStudioPreferences();
       <button type="button" :aria-pressed="locale === 'es'" lang="es" @click="setLocale('es')">ES</button>
       <button type="button" :aria-pressed="locale === 'en'" lang="en" @click="setLocale('en')">EN</button>
     </div>
-    <button class="theme-switch" type="button" :aria-label="t('Modo oscuro')" :aria-pressed="theme === 'dark'"
+    <button class="theme-switch" type="button" :aria-label="t(theme === 'dark' ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro')"
       @click="setTheme(theme === 'dark' ? 'light' : 'dark')">
       <Transition name="theme-icon" mode="out-in">
         <Sun v-if="theme === 'dark'" key="light" :size="18" aria-hidden="true"/>

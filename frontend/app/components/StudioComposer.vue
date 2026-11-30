@@ -108,49 +108,49 @@ onBeforeUnmount(()=>abort.value?.abort());
 const { t } = useStudioPreferences();
 </script><template>
 <section class="card form-card composer">
-  <div class="card-heading"><h2 ref="title" tabindex="-1">{{ t('Diseña la conversación') }}</h2><span class="micro">Borrador v{{version}}</span></div>
+  <div class="card-heading"><h2 ref="title" tabindex="-1">{{ t('Diseña la conversación') }}</h2><span class="micro">{{ t('Borrador v{version}', { version }) }}</span></div>
   <div v-if="creating" class="studio-start">
     <p>{{ t('Elige cómo empezar el borrador de este espacio. Podrás revisar los cambios.') }}</p>
     <button class="button outline small" :disabled="busy" @click="propose('blank')">{{ t('En blanco') }}</button>
     <button class="button outline small" :disabled="busy" @click="propose('reception')">{{ t('Recepción y agenda') }}</button>
   </div>
   <form v-if="!proposal" @submit.prevent="propose('idea')">
-    <label class="field"><span>{{ t('¿Qué quieres que haga tu agente?') }}</span><textarea v-model.trim="idea" rows="2" maxlength="1600" placeholder="Quiero recibir consultas y ayudar a encontrar un horario."/></label>
+    <label class="field"><span>{{ t('¿Qué quieres que haga tu agente?') }}</span><textarea v-model.trim="idea" rows="2" maxlength="1600" :placeholder="t('Quiero recibir consultas y ayudar a encontrar un horario.')"/></label>
     <button class="button primary small" :disabled="busy || !idea">{{ t('Proponer cambios') }}</button>
     <button v-if="busy && abort" type="button" class="button outline small" @click="abort.abort()">{{ t('Cancelar generación') }}</button>
   </form>
   <div v-else class="studio-review">
-    <h3>Revisar propuesta · versión {{proposal.baseVersion}}</h3>
+    <h3>{{ t('Revisar propuesta · versión {version}', { version: proposal.baseVersion }) }}</h3>
     <fieldset :disabled="busy" class="review-card"><legend>{{ t('Identidad y conversación') }}</legend>
     <template v-for="(label,key) in labels" :key="key">
-      <label v-if="key in edits" class="field"><span>{{label}} {{key==='instructions'?'propuestas':'propuesto'}}</span><small>Actual · {{current[key]}}</small>
+      <label v-if="key in edits" class="field"><span>{{ t(label) }}</span><small>{{ t('Actual · {value}', { value: current[key] ?? '' }) }}</small>
         <select v-if="key==='language'" v-model="edits[key]"><option value="es">{{ t('Español') }}</option><option value="en">{{ t('Inglés') }}</option><option value="pt">{{ t('Portugués') }}</option></select>
         <textarea v-else v-model="edits[key]" :rows="key==='assistant'?1:2" :maxlength="key==='business'?120:key==='assistant'?80:key==='greeting'?600:8000" :disabled="busy"/>
       </label>
     </template>
     </fieldset>
     <fieldset v-if="'voiceId' in edits" :disabled="busy" class="review-card"><legend>{{ t('Voz y turnos') }}</legend>
-      <p>Voz propuesta · {{reviewVoice?.name || edits.voiceId || 'Sin elegir'}}</p>
+      <p>{{ t('Voz propuesta · {voice}', { voice: reviewVoice?.name || edits.voiceId || t('Sin elegir') }) }}</p>
       <button class="button outline small" @click="emit('catalog')">{{ t('Revisar voces y muestras') }}</button>
       <label class="field"><span>{{ t('Modelo propuesto') }}</span><select v-model="edits.model"><option value="default">{{ t('Predeterminado de VOZ') }}</option><option v-for="model in models" :key="model">{{model}}</option></select></label>
       <label class="field"><span>{{ t('Tiempo de respuesta') }}</span><select v-model="edits.turnPace"><option value="default">{{ t('Predeterminado de VOZ') }}</option><option value="patient">{{ t('Esperar una pausa clara') }}</option><option value="normal">{{ t('Ritmo normal') }}</option><option value="eager">{{ t('Responder antes') }}</option></select></label>
       <label class="consent"><input v-model="edits.ignoreAcknowledgements" type="checkbox"/>{{ t('Continuar hablando ante expresiones breves de asentimiento') }}</label>
     </fieldset>
     <fieldset v-if="'calendarRead' in edits" :disabled="busy" class="review-card"><legend>{{ t('Herramientas') }}</legend>
-      <label v-for="tool in tools" :key="tool.key" class="consent"><input type="checkbox" v-model="edits[tool.key]" :disabled="!tool.available && !edits[tool.key]"/><span>{{ t(tool.label) }}<small>{{tool.available ? (simulation?'Permiso simulado':'Permiso disponible') : 'Requiere autorización'}}</small></span></label>
+      <label v-for="tool in tools" :key="tool.key" class="consent"><input type="checkbox" v-model="edits[tool.key]" :disabled="!tool.available && !edits[tool.key]"/><span>{{ t(tool.label) }}<small>{{ t(tool.available ? (simulation ? 'Permiso simulado' : 'Permiso disponible') : 'Requiere autorización') }}</small></span></label>
     </fieldset>
     <fieldset v-if="'reviewNumber' in edits" :disabled="busy" class="review-card"><legend>{{ t('Telefonía') }}</legend>
-      <label class="field"><span>{{ t('Número de referencia para revisar la activación') }}</span><select v-model="edits.reviewNumber"><option value="">{{numbers.length?'Sin seleccionar':'Sin números activos en este espacio'}}</option><option v-for="number in numbers" :key="number">{{number}}</option></select></label>
+      <label class="field"><span>{{ t('Número de referencia para revisar la activación') }}</span><select v-model="edits.reviewNumber"><option value="">{{ t(numbers.length ? 'Sin seleccionar' : 'Sin números activos en este espacio') }}</option><option v-for="number in numbers" :key="number">{{number}}</option></select></label>
       <small>{{ t('Esta selección se guarda en el borrador. Las llamadas conservan su ruta actual.') }}</small>
     </fieldset>
     <p v-if="version!==proposal.baseVersion" role="status">{{ t('El borrador cambió. Descarta esta propuesta y prepara otra.') }}</p>
     <button class="button primary small" :disabled="busy || version!==proposal.baseVersion" @click="decide('apply')">{{ t('Aplicar al borrador') }}</button>
     <button class="button outline small" :disabled="busy" @click="decide('cancel')">{{ t('Descartar') }}</button>
   </div>
-  <p v-if="busy || message" class="micro" role="status">{{busy?'Preparando…':message}}</p>
+  <p v-if="busy || message" class="micro" role="status">{{ t(busy ? 'Preparando…' : message) }}</p>
 </section>
 </template>
 <style scoped>
 .composer form,.studio-review{display:grid;gap:.85rem}.composer form button{justify-self:start}.studio-start{margin-block:1rem}.studio-start button+button{margin-left:.35rem}
-.studio-review,.review-card{grid-template-columns:minmax(0,1fr)}.review-card select{width:100%;min-width:0}.review-card{margin:0;min-width:0;border:1px solid #cdd8ca;border-radius:.8rem;padding:1rem;display:grid;gap:.7rem}.review-card legend{font-weight:700;padding:0 .4rem}.review-card small{display:block;color:#486052}.review-card button{justify-self:start}
+.studio-review,.review-card{grid-template-columns:minmax(0,1fr)}.review-card select{width:100%;min-width:0}.review-card{margin:0;min-width:0;border:1px solid #cdd8ca;border-radius:.8rem;padding:1rem;display:grid;gap:.7rem}.review-card legend{font-weight:700;padding:0 .4rem}.review-card small{display:block;color:var(--studio-muted)}.review-card button{justify-self:start}
 </style>

@@ -30,3 +30,30 @@ test('all 22 catalog descriptions have a local themed SVG and bilingual copy', (
     assert.match(brandAccent(id), /^#[\da-f]{6}$/i);
   }
 });
+
+test('Studio text, controls and focus colors meet AA in both themes', () => {
+  const css = readFileSync(new URL('../app/assets/studio-theme.css', import.meta.url), 'utf8');
+  const luminance = (color) => {
+    const [r, g, b] = color.slice(1).match(/../g).map((part) => {
+      const channel = Number.parseInt(part, 16) / 255;
+      return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+    });
+    return .2126 * r + .7152 * g + .0722 * b;
+  };
+  for (const selector of [':root', ':root.dark']) {
+    const body = css.split(selector + ' {')[1].split('}')[0];
+    const colors = Object.fromEntries([...body.matchAll(/--studio-([\w-]+): (#[\da-f]+);/g)]
+      .map((match) => [match[1], match[2] === '#fff' ? '#ffffff' : match[2]]));
+    const pairs = [
+      ['text', 'canvas', 4.5], ['text', 'card', 4.5], ['muted', 'card', 4.5], ['muted', 'canvas', 4.5],
+      ['muted', 'raised', 4.5], ['on-accent', 'accent', 4.5], ['accent', 'soft', 4.5],
+      ['warning', 'warning-bg', 4.5], ['input-line', 'card', 3], ['input-line', 'raised', 3],
+      ['input-line', 'canvas', 3], ['focus', 'canvas', 3], ['focus', 'card', 3],
+    ];
+    for (const [foreground, background, minimum] of pairs) {
+      const values = [luminance(colors[foreground]), luminance(colors[background])];
+      const ratio = (Math.max(...values) + .05) / (Math.min(...values) + .05);
+      assert.ok(ratio >= minimum, `${selector} ${foreground}/${background}: ${ratio.toFixed(2)} < ${minimum}`);
+    }
+  }
+});

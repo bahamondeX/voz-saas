@@ -117,31 +117,31 @@ onBeforeUnmount(()=>{void stop().catch(()=>{});});
 const { t } = useStudioPreferences();
 </script><template>
   <section class="card tip-card agent-preview" aria-labelledby="preview-title">
-    <span class="status">{{simulation?'Prueba simulada de laboratorio':'Prueba web del borrador'}}</span>
+    <span class="status">{{ t(simulation ? 'Prueba simulada de laboratorio' : 'Prueba web del borrador') }}</span>
     <h3 id="preview-title" tabindex="-1">{{ t('Habla con tu borrador.') }}</h3>
     <p>{{ t('Prueba la voz, el saludo, las instrucciones y la información de tu negocio aquí mismo, antes de publicar.') }}</p>
-    <div class="preview-indicator" aria-live="polite">{{status==='connecting'?connectingPhase:status==='connected'?(speaking?'Respondiendo':toolRunning?'Ejecutando herramienta':processing?'Procesando':muted?'Micrófono silenciado':'Escuchando'):finished?'Finalizada':!profile.voiceId?'Falta elegir una voz':budgetAvailable===false?(budgetReason?'Conversación de proveedor bloqueada':'Sin cuota disponible'):'Listo'}}</div>
-    <p v-if="connected" class="micro">Tiempo restante · {{seconds}} s</p>
-    <p v-if="calendarAvailable" class="micro">{{simulation?'Consulta simulada de disponibilidad.':'Permiso de lectura disponible para el calendario autorizado.'}}</p>
-    <label v-if="devices.length" class="field"><span>{{ t('Micrófono') }}</span><select v-model="micId" :disabled="status!=='idle'"><option value="">{{ t('Predeterminado del dispositivo') }}</option><option v-for="(d,i) in devices" :key="d.deviceId" :value="d.deviceId">{{d.label || 'Micrófono '+(i+1)}}</option></select></label>
+    <div class="preview-indicator" aria-live="polite">{{ t(status==='connecting'?connectingPhase:status==='connected'?(speaking?'Respondiendo':toolRunning?'Ejecutando herramienta':processing?'Procesando':muted?'Micrófono silenciado':'Escuchando'):finished?'Finalizada':!profile.voiceId?'Falta elegir una voz':budgetAvailable===false?(budgetReason?'Conversación de proveedor bloqueada':'Sin cuota disponible'):'Listo') }}</div>
+    <p v-if="connected" class="micro">{{ t('Tiempo restante · {seconds} s', { seconds }) }}</p>
+    <p v-if="calendarAvailable" class="micro">{{ t(simulation ? 'Consulta simulada de disponibilidad.' : 'Permiso de lectura disponible para el calendario autorizado.') }}</p>
+    <label v-if="devices.length" class="field"><span>{{ t('Micrófono') }}</span><select v-model="micId" :disabled="status!=='idle'"><option value="">{{ t('Predeterminado del dispositivo') }}</option><option v-for="(d,i) in devices" :key="d.deviceId" :value="d.deviceId">{{ d.label || t('Micrófono {number}', { number: i + 1 }) }}</option></select></label>
     <LocalMicCheck v-if="budgetReason" :device-id="micId"/>
     <label v-else class="consent"><input v-model="keepTranscript" type="checkbox" :disabled="status!=='idle'"/> {{ t('Guardar fragmentos de esta prueba durante siete días. Usa datos ficticios.') }}</label>
     <template v-if="connected"><div v-if="(!muted && inputLevel>0) || outputLevel>0" class="levels"><label v-if="!muted && inputLevel>0">{{ t('Entrada') }} <meter min="0" max="1" :value="inputLevel"/></label><label v-if="outputLevel>0">{{ t('Salida') }} <meter min="0" max="1" :value="outputLevel"/></label></div>
-      <button class="button outline small" :aria-pressed="muted" @click="toggleMute">{{muted?'Activar micrófono':'Silenciar micrófono'}}</button></template>
-    <p v-if="interruption" role="status">{{interruption}}</p><ul v-if="toolEvents.length" aria-label="Eventos de herramientas" role="log"><li v-for="(event,i) in toolEvents" :key="i">{{simulation?'Simulación · ':''}}{{event.kind==='tool.started'?'Consultando calendario…':event.summary}} <small v-if="event.ms!==null">{{event.ms}} ms</small></li></ul>
+      <button class="button outline small" :aria-pressed="muted" @click="toggleMute">{{ t(muted ? 'Activar micrófono' : 'Silenciar micrófono') }}</button></template>
+    <p v-if="interruption" role="status">{{ t(interruption) }}</p><ul v-if="toolEvents.length" :aria-label="t('Eventos de herramientas')" role="log"><li v-for="(event,i) in toolEvents" :key="i"><template v-if="simulation">{{ t('Simulación') }} · </template>{{ event.kind==='tool.started' ? t('Consultando calendario…') : event.summary }} <small v-if="event.ms!==null">{{event.ms}} ms</small></li></ul>
     <button v-if="status==='idle'" class="button primary full" :disabled="!profile.voiceId || budgetAvailable===false" @click="start">{{ t('Iniciar prueba web') }}</button>
-    <button v-else class="button outline full" @click="stopByChoice">{{status==='connecting'?'Cancelar':'Terminar prueba'}}</button>
+    <button v-else class="button outline full" @click="stopByChoice">{{ t(status==='connecting' ? 'Cancelar' : 'Terminar prueba') }}</button>
     <button v-if="finished" class="button outline small" @click="emit('history')">{{ t('Revisar historial') }}</button>
-    <p v-if="partial" class="micro">Transcripción parcial · {{partial}}</p>
-    <p v-if="budgetAvailable===false" class="micro">{{budgetReason || 'La prueba web no tiene presupuesto disponible.'}}</p>
+    <p v-if="partial" class="micro">{{ t('Transcripción parcial') }} · {{ partial }}</p>
+    <p v-if="budgetAvailable===false" class="micro">{{ t(budgetReason || 'La prueba web no tiene presupuesto disponible.') }}</p>
     <p v-if="!profile.voiceId" class="micro">{{ t('Elige una voz del catálogo para empezar.') }}</p>
-    <p v-if="message" role="status" class="subtle-note">{{message}}</p>
-    <div v-if="transcript.length" class="preview-transcript" role="log" aria-label="Conversación de prueba"><p v-for="(line,i) in transcript" :key="i"><b>{{line.role}}:</b> {{line.text}}</p></div>
-    <p v-if="!budgetReason" class="micro">La prueba usa una cuota web independiente y dura hasta {{maxSeconds || 90}} segundos. La prueba permite consultar disponibilidad con permiso. Reservas y correos se simulan. Tu número sigue atendiendo con la versión publicada.</p>
+    <p v-if="message" role="status" class="subtle-note">{{ t(message) }}</p>
+    <div v-if="transcript.length" class="preview-transcript" role="log" :aria-label="t('Conversación de prueba')"><p v-for="(line,i) in transcript" :key="i"><b>{{ t(line.role) }}:</b> {{line.text}}</p></div>
+    <p v-if="!budgetReason" class="micro">{{ t('La prueba usa una cuota web independiente y dura hasta {seconds} segundos. La prueba permite consultar disponibilidad con permiso. Reservas y correos se simulan. Tu número sigue atendiendo con la versión publicada.', { seconds: maxSeconds || 90 }) }}</p>
     <p v-if="!budgetReason" class="micro">{{ t('Al iniciar, tu voz se procesa para conversar con el asistente. Usa datos ficticios durante la prueba.') }}</p>
   </section>
 </template>
 
 <style scoped>
-.agent-preview{border:1px solid #afc78b;position:sticky;top:24px}.agent-preview h3{margin-top:18px}.preview-indicator{background:#edf3e6;border-radius:12px;padding:14px;margin:18px 0;font-weight:600;color:#31594b}.preview-transcript{max-height:260px;overflow:auto;background:#f8f9f4;padding:14px;border-radius:12px;margin-top:16px;font-size:14px}.preview-transcript p{margin:0 0 12px;white-space:pre-wrap}.agent-preview .micro{margin-top:14px}
+.agent-preview{border:1px solid var(--studio-line);position:sticky;top:24px}.agent-preview h3{margin-top:18px}.preview-indicator{background:var(--studio-soft);border-radius:12px;padding:14px;margin:18px 0;font-weight:600;color:var(--studio-accent)}.preview-transcript{max-height:260px;overflow:auto;background:var(--studio-raised);padding:14px;border-radius:12px;margin-top:16px;font-size:14px}.preview-transcript p{margin:0 0 12px;white-space:pre-wrap}.agent-preview .micro{margin-top:14px}
 </style>

@@ -3,6 +3,7 @@ import {
   ArrowLeft, ArrowRight, Check, LoaderCircle, Search, X,
 } from 'lucide-vue-next';
 import { brandAccent } from '~/utils/integrationBrands';
+import { trapDialogFocus } from '~/utils/dialogFocus';
 
 type Tool = { id: string; name: string; description: string; type: 'read' | 'approval' };
 type Integration = {
@@ -195,7 +196,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
         :aria-pressed="category === group" @click="category = group">{{ t(group) }}</button>
     </nav>
 
-    <div v-if="loading" class="app-grid" aria-busy="true" :aria-label="t('Cargando integraciones')">
+    <p class="studio-sr-only" role="status">{{ loading ? t('Cargando integraciones') : '' }}</p>
+    <div v-if="loading" class="app-grid" aria-hidden="true">
       <div v-for="index in 6" :key="index" class="skeleton" aria-hidden="true"><i/><span/><span/></div>
     </div>
     <div v-else-if="loadError" class="empty">
@@ -215,7 +217,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
             <BrandLogo :id="app.id"/>
             <span class="badge" :class="{ connected: app.connected }">{{ app.connected ? t('Conectada') : t('Disponible') }}</span>
           </span>
-          <div class="card-copy"><strong>{{ app.name }}</strong><p>{{ integrationDescription(app) }}</p></div>
+          <span class="card-copy"><strong>{{ app.name }}</strong><span>{{ integrationDescription(app) }}</span></span>
           <span class="card-bottom">
             <small>{{ t(app.category) }} · {{ app.operations.length }} {{ app.operations.length === 1 ? t('operación') : t('operaciones') }}</small>
             <ArrowRight class="card-arrow" :size="17" aria-hidden="true"/>
@@ -235,8 +237,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
       </details>
     </template>
 
-    <dialog ref="dialog" class="integration-dialog" aria-labelledby="integration-detail-title"
-      @close="closed" @cancel="busy && $event.preventDefault()">
+    <dialog ref="dialog" class="integration-dialog" aria-modal="true" aria-labelledby="integration-detail-title"
+      @close="closed" @cancel="busy && $event.preventDefault()" @keydown="trapDialogFocus">
       <template v-if="selected">
         <header class="dialog-header" :style="{ '--brand': brandAccent(selected.id) }">
           <BrandLogo :id="selected.id"/>
@@ -250,7 +252,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
           </button>
         </header>
         <div class="dialog-body">
-          <ol v-if="step" class="stepper" :aria-label="t('Pasos de configuración')">
+          <ol v-if="step" class="stepper" :aria-label="t('Pasos de configuración')" aria-live="polite">
             <li v-for="(label, index) in steps" :key="label" :aria-current="step === index + 1 ? 'step' : undefined">
               <Check v-if="step > index + 1" :size="13" aria-hidden="true"/><span v-else>{{ index + 1 }}</span>{{ t(label) }}
             </li>
@@ -303,7 +305,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
             <button class="button outline" type="button" :disabled="busy" @click="verify">
               <LoaderCircle v-if="busy" class="spin" :size="17" aria-hidden="true"/>{{ busy ? t('Consultando al proveedor…') : t('Probar conexión') }}
             </button>
-            <p v-if="verification" class="confirmation" role="status"><Check :size="18" aria-hidden="true"/>{{ t('Lectura real confirmada.') }}</p>
+            <p role="status" :class="verification ? 'confirmation' : 'studio-sr-only'">
+              <Check v-if="verification" :size="18" aria-hidden="true"/>
+              {{ busy ? t('Consultando al proveedor…') : verification ? t('Lectura real confirmada.') : '' }}
+            </p>
             <p v-if="selected.proof && !proof && !verification && !busy">{{ t('Vuelve a Acceso para introducir el código privado si deseas repetir la prueba.') }}</p>
           </template>
           <template v-else>
@@ -352,11 +357,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
 .catalog-heading h2 { font-size: clamp(1.55rem, 3vw, 2.25rem); letter-spacing: -.045em; margin: 0 0 .25rem; }
 .catalog-heading p, .dialog-header p, .dialog-body p { color: var(--studio-muted); margin: .4rem 0; line-height: 1.5; }
 .catalog-search {
-  display: flex; align-items: center; gap: .65rem; border: 1px solid var(--studio-line); border-radius: 12px;
+  display: flex; align-items: center; gap: .65rem; border: 1px solid var(--studio-input-line); border-radius: 12px;
   padding: .56rem .75rem; min-width: min(100%, 19rem); background: var(--studio-card); color: var(--studio-muted);
 }
 .catalog-search:focus-within { border-color: var(--studio-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-focus) 17%, transparent); }
 .catalog-search input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--studio-text); font: inherit; padding: .2rem 0; }
+.catalog-search:has(input:focus-visible) { outline: 2px solid var(--studio-focus); outline-offset: 2px; }
 .catalog-search input:focus { outline: none; box-shadow: none; }
 .catalog-search input::-webkit-search-cancel-button { display: none; }
 .catalog-search button, .catalog-search kbd { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 6px; background: var(--studio-raised); color: var(--studio-muted); }
@@ -382,10 +388,13 @@ button.app-card:active { transform: translateY(-1px) scale(.985); }
 button.app-card:hover :deep(.brand-logo) { box-shadow: 0 0 16px color-mix(in srgb, var(--brand) 28%, transparent); border-color: color-mix(in srgb, var(--brand) 40%, var(--studio-line)); }
 .card-top, .card-bottom { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .card-copy strong { font-size: 1rem; font-weight: 685; letter-spacing: -.025em; }
-.card-copy p { margin: .25rem 0 0; color: var(--studio-muted); font-size: .83rem; line-height: 1.45; }
+.card-copy > span { display: block; margin-top: .25rem; color: var(--studio-muted); font-size: .83rem; line-height: 1.45; }
 .card-bottom { color: var(--studio-muted); border-top: 1px solid var(--studio-line); padding-top: .65rem; font-variant-numeric: tabular-nums; }
 .card-arrow { color: var(--studio-accent); flex: none; transition: transform .35s var(--studio-ease); }
 .app-card:hover .card-arrow { transform: translateX(4px); }
+@media (prefers-reduced-motion: reduce) {
+  button.app-card:is(:hover, :active), .app-card:hover .card-arrow { transform: none; }
+}
 .badge { display: inline-flex; gap: .35rem; align-items: center; border-radius: 1rem; padding: .22rem .5rem; background: var(--studio-raised); color: var(--studio-muted); font-size: .7rem; font-weight: 670; }
 .badge.connected, .confirmation { background: var(--studio-soft); color: var(--studio-accent); }
 .badge.connected::before { content: ''; width: .34rem; height: .34rem; border-radius: 50%; background: currentColor; animation: connected-pulse 2s ease-out infinite; }
