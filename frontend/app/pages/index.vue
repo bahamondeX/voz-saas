@@ -2,6 +2,7 @@
 import { AudioLines, ArrowUpRight, Bot, CalendarDays, FileText, Mic, Phone, ShieldCheck } from 'lucide-vue-next';
 const { locale } = useStudioPreferences();
 const en = computed(() => locale.value === 'en');
+const waveform = [.24, .48, .32, .72, .52, .88, .62, 1, .72, .43, .62, .34, .48, .24];
 const steps = [
   { icon: Bot, es: ['Configura', 'Elige la voz y define el saludo, los horarios y las instrucciones.'], en: ['Configure', 'Choose a voice and set the greeting, hours and instructions.'] },
   { icon: Mic, es: ['Prueba', 'Habla con tu borrador en el navegador antes de publicar.'], en: ['Test', 'Talk to your draft in the browser before publishing.'] },
@@ -43,7 +44,10 @@ const steps = [
                 <div class="product-tabs" aria-hidden="true"><span v-for="(step, index) in steps" :key="step.es[0]" :class="{ selected: index === 1 }">{{ (en ? step.en : step.es)[0] }}</span></div>
                 <div class="product-test">
                   <div><Mic :size="17" aria-hidden="true"/><strong>{{ en ? 'Web test' : 'Prueba web' }}</strong></div>
-                  <div class="product-wave" aria-hidden="true"><AudioLines :size="34"/></div>
+                  <div class="product-wave" aria-hidden="true">
+                    <span v-for="(height, index) in waveform" :key="index"
+                      :style="{ '--height': height, '--delay': `${index * -65}ms` }"/>
+                  </div>
                   <p><b>{{ en ? 'Caller' : 'Cliente' }}</b>{{ en ? 'Do you have time on Thursday?' : '¿Tienen un horario libre el jueves?' }}</p>
                   <p><b>{{ en ? 'Agent' : 'Agente' }}</b>{{ en ? 'I found an opening at 10:00 a.m.' : 'Encontré un horario a las 10:00.' }}</p>
                   <div class="product-tool"><BrandLogo id="google-calendar"/>{{ en ? 'Calendar · Simulated availability' : 'Calendar · Disponibilidad simulada' }}</div>
@@ -84,7 +88,7 @@ const steps = [
 </template>
 
 <style scoped>
-.voz-home{background:var(--studio-canvas);color:var(--studio-text);min-height:100vh}
+.voz-home{background:radial-gradient(ellipse 50rem 25rem at 78% 9rem,color-mix(in srgb,var(--studio-accent) 9%,transparent),transparent 85%),var(--studio-canvas);color:var(--studio-text);min-height:100vh}
 .home-width{width:min(100% - 3rem,76rem);margin-inline:auto}
 .home-header,.home-footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:1rem}
 .home-header{border-bottom:1px solid var(--studio-line)}
@@ -102,8 +106,8 @@ const steps = [
 .home-hero h1 span{display:block;color:var(--studio-accent)}
 .home-copy > p{color:var(--studio-muted);font-size:clamp(1rem,1.45vw,1.17rem);max-width:35rem;margin-block:1.45rem;line-height:1.65}
 .home-copy > small{display:block;color:var(--studio-muted);margin-top:1rem;font-size:.83rem}
-.product-example{margin:0;min-width:0;padding:clamp(.65rem,2.2vw,1.7rem);border-radius:1.25rem;border:1px solid var(--studio-line);background:radial-gradient(ellipse at top right,var(--studio-soft),var(--studio-raised) 74%)}
-.product-shell{display:grid;grid-template-columns:3.2rem 1fr;overflow:hidden;border-radius:.9rem;border:1px solid var(--studio-line);box-shadow:var(--studio-shadow);background:var(--studio-canvas)}
+.product-example{margin:0;min-width:0;padding:clamp(.65rem,2.2vw,1.7rem);border-radius:1.25rem;border:1px solid color-mix(in srgb,var(--studio-accent) 22%,var(--studio-line));background:radial-gradient(ellipse at 90% 0%,color-mix(in srgb,var(--studio-accent) 26%,var(--studio-raised)),transparent 68%),linear-gradient(145deg,var(--studio-card),var(--studio-soft));box-shadow:0 24px 65px color-mix(in srgb,var(--studio-accent) 14%,transparent),var(--studio-shadow)}
+.product-shell{display:grid;grid-template-columns:3.2rem 1fr;overflow:hidden;border-radius:.9rem;border:1px solid var(--studio-line);box-shadow:0 16px 35px #071c1730,var(--studio-shadow);background:var(--studio-canvas)}
 .product-sidebar{background:var(--studio-sidebar);color:#c4d7cc;display:flex;flex-direction:column;align-items:center;gap:1.4rem;padding-top:1rem}
 .product-main{min-width:0}
 .product-top,.product-title,.product-test>div:first-child,.product-tool{display:flex;align-items:center;gap:.5rem}
@@ -116,7 +120,9 @@ const steps = [
 .product-tabs span{padding:.32rem .48rem;color:var(--studio-muted);font-size:.72rem}
 .product-tabs .selected{background:var(--studio-card);color:var(--studio-text);border-bottom:2px solid var(--studio-accent);border-radius:.35rem}
 .product-test{background:var(--studio-card);border:1px solid var(--studio-line);border-radius:.65rem;padding:.8rem 1rem;font-size:.83rem}
-.product-wave{display:grid;place-items:center;color:var(--studio-accent);background:var(--studio-soft);border-radius:.45rem;margin-top:.65rem;min-height:2.6rem}
+.product-wave{display:flex;align-items:center;justify-content:center;gap:4px;color:var(--studio-accent);background:radial-gradient(ellipse at center,color-mix(in srgb,var(--studio-accent) 18%,var(--studio-soft)),var(--studio-soft) 70%);border-radius:.45rem;margin-top:.65rem;min-height:3.25rem}
+.product-wave span{height:1.8rem;width:3px;border-radius:999px;background:currentColor;transform:scaleY(var(--height));box-shadow:0 0 7px color-mix(in srgb,currentColor 35%,transparent);animation:example-wave 850ms var(--studio-ease) var(--delay) 4}
+@keyframes example-wave{0%,100%{transform:scaleY(var(--height))}50%{transform:scaleY(calc(var(--height) * .38))}}
 .product-test p{margin-top:.65rem;line-height:1.45;color:var(--studio-muted)}
 .product-test b{display:inline-block;font-weight:700;margin-right:.6rem;color:var(--studio-text)}
 .product-tool{border-top:1px solid var(--studio-line);margin-top:.65rem;padding-top:.55rem;font-size:.75rem;color:var(--studio-muted)}
@@ -135,5 +141,5 @@ const steps = [
 .home-footer{border-top:1px solid var(--studio-line);justify-content:start;flex-wrap:wrap;padding-block:1.4rem}
 @media(max-width:850px){.home-header nav{display:none}.home-hero{grid-template-columns:minmax(0,1fr);gap:1.7rem}.product-example{max-width:38rem}}
 @media(max-width:560px){.home-width{width:calc(100% - 2rem)}.home-grid{grid-template-columns:1fr}.home-next{align-items:start;flex-direction:column}.home-actions{gap:.35rem}.home-actions .home-button{padding-inline:.55rem;font-size:.75rem}.home-header{gap:.45rem}.product-shell{grid-template-columns:2.45rem 1fr}}
-@media(prefers-reduced-motion:reduce){.voz-home :deep(*){animation-duration:.01ms!important;transition-duration:.01ms!important}.home-button:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){.voz-home :deep(*){animation-duration:.01ms!important;transition-duration:.01ms!important}.home-button:hover{transform:none}.product-wave span{animation:none}}
 </style>
