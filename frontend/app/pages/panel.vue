@@ -120,6 +120,8 @@ const sampleSource = (voice: CatalogVoice) => voicePreviewUrl(voice, voiceLangua
 const selectedVoice = ref<CatalogVoice>();
 const sample = shallowRef<HTMLAudioElement>();
 const playing = ref('');
+const sampleIsPlaying = ref(false);
+const sampleWaveBars = [24, 47, 70, 92, 57, 77, 36, 54, 22];
 const sampleError = ref('');
 const reviewingVoice = ref(false);
 const catalogView = ref<CatalogView>('voices');
@@ -358,6 +360,7 @@ function stopSample() {
   const audio = sample.value;
   sample.value = undefined;
   playing.value = '';
+  sampleIsPlaying.value = false;
   sampleError.value = '';
   if (!audio) return;
   audio.pause();
@@ -385,6 +388,8 @@ async function listen(voice: CatalogVoice) {
   const audio = new Audio(source);
   sample.value = audio;
   playing.value = voice.id;
+  audio.onplaying = () => { if (sample.value === audio) sampleIsPlaying.value = true; };
+  audio.onwaiting = audio.onpause = () => { if (sample.value === audio) sampleIsPlaying.value = false; };
   audio.onended = () => { if (sample.value === audio) stopSample(); };
   try { await audio.play(); }
   catch {
@@ -763,7 +768,13 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
                     <div class="catalog-actions">
                       <button v-if="sampleSource(voice)" class="button outline small" type="button"
                         :aria-label="t(playing===voice.id?'Detener muestra: {name}':'Escuchar muestra: {name}', { name: voice.name })"
-                        @click="listen(voice)">{{playing===voice.id?t('Detener muestra'):t('Escuchar muestra')}}</button>
+                        @click="listen(voice)">
+                        <span class="sample-wave" :class="{ active: playing === voice.id && sampleIsPlaying }" aria-hidden="true">
+                          <span v-for="(height, index) in sampleWaveBars" :key="index"
+                            :style="{ '--bar-height': height + '%', '--bar-delay': index * -75 + 'ms' }"/>
+                        </span>
+                        {{ playing===voice.id?t('Detener muestra'):t('Escuchar muestra') }}
+                      </button>
                       <span v-else class="micro">{{ t('Muestra no disponible') }}</span>
                       <button class="button outline small" type="button" :aria-pressed="profile.voiceId===voice.id"
                         :aria-label="t(profile.voiceId===voice.id?'Voz elegida: {name}':'Elegir voz: {name}', { name: voice.name })"
@@ -864,6 +875,12 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
   </div>
 </template>
 <style scoped>
+.sample-wave{display:inline-flex;align-items:center;gap:2px;height:1.15rem;padding:0 .25rem;border-radius:.3rem;background:var(--studio-soft);color:var(--studio-accent)}
+.sample-wave span{width:2px;height:var(--bar-height);border-radius:2px;background:currentColor}
+.sample-wave.active span{animation:sample-wave .8s ease-in-out var(--bar-delay) infinite}
+@keyframes sample-wave{0%,100%{transform:scaleY(.65)}50%{transform:scaleY(1)}}
+@media(prefers-reduced-motion:reduce){.sample-wave.active span{animation:none}}
+
 .account-identity{display:flex;align-items:center;gap:1rem;margin-bottom:1rem}
 .account-identity h2,.account-identity p{margin:0;overflow-wrap:anywhere}
 .account-identity p{color:var(--studio-muted)}
