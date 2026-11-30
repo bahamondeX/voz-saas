@@ -25,7 +25,7 @@ export default defineNuxtConfig({
         let theme, locale;
         try { theme = localStorage.getItem('voz:theme'); locale = localStorage.getItem('voz:locale'); } catch {}
         html.classList.toggle('dark', theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches));
-        html.lang = locale === 'en' ? 'en' : 'es';
+        html.lang = locale === 'en' && !['/guia', '/guia/', '/acceder', '/acceder/'].includes(location.pathname) ? 'en' : 'es';
       })();`,
     }],
     title: 'VOZ · Tu negocio, siempre en línea',
