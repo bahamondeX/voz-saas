@@ -117,3 +117,18 @@ html.dark, .app-shell { background: var(--studio-canvas); color: var(--studio-te
   .app-shell .studio-progress button { font-size: .74rem; }
   .app-shell .studio-progress button:last-child { padding-inline: .4rem; }
 }
+
+/* Keep native controls readable, including during hover, in both palettes. */
+.app-shell .button.outline { background: var(--studio-card); }
+.app-shell .button.outline:hover:not(:disabled) { background: var(--studio-raised); }
+.app-shell .agent-steps .button.outline { background: transparent; }
+.app-shell .app-header > b { min-width: 0; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  .app-shell *, .app-shell *::before, .app-shell *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}

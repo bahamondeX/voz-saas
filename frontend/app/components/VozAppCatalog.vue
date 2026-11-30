@@ -56,9 +56,12 @@ function normalize(value: string) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es');
 }
 const query = computed(() => normalize(search.value.trim()));
+const terms = computed(() => query.value ? query.value.split(/\s+/) : []);
 function matches(group: string, text: string) {
-  return (category.value === 'Todas' || group === category.value)
-    && query.value.split(/\s+/).every(word => normalize(text).includes(word));
+  if (category.value !== 'Todas' && group !== category.value) return false;
+  if (!terms.value.length) return true;
+  const haystack = normalize(text);
+  return terms.value.every(word => haystack.includes(word));
 }
 const filtered = computed(() => (data.value?.apps ?? []).filter(app =>
   matches(app.category, [app.name, app.category, app.resourceLabel, integrationDescription(app), t(app.category), t(app.resourceLabel), ...app.operations.flatMap(tool => [tool.name, t(tool.name)])].join(' ')),
@@ -85,8 +88,10 @@ function open(app: Integration, event?: MouseEvent) {
   agent.value = '';
   allowed.value = [...app.selected];
   error.value = '';
-  dialog.value?.showModal();
-  nextTick(() => title.value?.focus());
+  nextTick(() => {
+    if (!dialog.value?.open) dialog.value?.showModal();
+    title.value?.focus();
+  });
 }
 function closed() {
   selected.value = undefined;
@@ -259,7 +264,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
             <ul class="tools">
               <li v-for="tool in selected.operations" :key="tool.id">
                 <div><strong>{{ t(tool.name) }}</strong><p>{{ operationDescription(tool, selected) }}</p></div>
-                <span class="badge" :class="{ approval: tool.type === 'approval' }">{{ tool.type === 'read' ? t('Lectura') : t('Requiere aprobación') }}</span>
+                <span class="badge" :class="{ approval: tool.type === 'approval' }">{{ tool.type === 'read' ? t('Lectura') : t('Borrador · Requiere aprobación') }}</span>
               </li>
             </ul>
           </template>
