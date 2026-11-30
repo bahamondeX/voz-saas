@@ -97,7 +97,7 @@ watch(quote, (selection, _, onCleanup) => {
 const consent = ref(false);
 const tested = ref(false);
 const voiceSearch = ref('');
-let appliedVoiceSearch = '';
+let voiceFilters = { search: '', language: '' };
 const voiceLanguage = ref('');
 const voiceLanguages = ref<string[]>([]);
 const selectedVoice = ref<CatalogVoice>();
@@ -114,7 +114,7 @@ const unavailableNumbers = ref(new Set<string>());
 let catalogTrigger: HTMLElement | null = null;
 
 const voiceCatalog = useCursorCatalog<CatalogVoice>(async (cursor, signal) => {
-  const params = new URLSearchParams({ search: appliedVoiceSearch, language: voiceLanguage.value });
+  const params = new URLSearchParams(voiceFilters);
   if (cursor) params.set('cursor', cursor);
   const data = await api<{ voices: CatalogVoice[]; languages?: string[]; nextCursor: string | null }>('voices?' + params, { signal });
   if (!signal.aborted && data.languages) voiceLanguages.value = data.languages;
@@ -311,13 +311,14 @@ async function openPreview() {
 
 function resetVoices(language = voiceLanguage.value) {
   voiceLanguage.value = language;
+  voiceFilters = { search: voiceSearch.value.trim(), language };
   stopSample();
   void voiceCatalog.reset();
 }
 
-function applyVoiceSearch() {
-  appliedVoiceSearch = voiceSearch.value;
-  resetVoices();
+function clearVoiceFilters() {
+  voiceSearch.value = '';
+  resetVoices('');
 }
 
 function applyNumberFilters() {
@@ -641,13 +642,16 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                   <button class="button outline small" type="button" :aria-pressed="voiceLanguage==='es'"
                     @click="resetVoices(voiceLanguage==='es'?'':'es')">{{ t('Español') }}</button>
                 </div>
-                <form class="catalog-filters" @submit.prevent="applyVoiceSearch">
+                <form class="catalog-filters" @submit.prevent="resetVoices()">
                   <label class="field"><span>{{ t('Idioma') }}</span><select :aria-label="t('Idioma')" :value="voiceLanguage" @change="resetVoices(($event.target as HTMLSelectElement).value)">
                     <option value="">{{ t('Todos los idiomas') }}</option><option value="es">{{ t('Español') }}</option>
                     <option v-for="code in voiceLanguages.filter(code=>code!=='es')" :key="code" :value="code">{{languageName(code)}}</option>
                   </select></label>
                   <label class="field"><span>{{ t('Nombre de voz (opcional)') }}</span><input v-model.trim="voiceSearch" maxlength="120" type="search"/></label>
-                  <button class="button outline small" type="submit">{{ t('Aplicar filtros') }}</button>
+                  <div class="inline-actions">
+                    <button class="button outline small" type="submit">{{ t('Aplicar filtros') }}</button>
+                    <button v-if="voiceSearch || voiceLanguage" class="text-link" type="button" @click="clearVoiceFilters">{{ t('Limpiar filtros') }}</button>
+                  </div>
                 </form>
               </template>
               <template v-else-if="catalogView==='numbers'">
