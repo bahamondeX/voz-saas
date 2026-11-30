@@ -66,11 +66,14 @@ export function matchingVoiceVariants(voice: CatalogVoice, language: string) {
   );
 }
 
-export function voicePreviewUrl(voice: CatalogVoice, language: string, selected?: VoiceLanguage) {
+export function preferredVoiceVariant(voice: CatalogVoice, language: string, selected?: VoiceLanguage) {
   const matches = matchingVoiceVariants(voice, language);
   const chosen = selected && matches.find(variant =>
     variant.language === selected.language && variant.locale === selected.locale && variant.accent === selected.accent,
   );
-  const preferred = chosen || matches.find(variant => variant.previewUrl);
-  return preferred?.previewUrl || voice.previewUrl || null;
+  return chosen || matches.find(variant => variant.previewUrl) || matches[0];
+}
+
+export function voicePreviewUrl(voice: CatalogVoice, language: string, selected?: VoiceLanguage) {
+  return preferredVoiceVariant(voice, language, selected)?.previewUrl || voice.previewUrl || null;
 }

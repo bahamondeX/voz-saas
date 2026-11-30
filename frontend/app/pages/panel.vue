@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { AudioLines, Bot, Clock3, Wallet, UserRound, Phone, ExternalLink, RefreshCw, LoaderCircle, ShieldCheck, Users, X, Mic, Volume2 } from 'lucide-vue-next';
 import { createAuthClient, type AuthUser } from '@oscarbahamonde/auth/core';
-import { languageLabel, languageName, matchingVoiceVariants, voiceDescription, voicePreviewUrl, type CatalogVoice, type VoiceLanguage } from '~/utils/voiceText';
+import { languageLabel, languageName, matchingVoiceVariants, preferredVoiceVariant, voiceDescription, voicePreviewUrl, type CatalogVoice, type VoiceLanguage } from '~/utils/voiceText';
 import { trapDialogFocus } from '~/utils/dialogFocus';
 
 type Profile = {
@@ -78,6 +78,14 @@ const leads = ref<Lead[]>([]);
 const callFilter=ref('');
 const callWindow=computed(()=>calls.value.filter(c=>[c.summary,c.status].join(' ').toLocaleLowerCase('es').includes(callFilter.value.trim().toLocaleLowerCase('es'))));
 const billing = ref<Billing>();
+const visibleBillingOrders = computed(() => (billing.value?.orders ?? []).filter(order =>
+  !(order.title.trim().toLocaleLowerCase('es') === 'voz inicio' && order.priceCents === 4000
+    && ['creating', 'ready', 'pending'].includes(order.status)),
+));
+const accountInitials = computed(() => (state.value?.user.name || '?').trim().split(/\s+/).slice(0, 2)
+  .map(part => Array.from(part)[0]?.toUpperCase()).join('') || '?');
+const accountAvatarHue = computed(() => Array.from(identity.value?.sub ?? state.value?.user.email ?? 'voz')
+  .reduce((hue, character) => (hue * 31 + character.codePointAt(0)!) % 360, 0));
 const amount = ref<number>(20);
 const paymentConsent = ref(false);
 const checkoutRequests = new Map<number, string>();
@@ -101,6 +109,12 @@ let voiceFilters = { search: '', language: '' };
 const voiceLanguage = ref('');
 const voiceLanguages = ref<string[]>([]);
 const previewVariants = ref<Record<string, VoiceLanguage>>({});
+const previewVariant = (voice: CatalogVoice) => preferredVoiceVariant(voice, voiceLanguage.value, previewVariants.value[voice.id]);
+function shownVoiceLanguages(voice: CatalogVoice) {
+  if (!voiceLanguage.value) return voice.languages;
+  const primary = previewVariant(voice);
+  return primary ? [primary, ...matchingVoiceVariants(voice, voiceLanguage.value).filter(item => item !== primary)] : [];
+}
 const sampleSource = (voice: CatalogVoice) => voicePreviewUrl(voice, voiceLanguage.value, previewVariants.value[voice.id]);
 const selectedVoice = ref<CatalogVoice>();
 const sample = shallowRef<HTMLAudioElement>();
@@ -720,12 +734,15 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                   <article v-for="voice in voiceCatalog.items.value" :key="voice.id" class="catalog-row" :class="{selected:profile.voiceId===voice.id}">
                     <div>
                       <h3>{{voice.name}}</h3>
-                      <p v-if="voice.languages[0]" class="voice-label"><span aria-hidden="true">{{languageLabel(voice.languages[0]).flag}}</span> {{languageLabel(voice.languages[0]).text}}</p>
+                      <p v-if="shownVoiceLanguages(voice)[0]!" class="voice-label"><span aria-hidden="true">{{languageLabel(shownVoiceLanguages(voice)[0]!).flag}}</span> {{languageLabel(shownVoiceLanguages(voice)[0]!).text}}</p>
                       <p v-else class="voice-label">{{ t('Idioma sin etiqueta del proveedor') }}</p>
-                      <details v-if="voice.languages.length>1"><summary>{{ t('Más idiomas y variantes') }}</summary>
-                        <ul><li v-for="(entry, i) in voice.languages.slice(1)" :key="i"><span aria-hidden="true">{{languageLabel(entry).flag}}</span> {{languageLabel(entry).text}}</li></ul>
+                      <details v-if="shownVoiceLanguages(voice).length>1"><summary>{{ t('Más idiomas y variantes') }}</summary>
+                        <ul><li v-for="(entry, i) in shownVoiceLanguages(voice).slice(1)" :key="i"><span aria-hidden="true">{{languageLabel(entry).flag}}</span> {{languageLabel(entry).text}}</li></ul>
                       </details>
                       <p>{{voiceDescription(voice)}}</p>
+                      <p v-if="voiceLanguage && sampleSource(voice) && !previewVariant(voice)?.previewUrl" class="micro">
+                        {{ t('Muestra general · idioma sin confirmar') }}
+                      </p>
                       <label v-if="matchingVoiceVariants(voice, voiceLanguage).length > 1" class="field">
                         <span>{{ t('Variante de preescucha') }}</span>
                         <select v-model="previewVariants[voice.id]" @change="stopSample">
@@ -816,8 +833,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
           </div>
           <section class="card form-card">
             <h2>{{ t('Recargas y movimientos') }}</h2>
-            <p v-if="!billing?.orders.length && !billing?.entries.length">{{ t('Todavía no hay movimientos.') }}</p>
-            <article v-for="order in billing?.orders" :key="order.id" class="number-row">
+            <p v-if="!visibleBillingOrders.length && !billing?.entries.length">{{ t('Todavía no hay movimientos.') }}</p>
+            <article v-for="order in visibleBillingOrders" :key="order.id" class="number-row">
               <b>{{order.title}} · {{soles(order.priceCents)}}</b><span class="status">{{ t(paymentStatus(order.status)) }}</span>
               <a v-if="order.checkoutUrl" class="button outline small" :href="order.checkoutUrl">{{ t('Continuar pago') }}</a>
             </article>
@@ -826,8 +843,10 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
         </template>
 
         <section v-if="tab==='cuenta' && state" class="card form-card">
-          <h2>{{state.user.name}}</h2>
-          <p>{{identity?.email || state.user.email}}</p>
+          <div class="account-identity">
+            <span class="account-avatar" :style="{ '--avatar-hue': accountAvatarHue }" aria-hidden="true">{{ accountInitials }}</span>
+            <div><h2>{{state.user.name}}</h2><p>{{identity?.email || state.user.email}}</p></div>
+          </div>
           <p v-if="state.obAuth && state.user.emailVerified">{{ t('Correo confirmado por OB Auth') }}</p>
           <p v-else-if="state.obAuth">{{ t('Verifica tu correo en OB Auth y vuelve a iniciar sesión.') }}</p>
           <div class="inline-actions"><button class="button outline" :disabled="!!busy" @click="run('logout',logout)">{{ t('Cerrar sesión') }}</button><button class="button outline" @click="tab='avanzado'">{{ t('Herramientas avanzadas') }}</button></div>
@@ -838,6 +857,11 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
   </div>
 </template>
 <style scoped>
+.account-identity{display:flex;align-items:center;gap:1rem;margin-bottom:1rem}
+.account-identity h2,.account-identity p{margin:0;overflow-wrap:anywhere}
+.account-identity p{color:var(--studio-muted)}
+.account-avatar{display:grid;place-items:center;flex:none;width:3.5rem;height:3.5rem;border-radius:50%;font-weight:750;letter-spacing:.04em;color:#fff;background:linear-gradient(145deg,hsl(var(--avatar-hue) 55% 32%),hsl(calc(var(--avatar-hue) + 40) 55% 25%))}
+
 .studio-numbers li{padding:.5rem 0}.studio-numbers span,.studio-numbers small{display:block}
 .studio-columns{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(275px,.85fr);align-items:start;gap:1rem}
 .studio-columns>.agent-preview:only-child{grid-column:1/-1}.studio-editor{min-width:0;display:grid;gap:1rem}.studio-editor fieldset{min-width:0;margin:0}
