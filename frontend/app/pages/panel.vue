@@ -33,6 +33,7 @@ type Lead = { id: string; name: string; contact: string; reason: string };
 type Action = { id: string; action: string; provider: string; title: string; email?: string; name?: string; message?: string; start?: string; end?: string; status: string };
 type Tab = 'agente' | 'actividad' | 'costos' | 'cuenta' | 'avanzado';
 
+const { t } = useStudioPreferences();
 const menu = [
   { id: 'agente', label: 'Agentes', icon: Bot },
   { id: 'actividad', label: 'Actividad', icon: Clock3 },
@@ -125,7 +126,7 @@ let savedDraft = '';
 let write = Promise.resolve();
 let hydrated = false;
 
-const heading = computed(() => menu.find(item => item.id === tab.value)?.label || 'Herramientas avanzadas');
+const heading = computed(() => t(menu.find(item => item.id === tab.value)?.label || 'Herramientas avanzadas'));
 const activeNumber = computed(() => {
   const active = state.value?.numbers.filter(item=>item.status==='active') || [];
   return active.find(item=>item.number===profile.value?.reviewNumber) || active[0];
@@ -474,63 +475,65 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
   <div class="app-shell">
     <aside class="sidebar">
       <NuxtLink to="/" class="wordmark"><AudioLines :size="27"/>voz<i>•</i></NuxtLink>
-      <div class="workspace-switch"><span class="workspace-icon">{{ profile?.business[0] || 'V' }}</span><b>{{ profile?.business || 'Mi espacio' }}</b></div>
-      <nav aria-label="Navegación principal">
+      <div class="workspace-switch"><span class="workspace-icon">{{ profile?.business[0] || 'V' }}</span><b>{{ profile?.business || t('Mi espacio') }}</b></div>
+      <nav :aria-label="t('Navegación principal')">
         <button v-for="item in menu" :key="item.id" :class="{active: tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined" @click="tab=item.id">
-          <component :is="item.icon" :size="18"/><span>{{item.label}}</span>
+          <component :is="item.icon" :size="18"/><span>{{ t(item.label) }}</span>
         </button>
       </nav>
     </aside>
     <div class="app-main">
       <header class="app-header">
-        <b>{{ heading }}<small v-if="state?.studioSimulation"> · Simulación de laboratorio</small></b>
-        <div><span v-if="state" class="pilot-pill"><i/>{{ state.telephonyActive ? 'Telefonía activa' : 'En configuración' }}</span>
-        <NuxtLink to="/" class="icon-link" aria-label="Ver página principal"><ExternalLink :size="17"/></NuxtLink></div>
+        <b>{{ heading }}<small v-if="state?.studioSimulation"> · {{ t('Simulación de laboratorio') }}</small></b>
+        <div class="header-actions"><span v-if="state" class="pilot-pill"><i/>{{ state.telephonyActive ? t('Telefonía activa') : t('En configuración') }}</span>
+        <StudioPreferences/>
+        <NuxtLink to="/" class="icon-link" :aria-label="t('Ver página principal')"><ExternalLink :size="17"/></NuxtLink></div>
       </header>
       <main class="panel-content">
-        <div class="page-heading"><div><h1>{{tab==='agente'?'Voz Studio':heading}}</h1><p v-if="tab==='agente'">Configura el asistente de tu negocio y pruébalo antes de activar llamadas.</p></div>
-          <button v-if="tab==='agente' && profile" class="button primary" @click="beginCreation">Crear</button></div>
-        <div v-if="loading" class="working" role="status"><LoaderCircle class="spin" :size="16"/> Abriendo tu espacio…</div>
-        <div v-if="notice" :role="error?'alert':'status'" :class="['notice',{error}]"><span>{{notice}}</span><button aria-label="Cerrar aviso" @click="notice=''"><X :size="16"/></button></div>
-        <div v-if="busy" class="working" role="status"><LoaderCircle class="spin" :size="15"/> Procesando…</div>
+        <div class="page-heading"><div><h1>{{tab==='agente'?'Voz Studio':heading}}</h1><p v-if="tab==='agente'">{{ t('Configura el asistente de tu negocio y pruébalo antes de activar llamadas.') }}</p></div>
+          <button v-if="tab==='agente' && profile" class="button primary" @click="beginCreation">{{ t('Crear') }}</button></div>
+        <div v-if="loading" class="working" role="status"><LoaderCircle class="spin" :size="16"/>{{ t('Abriendo tu espacio…') }}</div>
+        <div v-if="notice" :role="error?'alert':'status'" :class="['notice',{error}]"><span>{{ t(notice) }}</span><button :aria-label="t('Cerrar aviso')" @click="notice=''"><X :size="16"/></button></div>
+        <div v-if="busy" class="working" role="status"><LoaderCircle class="spin" :size="15"/>{{ t('Procesando…') }}</div>
 
         <template v-if="tab==='agente' && profile && state">
-          <nav class="studio-progress" aria-label="Progreso del agente">
-            <button v-for="item in journey" :key="item.id" type="button" :aria-current="(step===item.id || (item.id===2 && [3,4].includes(step)) || (item.id===6 && step===1))?'step':undefined" @click="step=item.id">{{item.title}}</button>
-            <button @click="tab='actividad'">Historial</button>
+          <nav class="studio-progress" :style="{ '--journey-index': step === 5 ? 1 : step === 6 || step === 1 ? 2 : 0 }" :aria-label="t('Progreso del agente')">
+            <span class="journey-indicator" aria-hidden="true"/>
+            <button v-for="item in journey" :key="item.id" type="button" :aria-current="(step===item.id || (item.id===2 && [3,4].includes(step)) || (item.id===6 && step===1))?'step':undefined" @click="step=item.id">{{ t(item.title) }}</button>
+            <button @click="tab='actividad'">{{ t('Historial') }}</button>
           </nav>
           <div v-if="step!==5 && step!==6" class="agent-decisions">
             <section class="card decision">
-              <div><Volume2 :size="19" aria-hidden="true"/><h2>Voz</h2></div>
-              <p>{{ selectedVoice?.name || (profile.voiceId ? 'Voz guardada' : 'Todavía sin voz') }}</p>
-              <button class="button outline small" type="button" @click="openCatalog('voices')">{{profile.voiceId?'Cambiar voz':'Elegir voz'}}</button>
+              <div><Volume2 :size="19" aria-hidden="true"/><h2>{{ t('Voz') }}</h2></div>
+              <p>{{ selectedVoice?.name || (profile.voiceId ? t('Voz guardada') : t('Todavía sin voz')) }}</p>
+              <button class="button outline small" type="button" @click="openCatalog('voices')">{{profile.voiceId?t('Cambiar voz'):t('Elegir voz')}}</button>
+            </section>
+            <section class="card decision decision-preview">
+              <div><Mic :size="19" aria-hidden="true"/><h2>{{ t('Prueba web') }}</h2></div>
+              <p>{{!profile.voiceId?t('Elige una voz para conversar.'):state.previewBudget?.available===false?(state.previewBudget.reason || t('La cuota web está agotada.')):t('Habla con tu borrador, sin número ni saldo.')}}</p>
+              <button class="button primary small" type="button" @click="openPreview"><span class="preview-wave" aria-hidden="true"><i/><i/><i/><i/></span>{{ t('Probar mi agente') }}</button>
             </section>
             <section class="card decision">
-              <div><Mic :size="19" aria-hidden="true"/><h2>Prueba web</h2></div>
-              <p>{{!profile.voiceId?'Elige una voz para conversar.':state.previewBudget?.available===false?(state.previewBudget.reason || 'La cuota web está agotada.'):'Habla con tu borrador, sin número ni saldo.'}}</p>
-              <button class="button primary small" type="button" @click="openPreview">Probar mi agente</button>
-            </section>
-            <section class="card decision">
-              <div><Phone :size="19" aria-hidden="true"/><h2>Número</h2></div>
-              <p>{{activeNumber ? phoneDisplay(activeNumber.number) : quote ? phoneDisplay(quote.number) + ' · En borrador' : 'Todavía sin número'}}</p>
-              <button class="button outline small" type="button" @click="openCatalog('numbers')">{{activeNumber?'Ver números':quote?'Cambiar número':'Elegir número'}}</button>
+              <div><Phone :size="19" aria-hidden="true"/><h2>{{ t('Número') }}</h2></div>
+              <p>{{activeNumber ? phoneDisplay(activeNumber.number) : quote ? phoneDisplay(quote.number) + ' · ' + t('En borrador') : t('Todavía sin número')}}</p>
+              <button class="button outline small" type="button" @click="openCatalog('numbers')">{{activeNumber?t('Ver números'):quote?t('Cambiar número'):t('Elegir número')}}</button>
             </section>
           </div>
-          <nav v-if="step!==5 && step!==6" class="agent-steps" aria-label="Pasos de configuración">
-            <button v-for="item in [{id:2,title:'Borrador'},{id:3,title:'Archivos'},{id:4,title:'Herramientas'},{id:1,title:'Números'}]" :key="item.id" class="button outline small" :aria-current="step===item.id?'page':undefined" @click="step=item.id">{{item.title}}</button>
+          <nav v-if="step!==5 && step!==6" class="agent-steps" :aria-label="t('Pasos de configuración')">
+            <button v-for="item in [{id:2,title:'Borrador'},{id:3,title:'Archivos'},{id:4,title:'Herramientas'},{id:1,title:'Números'}]" :key="item.id" class="button outline small" :aria-current="step===item.id?'page':undefined" @click="step=item.id">{{ t(item.title) }}</button>
           </nav>
           <section v-if="step===1" class="card form-card">
-            <h2>Telefonía</h2>
+            <h2>{{ t('Telefonía') }}</h2>
             <ul v-if="state.numbers.length" class="studio-numbers">
               <li v-for="n in state.numbers" :key="n.number"><b>{{phoneDisplay(n.number)}}</b> · {{soles(n.monthlyCents)}} al mes
-                <span>{{n.status==='active' && ['active','promotional'].includes(n.service.state)?'Llamadas entrantes activas':'Recepción pendiente o suspendida'}} · Salientes sin habilitar en Studio</span>
+                <span>{{n.status==='active' && ['active','promotional'].includes(n.service.state)?t('Llamadas entrantes activas'):t('Recepción pendiente o suspendida')}} · Salientes sin habilitar en Studio</span>
                 <small v-if="n.service.renewAt">Renovación {{dateLabel(n.service.renewAt)}}</small></li>
             </ul>
             <p v-else-if="quote">Tu selección de borrador es <b>{{phoneDisplay(quote.number)}}</b>.</p>
-            <p v-else>Explora números de Estados Unidos con llamadas de voz.</p>
-            <p v-if="service?.retainUntil">Puedes conservarlo con una recarga confirmada hasta el {{dateLabel(service.retainUntil)}}. <button class="text-link" @click="tab='costos'">Ver saldo</button></p>
-            <p v-if="service?.state==='releasing'">Twilio está confirmando la liberación del número.</p>
-            <button class="button outline" type="button" @click="openCatalog(quote && !activeNumber ? 'confirm' : 'numbers')">{{quote && !activeNumber?'Revisar selección':activeNumber?'Ver inventario':'Elegir número'}}</button>
+            <p v-else>{{ t('Explora números de Estados Unidos con llamadas de voz.') }}</p>
+            <p v-if="service?.retainUntil">Puedes conservarlo con una recarga confirmada hasta el {{dateLabel(service.retainUntil)}}. <button class="text-link" @click="tab='costos'">{{ t('Ver saldo') }}</button></p>
+            <p v-if="service?.state==='releasing'">{{ t('Twilio está confirmando la liberación del número.') }}</p>
+            <button class="button outline" type="button" @click="openCatalog(quote && !activeNumber ? 'confirm' : 'numbers')">{{quote && !activeNumber?t('Revisar selección'):activeNumber?t('Ver inventario'):t('Elegir número')}}</button>
           </section>
 
           <CrmLab v-if="state.crmLab && step===5" :key="state.workspaceId"/>
@@ -541,27 +544,27 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
           <div v-if="step===2" class="studio-editor">
           <StudioComposer @reception="googleLab?.editProposal()" ref="composer" :key="state.workspaceId" :models="state.studioModels || []" :numbers="state.numbers.filter(n=>n.status==='active').map(n=>n.number)" :tools="capabilities" :simulation="state.studioSimulation" :voice="selectedVoice" @catalog="reviewingVoice=true;openCatalog('voices')" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied"/>
           <fieldset :disabled="locked" class="card form-card">
-            <div class="card-heading"><h2>Editor manual</h2><span role="status" class="micro">{{draftStatus}}</span></div>
+            <div class="card-heading"><h2>{{ t('Editor manual') }}</h2><span role="status" class="micro">{{ t(draftStatus) }}</span></div>
             <div class="field-grid">
-              <label class="field"><span>Nombre del negocio</span><input v-model="profile.business" maxlength="120" required/></label>
-              <label class="field"><span>Nombre del asistente</span><input v-model="profile.assistant" maxlength="80" required/></label>
-              <label class="field"><span>A qué se dedica tu negocio</span><input v-model="profile.segment" maxlength="80"/></label>
-              <label class="field"><span>Idioma del agente</span><select v-model="profile.language"><option value="es">Español</option><option value="en">Inglés</option><option value="pt">Portugués</option></select></label>
-              <label class="field"><span>Horario</span><input v-model="profile.hours" maxlength="1000" placeholder="Lunes a viernes, 9:00 a 18:00"/></label>
-              <label class="field"><span>Zona horaria</span><input v-model.trim="profile.timezone" maxlength="80" placeholder="America/Lima"/></label>
+              <label class="field"><span>{{ t('Nombre del negocio') }}</span><input v-model="profile.business" maxlength="120" required/></label>
+              <label class="field"><span>{{ t('Nombre del asistente') }}</span><input v-model="profile.assistant" maxlength="80" required/></label>
+              <label class="field"><span>{{ t('A qué se dedica tu negocio') }}</span><input v-model="profile.segment" maxlength="80"/></label>
+              <label class="field"><span>{{ t('Idioma del agente') }}</span><select v-model="profile.language"><option value="es">{{ t('Español') }}</option><option value="en">{{ t('Inglés') }}</option><option value="pt">{{ t('Portugués') }}</option></select></label>
+              <label class="field"><span>{{ t('Horario') }}</span><input v-model="profile.hours" maxlength="1000" :placeholder="t('Lunes a viernes, 9:00 a 18:00')"/></label>
+              <label class="field"><span>{{ t('Zona horaria') }}</span><input v-model.trim="profile.timezone" maxlength="80" placeholder="America/Lima"/></label>
             </div>
-            <label class="field"><span>Saludo</span><textarea v-model="profile.greeting" maxlength="600" rows="2" required/></label>
-            <label class="field"><span>Información de tu negocio</span><textarea v-model="profile.services" maxlength="24000" rows="3"/></label>
-            <label class="field"><span>Instrucciones</span><textarea v-model="profile.instructions" maxlength="8000" rows="3"/></label>
-            <label class="field"><span>Qué hacer si no sabe responder</span><input v-model="profile.fallback" maxlength="1000"/></label>
+            <label class="field"><span>{{ t('Saludo') }}</span><textarea v-model="profile.greeting" maxlength="600" rows="2" required/></label>
+            <label class="field"><span>{{ t('Información de tu negocio') }}</span><textarea v-model="profile.services" maxlength="24000" rows="3"/></label>
+            <label class="field"><span>{{ t('Instrucciones') }}</span><textarea v-model="profile.instructions" maxlength="8000" rows="3"/></label>
+            <label class="field"><span>{{ t('Qué hacer si no sabe responder') }}</span><input v-model="profile.fallback" maxlength="1000"/></label>
 
             <div class="form-grid">
-              <label class="field"><span>Modelo de conversación</span><select v-model="profile.model"><option value="default">Predeterminado de VOZ</option><option v-for="model in state.studioModels" :key="model" :value="model">{{model}}</option></select></label>
-              <label class="field"><span>Cuándo responder</span><select v-model="profile.turnPace"><option value="default">Predeterminado de VOZ</option><option value="patient">Esperar una pausa clara</option><option value="normal">Ritmo normal</option><option value="eager">Responder antes</option></select></label>
+              <label class="field"><span>{{ t('Modelo de conversación') }}</span><select v-model="profile.model"><option value="default">{{ t('Predeterminado de VOZ') }}</option><option v-for="model in state.studioModels" :key="model" :value="model">{{model}}</option></select></label>
+              <label class="field"><span>{{ t('Cuándo responder') }}</span><select v-model="profile.turnPace"><option value="default">{{ t('Predeterminado de VOZ') }}</option><option value="patient">{{ t('Esperar una pausa clara') }}</option><option value="normal">{{ t('Ritmo normal') }}</option><option value="eager">{{ t('Responder antes') }}</option></select></label>
             </div>
-            <label class="consent"><input type="checkbox" v-model="profile.ignoreAcknowledgements"/>Continuar hablando ante expresiones breves de asentimiento</label>
-            <button v-if="conflict" class="button outline small" @click="run('restore',reloadDraft)">Descartar mis cambios y cargar versión guardada</button>
-            <button v-else-if="draftStatus==='No se pudo guardar el borrador'" class="button outline small" @click="run('save',saveDraft)">Reintentar guardado</button>
+            <label class="consent"><input type="checkbox" v-model="profile.ignoreAcknowledgements"/>{{ t('Continuar hablando ante expresiones breves de asentimiento') }}</label>
+            <button v-if="conflict" class="button outline small" @click="run('restore',reloadDraft)">{{ t('Descartar mis cambios y cargar versión guardada') }}</button>
+            <button v-else-if="draftStatus==='No se pudo guardar el borrador'" class="button outline small" @click="run('save',saveDraft)">{{ t('Reintentar guardado') }}</button>
           </fieldset>
           </div>
           <AgentPreview :key="state.workspaceId" :simulation="state.studioSimulation" :profile="profile" :version="revision" :flush="saveDraft" @history="tab='actividad'"
@@ -571,62 +574,62 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
           </div>
           <section v-if="step===3" class="card form-card"><KnowledgeFiles @changed="tested=false"/></section>
           <VozAppCatalog v-if="step===4" @changed="tested=false"/>
-          <template v-if="tab==='agente' && step===4"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>Tu acceso a VOZ</h3><p>{{state.user.googleLinked?'Tu acceso con Google está vinculado.':'Vincula tu cuenta de Google para entrar sin escribir tu contraseña.'}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">Vincular acceso con Google</a><span v-else class="status">Google vinculado</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>Solicitudes para tu aprobación</h3><span class="status pending">{{actions.length}} pendientes</span></div><p>Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{{meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action]||a.action}} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?'Revisión necesaria':'Pendiente'}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">Para: {{a.email}}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><label v-if="a.action==='meeting' && a.provider==='calendar' && a.status==='approval'" class="consent"><input type="checkbox" v-model="separateConfirmation[a.id]"/>Reservar sin invitar por Calendar. Aprobaré la confirmación por Gmail por separado.</label><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">Confirmar y ejecutar</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">Descartar</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.</p></div><div class="integration-grid"><section v-for="(c,i) in state?.connections" :key="c.id" class="card integration-card"><div class="text-between"><span class="integration-logo" :style="{background:['#4285f4','#db4a3b','#0078d4','#ff7a59'][i]}">{{['31','M','O','H'][i]}}</span><span :class="['status',{pending:!c.available}]">{{state.studioSimulation && c.connected?'Simulación de laboratorio':c.tokenExpired?'Autorización por renovar':c.canPreview?'Lista para probar':c.connected?'Conectado':c.available?'Requiere conexión':'No disponible aquí'}}</span></div><h3>{{c.name}}</h3><p>{{c.description}}</p><a v-if="c.available&&(!c.connected||c.tokenExpired)" class="button outline full" :href="'/api/v1/oauth/'+c.id+'/start'">{{c.tokenExpired?'Volver a autorizar':'Conectar con'}} {{c.name}} <ArrowUpRight :size="15"/></a><button v-else-if="c.connected" class="button outline full" :disabled="!!busy" @click="run('disconnect',async()=>{await api('connections/'+c.id,{method:'DELETE'});await load();},'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.')">Desconectar</button></section></div></template>
+          <template v-if="tab==='agente' && step===4"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>{{ t('Tu acceso a VOZ') }}</h3><p>{{state.user.googleLinked?t('Tu acceso con Google está vinculado.'):t('Vincula tu cuenta de Google para entrar sin escribir tu contraseña.')}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">{{ t('Vincular acceso con Google') }}</a><span v-else class="status">{{ t('Google vinculado') }}</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>{{ t('Solicitudes para tu aprobación') }}</h3><span class="status pending">{{actions.length}} pendientes</span></div><p>{{ t('Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.') }}</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{{meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action]||a.action}} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?t('Revisión necesaria'):t('Pendiente')}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">Para: {{a.email}}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><label v-if="a.action==='meeting' && a.provider==='calendar' && a.status==='approval'" class="consent"><input type="checkbox" v-model="separateConfirmation[a.id]"/>Reservar sin invitar por Calendar. Aprobaré la confirmación por Gmail por separado.</label><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">{{ t('Confirmar y ejecutar') }}</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">{{ t('Descartar') }}</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>{{ t('Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.') }}</p></div><div class="integration-grid"><section v-for="c in state?.connections" :key="c.id" class="card integration-card"><div class="text-between"><BrandLogo :id="c.id === 'calendar' ? 'google-calendar' : c.id"/><span :class="['status',{pending:!c.available}]">{{state.studioSimulation && c.connected?t('Simulación de laboratorio'):c.tokenExpired?t('Autorización por renovar'):c.canPreview?t('Lista para probar'):c.connected?t('Conectado'):c.available?t('Requiere conexión'):t('No disponible aquí')}}</span></div><h3>{{c.name}}</h3><p>{{c.description}}</p><a v-if="c.available&&(!c.connected||c.tokenExpired)" class="button outline full" :href="'/api/v1/oauth/'+c.id+'/start'">{{c.tokenExpired?t('Volver a autorizar'):t('Conectar con')}} {{c.name}} <ArrowUpRight :size="15"/></a><button v-else-if="c.connected" class="button outline full" :disabled="!!busy" @click="run('disconnect',async()=>{await api('connections/'+c.id,{method:'DELETE'});await load();},'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.')">{{ t('Desconectar') }}</button></section></div></template>
 
           <section v-if="step===4" class="card form-card">
-            <h2>Permisos del borrador</h2><p>La prueba web solo admite consultas. Publica el borrador para cambiar los permisos de las llamadas.</p>
-            <label class="consent"><input type="checkbox" v-model="profile.calendarRead" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canPreview)"/> Consultar disponibilidad en Google Calendar</label>
-            <label class="consent"><input type="checkbox" v-model="profile.allowMeeting" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canBook)"/> Preparar una cita para mi aprobación</label>
-            <label class="consent"><input type="checkbox" v-model="profile.allowMail" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canNotify)"/> Preparar un seguimiento en Gmail para mi aprobación</label>
+            <h2>{{ t('Permisos del borrador') }}</h2><p>{{ t('La prueba web solo admite consultas. Publica el borrador para cambiar los permisos de las llamadas.') }}</p>
+            <label class="consent"><input type="checkbox" v-model="profile.calendarRead" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canPreview)"/> {{ t('Consultar disponibilidad en Google Calendar') }}</label>
+            <label class="consent"><input type="checkbox" v-model="profile.allowMeeting" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canBook)"/> {{ t('Preparar una cita para mi aprobación') }}</label>
+            <label class="consent"><input type="checkbox" v-model="profile.allowMail" :disabled="!state.connections.some(c=>!c.tokenExpired && c.canNotify)"/> {{ t('Preparar un seguimiento en Gmail para mi aprobación') }}</label>
           </section>
           <section v-if="step===6" class="card form-card">
-            <h2>{{activeNumber ? 'Actualizar agente' : 'Activar llamadas'}}</h2>
-            <p>Borrador v{{revision}} · {{state.agentReady?'Existe una versión publicada':'Aún sin publicar'}}</p>
-            <p v-if="!profile.voiceId">Falta elegir una voz en Configurar.</p>
-            <p v-if="!activeNumber">Falta un número activo asignado al espacio. Puedes completar la prueba web ahora.</p>
+            <h2>{{activeNumber ? t('Actualizar agente') : t('Activar llamadas')}}</h2>
+            <p>Borrador v{{revision}} · {{state.agentReady?t('Existe una versión publicada'):t('Aún sin publicar')}}</p>
+            <p v-if="!profile.voiceId">{{ t('Falta elegir una voz en Configurar.') }}</p>
+            <p v-if="!activeNumber">{{ t('Falta un número activo asignado al espacio. Puedes completar la prueba web ahora.') }}</p>
             <p v-if="profile.reviewNumber">Número revisado en el borrador · {{phoneDisplay(profile.reviewNumber)}}</p>
-            <p>{{tested?'Prueba del borrador completada en esta visita.':'La prueba de voz es opcional. Puedes escuchar el borrador antes de publicar.'}}</p>
-            <p v-if="conflict">Resuelve el conflicto del borrador en el editor manual.</p>
-            <p v-if="state.platformReady===false">Falta configurar el proveedor de telefonía.</p>
-            <p v-if="state.canPublish===false && state.platformReady!==false">El espacio necesita habilitación de telefonía.</p>
+            <p>{{tested?t('Prueba del borrador completada en esta visita.'):t('La prueba de voz es opcional. Puedes escuchar el borrador antes de publicar.')}}</p>
+            <p v-if="conflict">{{ t('Resuelve el conflicto del borrador en el editor manual.') }}</p>
+            <p v-if="state.platformReady===false">{{ t('Falta configurar el proveedor de telefonía.') }}</p>
+            <p v-if="state.canPublish===false && state.platformReady!==false">{{ t('El espacio necesita habilitación de telefonía.') }}</p>
             <template v-if="activeNumber">
               <p>Publicar actualiza el agente del espacio. Número de referencia · {{phoneDisplay(activeNumber.number)}}.</p>
-              <p v-if="service && !['active','promotional'].includes(service.state)">La recepción de este número está pendiente o suspendida. Revisa Telefonía para conocer su estado.</p>
-              <label class="consent"><input v-model="consent" type="checkbox"/>Confirmo actualizar el agente que atiende mi número.</label>
-              <button class="button primary" :disabled="!consent || !profile.voiceId || !!busy || conflict || state.platformReady===false || state.canPublish===false" @click="run('activate',activate,'Tu configuración está publicada.')">Publicar cambios</button>
+              <p v-if="service && !['active','promotional'].includes(service.state)">{{ t('La recepción de este número está pendiente o suspendida. Revisa Telefonía para conocer su estado.') }}</p>
+              <label class="consent"><input v-model="consent" type="checkbox"/>{{ t('Confirmo actualizar el agente que atiende mi número.') }}</label>
+              <button class="button primary" :disabled="!consent || !profile.voiceId || !!busy || conflict || state.platformReady===false || state.canPublish===false" @click="run('activate',activate,'Tu configuración está publicada.')">{{ t('Publicar cambios') }}</button>
             </template>
-            <button v-else class="button outline small" @click="openPreview">Volver a la prueba</button>
+            <button v-else class="button outline small" @click="openPreview">{{ t('Volver a la prueba') }}</button>
           </section>
           <dialog ref="catalogDialog" class="catalog-dialog" aria-labelledby="catalog-title"
             @close="afterCatalogClose" @cancel="busy === 'activate' && $event.preventDefault()">
             <div class="catalog-header">
               <div class="card-heading">
-                <h2 id="catalog-title" ref="catalogTitle" tabindex="-1">{{catalogView==='voices'?'Elegir voz':catalogView==='numbers'?'Elegir número':'Revisa la adquisición'}}</h2>
-                <button class="icon-link" type="button" aria-label="Cerrar catálogo" :disabled="busy==='activate'" @click="closeCatalog"><X :size="20"/></button>
+                <h2 id="catalog-title" ref="catalogTitle" tabindex="-1">{{catalogView==='voices'?t('Elegir voz'):catalogView==='numbers'?t('Elegir número'):t('Revisa la adquisición')}}</h2>
+                <button class="icon-link" type="button" :aria-label="t('Cerrar catálogo')" :disabled="busy==='activate'" @click="closeCatalog"><X :size="20"/></button>
               </div>
               <template v-if="catalogView==='voices'">
                 <div class="catalog-intro">
-                  <p aria-live="polite">{{selectedVoice ? 'Elegida: ' + selectedVoice.name : profile.voiceId ? 'Voz guardada' : 'Escucha una muestra y elige la voz de tu borrador.'}}</p>
+                  <p aria-live="polite">{{selectedVoice ? 'Elegida: ' + selectedVoice.name : profile.voiceId ? t('Voz guardada') : t('Escucha una muestra y elige la voz de tu borrador.')}}</p>
                   <button class="button outline small" type="button" :aria-pressed="voiceLanguage==='es'"
-                    @click="resetVoices(voiceLanguage==='es'?'':'es')">Español</button>
+                    @click="resetVoices(voiceLanguage==='es'?'':'es')">{{ t('Español') }}</button>
                 </div>
                 <form class="catalog-filters" @submit.prevent="applyVoiceSearch">
-                  <label class="field"><span>Idioma</span><select aria-label="Idioma" :value="voiceLanguage" @change="resetVoices(($event.target as HTMLSelectElement).value)">
-                    <option value="">Todos los idiomas</option><option value="es">Español</option>
+                  <label class="field"><span>{{ t('Idioma') }}</span><select :aria-label="t('Idioma')" :value="voiceLanguage" @change="resetVoices(($event.target as HTMLSelectElement).value)">
+                    <option value="">{{ t('Todos los idiomas') }}</option><option value="es">{{ t('Español') }}</option>
                     <option v-for="code in voiceLanguages.filter(code=>code!=='es')" :key="code" :value="code">{{languageName(code)}}</option>
                   </select></label>
-                  <label class="field"><span>Nombre de voz (opcional)</span><input v-model.trim="voiceSearch" maxlength="120" type="search"/></label>
-                  <button class="button outline small" type="submit">Aplicar filtros</button>
+                  <label class="field"><span>{{ t('Nombre de voz (opcional)') }}</span><input v-model.trim="voiceSearch" maxlength="120" type="search"/></label>
+                  <button class="button outline small" type="submit">{{ t('Aplicar filtros') }}</button>
                 </form>
               </template>
               <template v-else-if="catalogView==='numbers'">
                 <p v-if="activeNumber">Tu número actual es {{phoneDisplay(activeNumber.number)}}. Sigue asociado a tu agente al recargar.</p>
                 <p v-else-if="quote" aria-live="polite">Selección de borrador: {{phoneDisplay(quote.number)}}</p>
                 <form class="catalog-filters number-filters" @submit.prevent="applyNumberFilters">
-                  <label class="field"><span>País</span><select aria-label="País"><option value="US">🇺🇸 Estados Unidos (+1)</option></select></label>
+                  <label class="field"><span>{{ t('País') }}</span><select :aria-label="t('País')"><option value="US">🇺🇸 Estados Unidos (+1)</option></select></label>
                   <label class="field"><span>Código de área (opcional)</span><input v-model.trim="area" inputmode="numeric" pattern="[2-9][0-9]{2}" maxlength="3"/></label>
                   <label class="field"><span>Dígitos (opcional)</span><input v-model.trim="contains" inputmode="numeric" pattern="[0-9]{2,10}" maxlength="10"/></label>
-                  <button class="button outline small" type="submit">Aplicar filtros</button>
+                  <button class="button outline small" type="submit">{{ t('Aplicar filtros') }}</button>
                 </form>
               </template>
               <CatalogPager v-if="catalogView!=='confirm'" :page="visibleCatalog.pageNumber.value"
@@ -639,8 +642,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                 <p><b>{{phoneDisplay(quote.number)}}</b><span v-if="quote.locality"> · {{quote.locality}}</span></p>
                 <dl class="quote-terms">
                   <div><dt>Cobro de VOZ hoy</dt><dd>{{soles(chargeToday)}}</dd></div>
-                  <div><dt>Alquiler mensual</dt><dd>{{soles(quote.monthlyCents)}}</dd></div>
-                  <div><dt>Tarifa por minuto</dt><dd>{{minute(quote.minutePen)}}</dd></div>
+                  <div><dt>{{ t('Alquiler mensual') }}</dt><dd>{{soles(quote.monthlyCents)}}</dd></div>
+                  <div><dt>{{ t('Tarifa por minuto') }}</dt><dd>{{minute(quote.minutePen)}}</dd></div>
                   <div v-if="quote.estimatedRenewAt"><dt>Primera renovación estimada</dt><dd>{{dateLabel(quote.estimatedRenewAt)}}</dd></div>
                 </dl>
                 <p v-if="quote.includedInTrial">Tu oferta de bienvenida cubre el primer mes. Puedes conservar este número al recargar dentro del plazo indicado en Saldo.</p>
@@ -653,7 +656,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                 <p v-if="purchaseError" role="alert" class="notice error">{{purchaseError}}</p>
                 <div class="inline-actions">
                   <button class="button outline small" type="button" :disabled="busy==='activate'" @click="openCatalog('numbers')">Volver a los números</button>
-                  <button v-if="!profile.voiceId" class="button outline small" type="button" @click="openCatalog('voices')">Elegir voz</button>
+                  <button v-if="!profile.voiceId" class="button outline small" type="button" @click="openCatalog('voices')">{{ t('Elegir voz') }}</button>
                   <button v-if="needsQuoteRefresh" class="button primary small" type="button" :disabled="!!busy || unavailableNumbers.has(quote.number)" @click="refreshSelectedQuote">Actualizar disponibilidad y precio</button>
                   <button v-else class="button primary small" type="button" :disabled="!!busy || !profile.voiceId || shortfall>0 || unavailableNumbers.has(quote.number)" @click="confirmNumber">{{busy==='activate'?'Confirmando…':'Confirmar adquisición'}}</button>
                 </div>
@@ -669,8 +672,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
 
                 <template v-if="catalogView==='voices'">
                   <p v-if="sampleError" role="alert">{{sampleError}}</p>
-                  <p v-if="draftStatus==='No se pudo guardar el borrador'" role="alert">{{draftStatus}}.
-                    <button class="text-link" type="button" @click="run('save',saveDraft)">Reintentar guardado</button></p>
+                  <p v-if="draftStatus==='No se pudo guardar el borrador'" role="alert">{{ t(draftStatus) }}.
+                    <button class="text-link" type="button" @click="run('save',saveDraft)">{{ t('Reintentar guardado') }}</button></p>
                   <article v-for="voice in voiceCatalog.items.value" :key="voice.id" class="catalog-row" :class="{selected:profile.voiceId===voice.id}">
                     <div>
                       <h3>{{voice.name}}</h3>
@@ -688,7 +691,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                       <span v-else class="micro">Muestra no disponible</span>
                       <button class="button outline small" type="button" :aria-pressed="profile.voiceId===voice.id"
                         :aria-label="(profile.voiceId===voice.id?'Voz elegida: ':'Elegir voz: ')+voice.name"
-                        @click="chooseVoice(voice)">{{profile.voiceId===voice.id?'Voz elegida':'Elegir voz'}}</button>
+                        @click="chooseVoice(voice)">{{profile.voiceId===voice.id?'Voz elegida':t('Elegir voz')}}</button>
                     </div>
                   </article>
                 </template>
@@ -699,72 +702,72 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                       <p>{{item.locality || 'Estados Unidos'}} · {{soles(item.monthlyCents)}} al mes · {{minute(item.minutePen)}} por minuto</p>
                       <span v-if="item.includedInTrial" class="status">Incluido en la bienvenida</span>
                     </div>
-                    <span v-if="unavailableNumbers.has(item.number)" class="micro">Ya no disponible</span>
+                    <span v-if="unavailableNumbers.has(item.number)" class="micro">{{ t('Ya no disponible') }}</span>
                     <button v-else-if="!activeNumber" class="button outline small" type="button" :aria-pressed="quote?.number===item.number"
-                      :aria-label="'Elegir número ' + phoneDisplay(item.number)" @click="selectCatalogNumber(item)">{{quote?.number===item.number?'Revisar selección':'Elegir número'}}</button>
+                      :aria-label="'Elegir número ' + phoneDisplay(item.number)" @click="selectCatalogNumber(item)">{{quote?.number===item.number?t('Revisar selección'):t('Elegir número')}}</button>
                   </article>
                   <p v-if="numberCatalog.items.value.length && !numberCatalog.hasNext.value" class="micro">Fin del inventario disponible para estos filtros.</p>
                 </template>
               </template>
             </div>
             <div class="catalog-footer">
-              <button class="button outline small" type="button" :disabled="busy==='activate'" @click="closeCatalog">Volver al borrador</button>
+              <button class="button outline small" type="button" :disabled="busy==='activate'" @click="closeCatalog">{{ t('Volver al borrador') }}</button>
             </div>
           </dialog>
         </template>
 
         <StudioHistory v-if="tab==='actividad'"/>
           <section v-if="tab==='actividad' && state" class="card form-card call-history">
-            <div class="card-heading"><h2>Historial de llamadas</h2><button class="button outline small" :disabled="!!busy" @click="run('calls',refreshCalls)"><RefreshCw :size="14" aria-hidden="true"/> Actualizar</button></div>
-            <label v-if="calls.length" class="field call-search"><span>Filtrar llamadas cargadas</span><input v-model="callFilter" type="search" placeholder="Busca por resumen o estado"/></label>
-            <div v-if="!calls.length && !busy && !error" class="empty-state roomy"><span class="square-icon"><Phone :size="25" aria-hidden="true"/></span><h3>Aún no hay llamadas registradas</h3><p>{{ state.telephonyActive ? 'Las llamadas atendidas aparecerán aquí.' : 'Activa un número cuando quieras recibir llamadas.' }}</p><button v-if="!state.telephonyActive" class="button outline small" @click="tab='agente';step=1">Ver números</button></div>
-            <p v-else-if="calls.length && !callWindow.length" role="status">Ninguna llamada coincide con el filtro.</p>
+            <div class="card-heading"><h2>{{ t('Historial de llamadas') }}</h2><button class="button outline small" :disabled="!!busy" @click="run('calls',refreshCalls)"><RefreshCw :size="14" aria-hidden="true"/> {{ t('Actualizar') }}</button></div>
+            <label v-if="calls.length" class="field call-search"><span>{{ t('Filtrar llamadas cargadas') }}</span><input v-model="callFilter" type="search" :placeholder="t('Busca por resumen o estado')"/></label>
+            <div v-if="!calls.length && !busy && !error" class="empty-state roomy"><span class="square-icon"><Phone :size="25" aria-hidden="true"/></span><h3>{{ t('Aún no hay llamadas registradas') }}</h3><p>{{ state.telephonyActive ? 'Las llamadas atendidas aparecerán aquí.' : 'Activa un número cuando quieras recibir llamadas.' }}</p><button v-if="!state.telephonyActive" class="button outline small" @click="tab='agente';step=1">{{ t('Ver números') }}</button></div>
+            <p v-else-if="calls.length && !callWindow.length" role="status">{{ t('Ninguna llamada coincide con el filtro.') }}</p>
             <ul v-if="callWindow.length" class="calls-list">
-              <li v-for="c in callWindow" :key="c.id"><span class="call-icon"><Phone :size="17" aria-hidden="true"/></span><div><b>{{c.summary || 'Llamada sin resumen'}}</b><small>{{new Date(c.created*1000).toLocaleString('es-PE',{timeZone:'America/Lima'})}}</small></div><span>{{c.duration}} s</span><span class="status">{{c.status}}</span></li>
+              <li v-for="c in callWindow" :key="c.id"><span class="call-icon"><Phone :size="17" aria-hidden="true"/></span><div><b>{{c.summary || t('Llamada sin resumen')}}</b><small>{{new Date(c.created*1000).toLocaleString('es-PE',{timeZone:'America/Lima'})}}</small></div><span>{{c.duration}} s</span><span class="status">{{c.status}}</span></li>
             </ul>
           </section>
-<section v-if="tab==='actividad'" class="card form-card"><div class="card-heading"><h3>Tus próximas oportunidades</h3><span class="status">{{leads.length}} contactos</span></div><div v-if="!leads.length" class="empty-state roomy"><Users :size="30"/><h3>Las buenas conversaciones dejan huella.</h3><p>Los contactos capturados por tu asistente aparecerán aquí.</p></div><div v-for="l in leads" :key="l.id" class="received-call"><b>{{l.name}}</b><p>{{l.reason}}</p><small>{{l.contact}}</small></div></section>
+<section v-if="tab==='actividad'" class="card form-card"><div class="card-heading"><h3>{{ t('Tus próximas oportunidades') }}</h3><span class="status">{{leads.length}} contactos</span></div><div v-if="!leads.length" class="empty-state roomy"><Users :size="30"/><h3>Las buenas conversaciones dejan huella.</h3><p>Los contactos capturados por tu asistente aparecerán aquí.</p></div><div v-for="l in leads" :key="l.id" class="received-call"><b>{{l.name}}</b><p>{{l.reason}}</p><small>{{l.contact}}</small></div></section>
 
 
         <template v-if="tab==='costos' && state">
           <div class="two-columns">
             <section class="card form-card">
-              <h2>Tu saldo</h2>
-              <div class="cost-row"><b>Saldo recargado</b><span>{{soles(state.balancePenCents)}}</span></div>
-              <div class="cost-row"><b>Crédito promocional</b><span>{{soles(state.promotion?.remainingCents || 0)}}</span></div>
+              <h2>{{ t('Tu saldo') }}</h2>
+              <div class="cost-row"><b>{{ t('Saldo recargado') }}</b><span>{{soles(state.balancePenCents)}}</span></div>
+              <div class="cost-row"><b>{{ t('Crédito promocional') }}</b><span>{{soles(state.promotion?.remainingCents || 0)}}</span></div>
               <p v-if="state.promotion?.remainingCents" class="micro">Los minutos gratuitos vencen el {{dateLabel(state.promotion.expires)}}.</p>
               <p v-if="service?.retainUntil">Recarga antes del {{dateLabel(service.retainUntil)}} para conservar {{activeNumber?.number}}.</p>
               <p v-if="service?.renewAt">Próxima renovación del mismo número: {{dateLabel(service.renewAt)}}.</p>
               <p v-if="service?.state==='suspended'">Llamadas en pausa. El número se sigue conservando.</p>
               <p v-if="service?.state==='releasing'">La liberación del número está en confirmación.</p>
               <p v-if="state.numbers.some(n=>n.status==='trial-released') && !activeNumber">Twilio confirmó la liberación de tu número anterior.</p>
-              <div class="cost-row"><b>Prueba web</b><span>{{state.previewBudget?.available ? 'Hasta '+state.previewBudget.maxSeconds+' s' : 'Cuota no disponible'}}</span></div>
-              <div class="cost-row"><b>Tarifa por minuto</b><span>{{minute(state.rates.minutePen)}}</span></div>
-              <div v-if="activeNumber" class="cost-row"><b>Alquiler mensual</b><span>{{soles(activeNumber.monthlyCents)}}</span></div>
+              <div class="cost-row"><b>{{ t('Prueba web') }}</b><span>{{state.previewBudget?.available ? 'Hasta '+state.previewBudget.maxSeconds+' s' : 'Cuota no disponible'}}</span></div>
+              <div class="cost-row"><b>{{ t('Tarifa por minuto') }}</b><span>{{minute(state.rates.minutePen)}}</span></div>
+              <div v-if="activeNumber" class="cost-row"><b>{{ t('Alquiler mensual') }}</b><span>{{soles(activeNumber.monthlyCents)}}</span></div>
               <p class="micro">{{state.rates.billingRule}}</p>
-              <button class="button outline small" :disabled="!!busy" @click="run('billing',loadBilling)">Actualizar saldo</button>
+              <button class="button outline small" :disabled="!!busy" @click="run('billing',loadBilling)">{{ t('Actualizar saldo') }}</button>
             </section>
             <section class="card form-card">
-              <h2>Recargar saldo</h2>
-              <p v-if="state.promotion?.remainingCents">Tienes crédito de bienvenida disponible.</p>
-              <p v-else-if="!billing">Consultando disponibilidad de recargas…</p>
-              <p v-else-if="billing.reason==='email_verification'">Verifica tu correo con OB Auth para recargar.</p>
-              <p v-else-if="!billing.available">VOZ debe completar la configuración de recargas.</p>
+              <h2>{{ t('Recargar saldo') }}</h2>
+              <p v-if="state.promotion?.remainingCents">{{ t('Tienes crédito de bienvenida disponible.') }}</p>
+              <p v-else-if="!billing">{{ t('Consultando disponibilidad de recargas…') }}</p>
+              <p v-else-if="billing.reason==='email_verification'">{{ t('Verifica tu correo con OB Auth para recargar.') }}</p>
+              <p v-else-if="!billing.available">{{ t('VOZ debe completar la configuración de recargas.') }}</p>
               <form v-else @submit.prevent="run('checkout',checkout)">
-                <p>Haz un pago único desde S/ 20 en Mercado Pago.</p>
-                <p v-if="!billing.live">Entorno de prueba. Usa los datos de prueba de Mercado Pago.</p>
-                <label class="field"><span>Importe en soles</span><input v-model.number="amount" type="number" min="20" max="5000" step="1" required/></label>
+                <p>{{ t('Haz un pago único desde S/ 20 en Mercado Pago.') }}</p>
+                <p v-if="!billing.live">{{ t('Entorno de prueba. Usa los datos de prueba de Mercado Pago.') }}</p>
+                <label class="field"><span>{{ t('Importe en soles') }}</span><input v-model.number="amount" type="number" min="20" max="5000" step="1" required/></label>
                 <label class="consent"><input v-model="paymentConsent" type="checkbox"/><span>Confirmo continuar al pago de {{validAmount?soles(amount*100):'la recarga'}}.</span></label>
-                <button class="button primary" :disabled="!validAmount || !paymentConsent || !!busy">Continuar a Mercado Pago</button>
+                <button class="button primary" :disabled="!validAmount || !paymentConsent || !!busy">{{ t('Continuar a Mercado Pago') }}</button>
               </form>
             </section>
           </div>
           <section class="card form-card">
-            <h2>Recargas y movimientos</h2>
-            <p v-if="!billing?.orders.length && !billing?.entries.length">Todavía no hay movimientos.</p>
+            <h2>{{ t('Recargas y movimientos') }}</h2>
+            <p v-if="!billing?.orders.length && !billing?.entries.length">{{ t('Todavía no hay movimientos.') }}</p>
             <article v-for="order in billing?.orders" :key="order.id" class="number-row">
               <b>{{order.title}} · {{soles(order.priceCents)}}</b><span class="status">{{paymentStatus(order.status)}}</span>
-              <a v-if="order.checkoutUrl" class="button outline small" :href="order.checkoutUrl">Continuar pago</a>
+              <a v-if="order.checkoutUrl" class="button outline small" :href="order.checkoutUrl">{{ t('Continuar pago') }}</a>
             </article>
             <article v-for="entry in billing?.entries" :key="entry.id" class="number-row"><b>{{entry.description}}</b><span>{{soles(entry.amountCents)}}</span></article>
           </section>
@@ -773,9 +776,9 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
         <section v-if="tab==='cuenta' && state" class="card form-card">
           <h2>{{state.user.name}}</h2>
           <p>{{identity?.email || state.user.email}}</p>
-          <p v-if="state.obAuth && state.user.emailVerified">Correo confirmado por OB Auth</p>
-          <p v-else-if="state.obAuth">Verifica tu correo en OB Auth y vuelve a iniciar sesión.</p>
-          <div class="inline-actions"><button class="button outline" :disabled="!!busy" @click="run('logout',logout)">Cerrar sesión</button><button class="button outline" @click="tab='avanzado'">Herramientas avanzadas</button></div>
+          <p v-if="state.obAuth && state.user.emailVerified">{{ t('Correo confirmado por OB Auth') }}</p>
+          <p v-else-if="state.obAuth">{{ t('Verifica tu correo en OB Auth y vuelve a iniciar sesión.') }}</p>
+          <div class="inline-actions"><button class="button outline" :disabled="!!busy" @click="run('logout',logout)">{{ t('Cerrar sesión') }}</button><button class="button outline" @click="tab='avanzado'">{{ t('Herramientas avanzadas') }}</button></div>
         </section>
         <VozCommerce v-if="tab==='avanzado' && state"/>
       </main>

@@ -11,13 +11,13 @@ async function refresh(){
   finally{loading.value=false;}
 }
 onMounted(refresh);
-</script>
-<template>
-<section class="card form-card"><div class="card-heading"><h2>Historial de pruebas web</h2><button class="button outline small" :disabled="loading" @click="refresh">Actualizar pruebas</button></div>
+const { t } = useStudioPreferences();
+</script><template>
+<section class="card form-card"><div class="card-heading"><h2>{{ t('Historial de pruebas web') }}</h2><button class="button outline small" :disabled="loading" @click="refresh">{{ t('Actualizar pruebas') }}</button></div>
 <p v-if="error" role="alert">{{error}}</p><p v-else-if="!sessions.length">{{loading?'Cargando pruebas…':'Aquí aparecerán tus pruebas de los últimos siete días.'}}</p>
 <details v-for="s in sessions" :key="s.id"><summary>{{s.version===null?'Borrador anterior':'Borrador v'+s.version}} · {{states[s.status]||'En revisión'}} <span v-if="s.seconds!==null">· {{s.seconds}} s</span></summary>
 <p v-if="s.started">{{new Date(s.started*1000).toLocaleString('es-PE')}}</p>
 <ul v-if="s.events.length"><li v-for="(event,i) in s.events" :key="i"><b>{{roles[event.kind]}}</b> · {{event.summary}} <small v-if="event.ms!==null">({{event.ms}} ms)</small></li></ul>
-<p v-else>Sin fragmentos ni acciones registrados.</p></details></section>
+<p v-else>{{ t('Sin fragmentos ni acciones registrados.') }}</p></details></section>
 </template>
 <style scoped>details{padding:1rem 0;border-top:1px solid #d8dfd3}summary{cursor:pointer;font-weight:600}li{margin-block:.5rem;overflow-wrap:anywhere}</style>

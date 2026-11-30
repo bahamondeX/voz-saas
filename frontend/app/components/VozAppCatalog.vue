@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import {
-  ArrowLeft, ArrowRight, CalendarDays, Check, ChevronRight, CircleHelp, FileText, Grid2X2, Headphones,
-  KeyRound, Layers3, Link2, ListChecks, Mail, MessageCircle, Package, Presentation, Search, ShieldCheck,
-  ShoppingBag, Table2, Users, Video, X,
+  ArrowLeft, ArrowRight, Check, LoaderCircle, Search, X,
 } from 'lucide-vue-next';
+import { brandAccent } from '~/utils/integrationBrands';
 
 type Tool = { id: string; name: string; description: string; type: 'read' | 'approval' };
 type Integration = {
@@ -16,6 +15,8 @@ type Catalog = {
   apps: Integration[]; upcoming: [string, string, string][];
 };
 
+const { t } = useStudioPreferences();
+const searchInput = ref<HTMLInputElement>();
 const emit = defineEmits<{ changed: [] }>();
 const data = ref<Catalog>();
 const loading = ref(true);
@@ -43,18 +44,13 @@ const categories = [
   'Todas', 'Google Workspace', 'CRM y Ventas', 'Soporte', 'Productividad', 'E-commerce', 'Comunicación',
 ];
 const steps = ['Acceso', 'Recurso', 'Verificación', 'Agente'];
-const icons = {
-  gmail: Mail, 'google-calendar': CalendarDays, 'google-drive': Layers3, 'google-docs': FileText,
-  'google-slides': Presentation, 'google-sheets': Table2, 'google-tasks': ListChecks, 'google-meet': Video,
-  asana: ListChecks, airtable: Table2, notion: FileText, linear: Layers3, calendly: CalendarDays,
-  zoom: Video, slack: MessageCircle, woocommerce: Package,
-};
-const groupIcons = {
-  'CRM y Ventas': Users, Soporte: Headphones, Productividad: Layers3,
-  'E-commerce': ShoppingBag, Comunicación: MessageCircle, 'Google Workspace': Grid2X2,
-};
-function icon(app: Pick<Integration, 'id' | 'category'>) {
-  return icons[app.id as keyof typeof icons] ?? groupIcons[app.category as keyof typeof groupIcons] ?? Link2;
+function integrationDescription(app: Integration) {
+  return t(`integration.${app.id}.description`);
+}
+function operationDescription(tool: Tool, app: Integration) {
+  return tool.type === 'read'
+    ? `${t('Consulta el recurso autorizado.')} ${t(app.resourceLabel)}.`
+    : t(tool.description);
 }
 function normalize(value: string) {
   return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es');
@@ -65,7 +61,7 @@ function matches(group: string, text: string) {
     && query.value.split(/\s+/).every(word => normalize(text).includes(word));
 }
 const filtered = computed(() => (data.value?.apps ?? []).filter(app =>
-  matches(app.category, [app.name, app.category, app.resourceLabel, ...app.operations.map(tool => tool.name)].join(' ')),
+  matches(app.category, [app.name, app.category, app.resourceLabel, integrationDescription(app), t(app.category), t(app.resourceLabel), ...app.operations.flatMap(tool => [tool.name, t(tool.name)])].join(' ')),
 ));
 const upcoming = computed(() => (data.value?.upcoming ?? []).filter(([, name, group]) => matches(group, name)));
 const displayUpcoming = computed(() => showUpcoming.value || !!query.value);
@@ -145,14 +141,21 @@ async function assign() {
         agent: agent.value, operations: allowed.value,
       },
     });
-    confirmation.value = `Permisos de ${app.name} guardados en el borrador del agente.`;
+    confirmation.value = app.name;
     dialog.value?.close();
     emit('changed');
     await load(false);
   } catch (cause) { error.value = (cause as Error).message; }
   finally { busy.value = false; }
 }
+function focusSearch(event: KeyboardEvent) {
+  if (dialog.value?.open || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable]'))) return;
+  if (event.key !== '/' || event.altKey || event.metaKey || event.ctrlKey) return;
+  event.preventDefault();
+  searchInput.value?.focus();
+}
 onMounted(async () => {
+  window.addEventListener('keydown', focusSearch);
   await load();
   const returning = sessionStorage.getItem('voz:integration-oauth');
   if (!returning) return;
@@ -164,62 +167,64 @@ onMounted(async () => {
     if (route.query.notion === 'cancelled') error.value = 'Se canceló la autorización de Notion.';
   }
 });
+onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
 </script>
 
 <template>
   <section class="integration-catalog" aria-labelledby="integration-catalog-title">
     <header class="catalog-heading">
       <div>
-        <h2 id="integration-catalog-title">Catálogo de integraciones</h2>
-        <p>Encuentra herramientas para tu agente de voz y configura el acceso de tu espacio.</p>
+        <h2 id="integration-catalog-title">{{ t('Catálogo de integraciones') }}</h2>
+        <p>{{ t('Encuentra herramientas para tu agente de voz y configura el acceso de tu espacio.') }}</p>
       </div>
-      <label class="catalog-search">
+      <div class="catalog-search">
         <Search :size="18" aria-hidden="true"/>
-        <input v-model="search" type="search" placeholder="Buscar una app o capacidad" aria-label="Buscar una app o capacidad">
-      </label>
+        <input ref="searchInput" v-model="search" type="search" :placeholder="t('Buscar una app o capacidad')" :aria-label="t('Buscar una app o capacidad')">
+        <button v-if="search" type="button" :aria-label="t('Limpiar búsqueda')" @click="search = ''; searchInput?.focus()"><X :size="16"/></button>
+        <kbd v-else aria-hidden="true">/</kbd>
+      </div>
     </header>
 
-    <nav class="categories" aria-label="Categorías de integraciones">
+    <nav class="categories" :aria-label="t('Categorías de integraciones')">
       <button v-for="group in categories" :key="group" type="button"
-        :aria-pressed="category === group" @click="category = group">{{ group }}</button>
+        :aria-pressed="category === group" @click="category = group">{{ t(group) }}</button>
     </nav>
 
-    <div v-if="loading" class="app-grid" aria-busy="true" aria-label="Cargando integraciones">
+    <div v-if="loading" class="app-grid" aria-busy="true" :aria-label="t('Cargando integraciones')">
       <div v-for="index in 6" :key="index" class="skeleton" aria-hidden="true"><i/><span/><span/></div>
     </div>
     <div v-else-if="loadError" class="empty">
-      <p role="alert">{{ loadError }}</p>
-      <button class="button outline small" type="button" @click="load()">Volver a intentar</button>
+      <p role="alert">{{ t(loadError) }}</p>
+      <button class="button outline small" type="button" @click="load()">{{ t('Volver a intentar') }}</button>
     </div>
     <div v-else-if="isEmpty" class="empty" role="status">
       <Search :size="24" aria-hidden="true"/>
-      <h3>No hay coincidencias</h3>
-      <button class="button outline small" type="button" @click="search = ''; category = 'Todas'">Limpiar filtros</button>
+      <h3>{{ t('No hay coincidencias') }}</h3>
+      <button class="button outline small" type="button" @click="search = ''; category = 'Todas'">{{ t('Limpiar filtros') }}</button>
     </div>
     <template v-else>
-      <p v-if="confirmation" class="confirmation" role="status"><Check :size="16"/> {{ confirmation }}</p>
-      <div v-if="filtered.length" class="app-grid">
-        <button v-for="app in filtered" :key="app.id" class="app-card" type="button" @click="open(app, $event)">
+      <p v-if="confirmation" class="confirmation" role="status"><Check :size="16"/> {{ t('Permisos de {provider} guardados en el borrador del agente.', { provider: confirmation }) }}</p>
+      <TransitionGroup v-if="filtered.length || data?.apps.length" name="catalog-card" tag="div" class="app-grid">
+        <button v-for="(app, index) in filtered" :style="{ '--stagger': Math.min(index, 7) * 20 + 'ms' }" :key="app.id" class="app-card" type="button" @click="open(app, $event)">
           <span class="card-top">
-            <span class="app-icon" :data-category="app.category"><component :is="icon(app)" :size="22" aria-hidden="true"/></span>
-            <span class="badge" :class="{ connected: app.connected }">{{ app.connected ? 'Conectada' : 'Disponible' }}</span>
+            <BrandLogo :id="app.id"/>
+            <span class="badge" :class="{ connected: app.connected }">{{ app.connected ? t('Conectada') : t('Disponible') }}</span>
           </span>
-          <strong>{{ app.name }}</strong>
+          <div class="card-copy"><strong>{{ app.name }}</strong><p>{{ integrationDescription(app) }}</p></div>
           <span class="card-bottom">
-            <small>{{ app.category }} · {{ app.operations.length }} {{ app.operations.length === 1 ? 'operación' : 'operaciones' }}</small>
-            <ChevronRight :size="16" aria-hidden="true"/>
+            <small>{{ t(app.category) }} · {{ app.operations.length }} {{ app.operations.length === 1 ? t('operación') : t('operaciones') }}</small>
+            <ArrowRight class="card-arrow" :size="17" aria-hidden="true"/>
           </span>
         </button>
-      </div>
+      </TransitionGroup>
       <details v-if="upcoming.length" class="upcoming" :open="displayUpcoming" @toggle="showUpcoming = ($event.target as HTMLDetailsElement).open">
-        <summary>Próximamente</summary>
+        <summary>{{ t('Próximamente') }}</summary>
         <div class="app-grid">
           <article v-for="[id, name, group] in upcoming" :key="id" class="app-card upcoming-card">
             <span class="card-top">
-              <span class="app-icon" :data-category="group"><component :is="icon({ id, category: group })" :size="22" aria-hidden="true"/></span>
-              <span class="badge">Próximamente</span>
+              <span class="badge">{{ t('Próximamente') }}</span>
             </span>
-            <strong>{{ name }}</strong><small>{{ group }}</small>
+            <strong>{{ name }}</strong><small>{{ t(group) }}</small>
           </article>
         </div>
       </details>
@@ -228,97 +233,102 @@ onMounted(async () => {
     <dialog ref="dialog" class="integration-dialog" aria-labelledby="integration-detail-title"
       @close="closed" @cancel="busy && $event.preventDefault()">
       <template v-if="selected">
-        <header class="dialog-header">
-          <span class="app-icon" :data-category="selected.category"><component :is="icon(selected)" :size="24" aria-hidden="true"/></span>
+        <header class="dialog-header" :style="{ '--brand': brandAccent(selected.id) }">
+          <BrandLogo :id="selected.id"/>
           <div>
-            <span class="badge" :class="{ connected: selected.connected }">{{ selected.connected ? 'Conectada' : 'Disponible' }}</span>
+            <span class="badge" :class="{ connected: selected.connected }">{{ selected.connected ? t('Conectada') : t('Disponible') }}</span>
             <h2 id="integration-detail-title" ref="title" tabindex="-1">{{ selected.name }}</h2>
-            <p>{{ selected.operations[0]?.name }} · {{ selected.resourceLabel }}</p>
+            <p>{{ integrationDescription(selected) }}</p>
           </div>
-          <button type="button" class="close" aria-label="Cerrar integración" :disabled="busy" @click="dialog?.close()">
+          <button type="button" class="close" :aria-label="t('Cerrar integración')" :disabled="busy" @click="dialog?.close()">
             <X :size="21" aria-hidden="true"/>
           </button>
         </header>
         <div class="dialog-body">
-          <ol v-if="step" class="stepper" aria-label="Pasos de configuración">
+          <ol v-if="step" class="stepper" :aria-label="t('Pasos de configuración')">
             <li v-for="(label, index) in steps" :key="label" :aria-current="step === index + 1 ? 'step' : undefined">
-              <Check v-if="step > index + 1" :size="13" aria-hidden="true"/><span v-else>{{ index + 1 }}</span>{{ label }}
+              <Check v-if="step > index + 1" :size="13" aria-hidden="true"/><span v-else>{{ index + 1 }}</span>{{ t(label) }}
             </li>
           </ol>
-          <p v-if="error" class="notice error" role="alert">{{ error }}</p>
+          <div v-if="step" class="progress-track" aria-hidden="true"><span :style="{ transform: `scaleX(${step / 4})` }"/></div>
+          <p v-if="error" class="notice error" role="alert">{{ t(error) }}</p>
+          <Transition name="wizard-page" mode="out-in">
+          <div :key="step">
           <template v-if="!step">
-            <h3>Operaciones</h3>
+            <h3>{{ t('Operaciones') }}</h3>
             <ul class="tools">
               <li v-for="tool in selected.operations" :key="tool.id">
-                <div><strong>{{ tool.name }}</strong><p>{{ tool.description }}</p></div>
-                <span class="badge" :class="{ approval: tool.type === 'approval' }">{{ tool.type === 'read' ? 'Lectura' : 'Requiere aprobación' }}</span>
+                <div><strong>{{ t(tool.name) }}</strong><p>{{ operationDescription(tool, selected) }}</p></div>
+                <span class="badge" :class="{ approval: tool.type === 'approval' }">{{ tool.type === 'read' ? t('Lectura') : t('Requiere aprobación') }}</span>
               </li>
             </ul>
           </template>
           <template v-else-if="step === 1">
-            <h3>{{ selected.auth === 'oauth' ? 'Autoriza el acceso' : 'Credencial de la conexión' }}</h3>
-            <p v-if="selected.category === 'Google Workspace'">Studio usa el permiso de Google para esta operación. La autorización es compartida entre las herramientas habilitadas del laboratorio.</p>
-            <p v-else>Usa una credencial de solo lectura del proveedor vinculada en el laboratorio local.</p>
-            <p class="scope"><ShieldCheck :size="18" aria-hidden="true"/><span>{{ selected.scope }}</span></p>
-            <button v-if="selected.connectUrl" type="button" class="button outline" @click="authorize(selected)">Autorizar con {{ selected.category === 'Google Workspace' ? 'Google' : selected.name }}</button>
-            <label v-if="selected.auth === 'token' && selected.resources.length" class="field"><span>Token de solo lectura (opcional)</span>
+            <h3>{{ selected.auth === 'oauth' ? t('Autoriza el acceso') : t('Credencial de la conexión') }}</h3>
+            <p v-if="selected.category === 'Google Workspace'">{{ t('Studio usa el permiso de Google para esta operación. La autorización es compartida entre las herramientas habilitadas del laboratorio.') }}</p>
+            <p v-else>{{ t('Usa una credencial de solo lectura del proveedor vinculada en el laboratorio local.') }}</p>
+            <p class="scope"><span>{{ t(selected.scope) }}</span></p>
+            <button v-if="selected.connectUrl" type="button" class="button outline" @click="authorize(selected)">{{ t('Autorizar con {provider}', { provider: selected.category === 'Google Workspace' ? 'Google' : selected.name }) }}</button>
+            <label v-if="selected.auth === 'token' && selected.resources.length" class="field"><span>{{ t('Token de solo lectura (opcional)') }}</span>
               <input v-model="token" type="password" maxlength="4096" autocomplete="off">
-              <small>Obtén el token en la configuración de API de {{ selected.name }}. Si lo dejas vacío, Studio usa la credencial vinculada.</small>
+              <small>{{ t('Obtén el token en la configuración de API de {provider}. Si lo dejas vacío, Studio usa la credencial vinculada.', { provider: selected.name }) }}</small>
             </label>
-            <label v-if="selected.proof && selected.resources.length" class="field"><span>Código privado del caso</span>
+            <label v-if="selected.proof && selected.resources.length" class="field"><span>{{ t('Código privado del caso') }}</span>
               <input v-model="proof" type="password" maxlength="200" autocomplete="off">
             </label>
-            <p v-if="!selected.resources.length" class="status-note"><CircleHelp :size="18" aria-hidden="true"/>Falta el acceso de laboratorio o el recurso fijado para este workspace.</p>
+            <p v-if="!selected.resources.length" class="status-note">{{ t('Falta el acceso de laboratorio o el recurso fijado para este workspace.') }}</p>
             <details v-if="selected.id === 'notion'" class="notion">
-              <summary>Gestionar páginas autorizadas de Notion</summary>
+              <summary>{{ t('Gestionar páginas autorizadas de Notion') }}</summary>
               <NotionCatalogSettings @changed="refreshSelected"/>
             </details>
           </template>
           <template v-else-if="step === 2">
-            <h3>Recurso autorizado</h3>
-            <label class="field"><span>Recurso de {{ selected.name }}</span>
+            <h3>{{ t('Recurso autorizado') }}</h3>
+            <label class="field"><span>{{ t('Recurso de {provider}', { provider: selected.name }) }}</span>
               <select v-model="resource" @change="verification = ''">
-                <option value="" disabled>Selecciona un recurso</option>
-                <option v-for="item in selected.resources" :key="item.id" :value="item.id">{{ item.label }}</option>
+                <option value="" disabled>{{ t('Selecciona un recurso') }}</option>
+                <option v-for="item in selected.resources" :key="item.id" :value="item.id">{{ t(item.label) }}</option>
               </select>
             </label>
-            <p>Studio comprueba que este recurso pertenece al workspace antes de contactar al proveedor.</p>
+            <p>{{ t('Studio comprueba que este recurso pertenece al workspace antes de contactar al proveedor.') }}</p>
           </template>
           <template v-else-if="step === 3">
-            <h3>Verifica la conexión en vivo</h3>
-            <p>Studio verifica el recurso mediante una lectura real del proveedor.</p>
+            <h3>{{ t('Verifica la conexión en vivo') }}</h3>
+            <p>{{ t('Studio verifica el recurso mediante una lectura real del proveedor.') }}</p>
             <button class="button outline" type="button" :disabled="busy" @click="verify">
-              <Link2 :size="17" aria-hidden="true"/>{{ busy ? 'Consultando al proveedor…' : 'Probar conexión' }}
+              <LoaderCircle v-if="busy" class="spin" :size="17" aria-hidden="true"/>{{ busy ? t('Consultando al proveedor…') : t('Probar conexión') }}
             </button>
-            <p v-if="verification" class="confirmation" role="status"><Check :size="18" aria-hidden="true"/>Lectura real confirmada.</p>
-            <p v-if="selected.proof && !proof && !verification && !busy">Vuelve a Acceso para introducir el código privado si deseas repetir la prueba.</p>
+            <p v-if="verification" class="confirmation" role="status"><Check :size="18" aria-hidden="true"/>{{ t('Lectura real confirmada.') }}</p>
+            <p v-if="selected.proof && !proof && !verification && !busy">{{ t('Vuelve a Acceso para introducir el código privado si deseas repetir la prueba.') }}</p>
           </template>
           <template v-else>
-            <h3>Permisos del agente</h3>
-            <label class="field"><span>Agente de Voz Studio</span>
-              <select v-model="agent"><option value="" disabled>Selecciona un agente</option>
-                <option v-if="data?.agent" :value="data.agent.id">{{ data.agent.name }}</option>
+            <h3>{{ t('Permisos del agente') }}</h3>
+            <label class="field"><span>{{ t('Agente de Voz Studio') }}</span>
+              <select v-model="agent"><option value="" disabled>{{ t('Selecciona un agente') }}</option>
+                <option v-if="data?.agent" :value="data.agent.id">{{ t(data.agent.name) }}</option>
               </select>
             </label>
             <fieldset>
-              <legend>Operaciones del borrador</legend>
+              <legend>{{ t('Operaciones del borrador') }}</legend>
               <label v-for="tool in selected.operations" :key="tool.id" class="permission">
-                <input v-model="allowed" type="checkbox" :value="tool.id"><span>{{ tool.name }}</span>
+                <input v-model="allowed" type="checkbox" :value="tool.id"><span>{{ t(tool.name) }}</span>
               </label>
             </fieldset>
-            <p>Los permisos se guardan en el borrador local. Las operaciones de cambio requieren aprobación.</p>
+            <p>{{ t('Los permisos se guardan en el borrador local. Las operaciones de cambio requieren aprobación.') }}</p>
           </template>
+          </div>
+          </Transition>
         </div>
         <footer class="dialog-footer">
-          <button v-if="step" type="button" class="button outline" :disabled="busy" @click="go(step - 1)"><ArrowLeft :size="16" aria-hidden="true"/> Atrás</button>
+          <button v-if="step" type="button" class="button outline" :disabled="busy" @click="go(step - 1)"><ArrowLeft :size="16" aria-hidden="true"/>{{ t('Atrás') }}</button>
           <button v-if="!step" type="button" class="button primary" @click="go(1)">
-            {{ selected.connected ? 'Gestionar conexión' : 'Añadir integración' }} <ArrowRight :size="17" aria-hidden="true"/>
+            {{ selected.connected ? t('Gestionar conexión') : t('Añadir integración') }} <ArrowRight :size="17" aria-hidden="true"/>
           </button>
           <button v-else-if="step < 4" type="button" class="button primary"
             :disabled="busy || (step === 1 && (!selected.resources.length || (selected.proof && !proof))) || (step === 2 && !resource) || (step === 3 && !verification)"
-            @click="go(step + 1)">Continuar <ArrowRight :size="17" aria-hidden="true"/></button>
+            @click="go(step + 1)">{{ t('Continuar') }}<ArrowRight :size="17" aria-hidden="true"/></button>
           <button v-else type="button" class="button primary" :disabled="busy || !agent || !allowed.length" @click="assign">
-            {{ busy ? 'Guardando…' : 'Guardar permisos en el agente' }}
+            {{ busy ? t('Guardando…') : t('Guardar permisos en el agente') }}
           </button>
         </footer>
       </template>
@@ -327,45 +337,113 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.integration-catalog{--line:#dfe5dd;--muted:#52605a;--accent:#225a46;--white:#fff;color:#182720;margin:1.5rem 0;display:grid;gap:1.15rem}
-.catalog-heading{display:flex;align-items:end;justify-content:space-between;gap:1rem}
-.catalog-heading h2{font-size:clamp(1.5rem,3vw,2.1rem);letter-spacing:-.04em;margin:0 0 .25rem}
-.catalog-heading p,.dialog-header p,.dialog-body p{color:var(--muted);margin:.4rem 0;line-height:1.5}
-.catalog-search{display:flex;align-items:center;gap:.65rem;border:1px solid var(--line);border-radius:10px;padding:.57rem .75rem;min-width:min(100%,17rem);background:var(--white);color:var(--muted)}
-.catalog-search input{width:100%;min-width:0;border:0;background:transparent;color:inherit;font:inherit;padding:.15rem 0}
-.categories{display:flex;flex-wrap:wrap;gap:.4rem}
-.categories button,.close{font:inherit;color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:8px;cursor:pointer;padding:.45rem .75rem}
-.categories button[aria-pressed=true]{background:#e1eee6;border-color:#bcd4c4;color:#224b39;font-weight:650}
-.app-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,13rem),1fr));gap:.75rem}
-.app-card,.skeleton{display:grid;gap:.75rem;min-width:0;min-height:7.35rem;padding:1rem;border:1px solid var(--line);border-radius:13px;text-align:left;color:inherit;background:var(--white);font:inherit}
-button.app-card{cursor:pointer;transition:box-shadow .16s,border-color .16s,transform .16s}
-button.app-card:hover{border-color:#8ab19d;box-shadow:0 6px 19px #193e2920;transform:translateY(-2px)}
-.card-top,.card-bottom{display:flex;justify-content:space-between;align-items:center;gap:.35rem}
-.card-bottom,small{color:var(--muted)}
-.app-icon{display:inline-grid;place-items:center;flex:none;width:2.55rem;height:2.55rem;border-radius:10px;background:#e8f2eb;color:#27614b}
-.app-icon[data-category="Google Workspace"]{background:#e7effc;color:#2457a5}.app-icon[data-category="Soporte"]{background:#e7f1f4;color:#185a72}
-.app-icon[data-category="Productividad"]{background:#eeeafa;color:#603c93}.app-icon[data-category="Comunicación"]{background:#f1eafb;color:#724295}
-.app-icon[data-category="E-commerce"]{background:#fbefdf;color:#87501c}.app-icon[data-category="CRM y Ventas"]{background:#f8e9e2;color:#8b4936}
-.badge{display:inline-flex;white-space:nowrap;width:max-content;align-items:center;padding:.22rem .5rem;border-radius:20px;background:#edf0ec;color:#47534b;font-size:.71rem;font-weight:650}
-.badge.connected,.confirmation{background:#e4f3e9;color:#205e41}.badge.approval{background:#f7efe0;color:#794b19}
-.upcoming summary{cursor:pointer;font-weight:650;padding:.65rem 0}.upcoming-card{background:#f7f8f5}
-.empty{padding:2rem;text-align:center;border:1px dashed var(--line);border-radius:12px;color:var(--muted)}
-.empty h3{margin:.4rem 0 .8rem}.confirmation{display:flex;align-items:center;gap:.5rem;padding:.55rem .75rem;border-radius:8px}
-.skeleton > *{display:block;background:#edf0ec;border-radius:7px;height:.7rem;width:70%}.skeleton i{height:2.3rem;width:2.3rem}.skeleton span:last-child{width:48%}
-.integration-dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(100%,34rem);max-width:100%;height:100dvh;max-height:100dvh;padding:0;border:0;border-left:1px solid var(--line);color:#182720;background:#fdfdfb;box-shadow:-16px 0 40px #14271d24}
-.integration-dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}.integration-dialog::backdrop{background:#13281d60}
-.dialog-header{display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:.85rem}
-.dialog-header,.dialog-footer{padding:1.25rem;border-bottom:1px solid var(--line)}.dialog-header h2{margin:.25rem 0;letter-spacing:-.025em}
-.dialog-body{padding:1.25rem;overflow:auto}.dialog-body h3{margin:0 0 .8rem}.dialog-body .field{margin:.85rem 0}
-.dialog-footer{display:flex;justify-content:flex-end;gap:.65rem;border:0;border-top:1px solid var(--line)}
-.close{display:grid;place-items:center;padding:.3rem;border-color:transparent}.close:hover{background:#edf0ec}
-.stepper,.tools{list-style:none;padding:0}.stepper{display:flex;flex-wrap:wrap;gap:.48rem;margin:0 0 1.35rem}
-.stepper li{display:flex;align-items:center;gap:.3rem;color:var(--muted);font-size:.78rem;padding:.3rem .44rem;border-radius:6px}
-.stepper li[aria-current]{background:#e4f0e8;color:var(--accent);font-weight:700}
-.tools li{display:flex;justify-content:space-between;gap:.65rem;padding:1rem 0;border-bottom:1px solid var(--line)}.tools p{font-size:.9rem}
-.status-note,.scope{display:flex;gap:.55rem;align-items:center;padding:.7rem;background:#eef2ec;border-radius:8px;overflow-wrap:anywhere}
-fieldset{border:1px solid var(--line);border-radius:8px;margin:1rem 0;padding:.65rem .8rem}.permission{display:flex;align-items:center;gap:.6rem;margin:.5rem 0}
-.notion{margin-top:1rem}.notion summary{cursor:pointer}.integration-catalog :focus-visible{outline:2px solid #287456;outline-offset:3px}
-@media(max-width:640px){.catalog-heading{align-items:stretch;flex-direction:column}.dialog-header,.dialog-footer,.dialog-body{padding:1rem}.tools li{flex-wrap:wrap}}
-@media(prefers-reduced-motion:reduce){button.app-card{transition:none}button.app-card:hover{transform:none}}
+.integration-catalog {
+  color: var(--studio-text);
+  margin: 1.75rem 0;
+  display: grid;
+  gap: 1.15rem;
+}
+.catalog-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; }
+.catalog-heading h2 { font-size: clamp(1.55rem, 3vw, 2.25rem); letter-spacing: -.045em; margin: 0 0 .25rem; }
+.catalog-heading p, .dialog-header p, .dialog-body p { color: var(--studio-muted); margin: .4rem 0; line-height: 1.5; }
+.catalog-search {
+  display: flex; align-items: center; gap: .65rem; border: 1px solid var(--studio-line); border-radius: 12px;
+  padding: .56rem .75rem; min-width: min(100%, 19rem); background: var(--studio-card); color: var(--studio-muted);
+}
+.catalog-search:focus-within { border-color: var(--studio-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-focus) 17%, transparent); }
+.catalog-search input { width: 100%; min-width: 0; border: 0; background: transparent; color: var(--studio-text); font: inherit; padding: .2rem 0; }
+.catalog-search input:focus { outline: none; box-shadow: none; }
+.catalog-search input::-webkit-search-cancel-button { display: none; }
+.catalog-search button, .catalog-search kbd { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 6px; background: var(--studio-raised); color: var(--studio-muted); }
+.categories { display: flex; flex-wrap: wrap; gap: .45rem; }
+.categories button, .close {
+  font: inherit; color: var(--studio-muted); background: var(--studio-card); border: 1px solid var(--studio-line);
+  border-radius: 9px; padding: .46rem .72rem; cursor: pointer;
+}
+.categories button { font-size: .82rem; }
+.categories button[aria-pressed=true] { background: var(--studio-soft); color: var(--studio-accent); font-weight: 700; }
+.app-grid { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
+@media (min-width: 640px) { .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .app-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .app-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.app-card, .skeleton {
+  display: flex; flex-direction: column; justify-content: space-between; gap: .85rem; min-width: 0;
+  min-height: 12.2rem; padding: 1.25rem; border: 1px solid var(--studio-line); border-radius: 15px;
+  background: var(--studio-card); text-align: left; color: var(--studio-text); font: inherit;
+}
+button.app-card { cursor: pointer; transition: box-shadow .35s var(--studio-ease), border-color .35s var(--studio-ease), transform .35s var(--studio-ease); }
+button.app-card:hover { transform: translateY(-2px); box-shadow: var(--studio-shadow); border-color: color-mix(in srgb, var(--studio-focus) 48%, var(--studio-line)); }
+button.app-card:active { transform: translateY(-1px) scale(.985); }
+button.app-card:hover :deep(.brand-logo) { box-shadow: 0 0 16px color-mix(in srgb, var(--brand) 28%, transparent); border-color: color-mix(in srgb, var(--brand) 40%, var(--studio-line)); }
+.card-top, .card-bottom { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
+.card-copy strong { font-size: 1rem; font-weight: 685; letter-spacing: -.025em; }
+.card-copy p { margin: .25rem 0 0; color: var(--studio-muted); font-size: .83rem; line-height: 1.45; }
+.card-bottom { color: var(--studio-muted); border-top: 1px solid var(--studio-line); padding-top: .65rem; font-variant-numeric: tabular-nums; }
+.card-arrow { color: var(--studio-accent); flex: none; transition: transform .35s var(--studio-ease); }
+.app-card:hover .card-arrow { transform: translateX(4px); }
+.badge { display: inline-flex; gap: .35rem; align-items: center; border-radius: 1rem; padding: .22rem .5rem; background: var(--studio-raised); color: var(--studio-muted); font-size: .7rem; font-weight: 670; }
+.badge.connected, .confirmation { background: var(--studio-soft); color: var(--studio-accent); }
+.badge.connected::before { content: ''; width: .34rem; height: .34rem; border-radius: 50%; background: currentColor; animation: connected-pulse 2s ease-out infinite; }
+.badge.approval { background: var(--studio-warning-bg); color: var(--studio-warning); }
+.upcoming summary { cursor: pointer; font-weight: 650; padding: .65rem 0; }
+.upcoming-card { min-height: 7rem; background: var(--studio-raised); }
+.empty { padding: 2rem; text-align: center; border: 1px dashed var(--studio-line); border-radius: 14px; color: var(--studio-muted); }
+.empty h3 { margin: .4rem 0 .8rem; }
+.confirmation { display: flex; align-items: center; gap: .55rem; padding: .55rem .75rem; border-radius: 9px; }
+.confirmation svg { animation: confirmed .35s var(--studio-ease); }
+.skeleton > * { display: block; background: var(--studio-raised); border-radius: 7px; height: .7rem; width: 70%; animation: skeleton-pulse 1.4s ease-in-out infinite alternate; }
+.skeleton i { height: 3.25rem; width: 3.25rem; }
+.skeleton span:last-child { width: 48%; }
+.catalog-card-move, .catalog-card-enter-active, .catalog-card-leave-active { transition: opacity .26s var(--studio-ease), transform .32s var(--studio-ease); }
+.catalog-card-enter-active { transition-delay: var(--stagger, 0ms); }
+.catalog-card-enter-from, .catalog-card-leave-to { opacity: 0; transform: translateY(5px) scale(.95); }
+.catalog-card-leave-active { position: absolute; pointer-events: none; inline-size: min(100%, 15rem); }
+.integration-dialog {
+  position: fixed; inset: 0 0 0 auto; margin: 0; width: min(100%, 34rem); max-width: 100%; height: 100dvh;
+  max-height: 100dvh; padding: 0; border: 0; border-left: 1px solid var(--studio-line); color: var(--studio-text);
+  background: var(--studio-card); box-shadow: -15px 0 42px #071d1944;
+}
+.integration-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; animation: reveal .38s var(--studio-ease); }
+.integration-dialog::backdrop { background: #08191385; backdrop-filter: blur(4px); }
+.dialog-header { display: grid; grid-template-columns: auto 1fr auto; gap: .9rem; align-items: start; background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--brand, var(--studio-accent)) 17%, transparent), transparent 70%); }
+.dialog-header, .dialog-footer { padding: 1.25rem; border-bottom: 1px solid var(--studio-line); }
+.dialog-header h2 { margin: .25rem 0; letter-spacing: -.035em; }
+.dialog-body { padding: 1.25rem; overflow: auto; overflow-x: hidden; }
+.dialog-body h3 { margin: 0 0 .8rem; }
+.dialog-body .field { margin: .85rem 0; }
+.dialog-body .field small { display: block; margin-top: .45rem; color: var(--studio-muted); }
+.dialog-footer { display: flex; justify-content: flex-end; gap: .65rem; border: 0; border-top: 1px solid var(--studio-line); }
+.close { display: grid; place-items: center; padding: .35rem; background: transparent; border-color: transparent; }
+.close:hover { background: var(--studio-raised); }
+.stepper, .tools { list-style: none; padding: 0; }
+.stepper { display: flex; flex-wrap: wrap; gap: .45rem; margin: 0 0 .6rem; }
+.stepper li { display: flex; align-items: center; gap: .3rem; color: var(--studio-muted); font-size: .78rem; padding: .3rem .44rem; border-radius: 6px; }
+.stepper li[aria-current] { background: var(--studio-soft); color: var(--studio-accent); font-weight: 700; }
+.progress-track { height: 3px; margin-bottom: 1.3rem; border-radius: 6px; overflow: hidden; background: var(--studio-raised); }
+.progress-track span { display: block; background: var(--studio-accent); height: 100%; transform-origin: left center; transition: transform .45s var(--studio-ease); }
+.wizard-page-enter-active, .wizard-page-leave-active { transition: opacity .18s var(--studio-ease), transform .23s var(--studio-ease); }
+.wizard-page-enter-from, .wizard-page-leave-to { opacity: 0; }
+.wizard-page-enter-from { transform: translateX(10px); }
+.wizard-page-leave-to { transform: translateX(-10px); }
+.tools li { display: flex; justify-content: space-between; align-items: start; gap: .65rem; padding: 1rem 0; border-bottom: 1px solid var(--studio-line); }
+.tools p { font-size: .9rem; }
+.status-note, .scope { padding: .65rem .75rem; background: var(--studio-raised); border-radius: 9px; overflow-wrap: anywhere; }
+fieldset { border: 1px solid var(--studio-line); border-radius: 9px; margin: 1rem 0; padding: .65rem .8rem; }
+.permission { display: flex; align-items: center; gap: .6rem; margin: .55rem 0; }
+.notion { margin-top: 1rem; }
+.notion summary { cursor: pointer; }
+@keyframes reveal { from { opacity: 0; transform: translate(10px, 8px) scale(.985); } }
+@keyframes connected-pulse { 0% { box-shadow: 0 0 0 0 currentColor; } 45%, 100% { box-shadow: 0 0 0 4px transparent; } }
+@keyframes confirmed { from { transform: scale(.55); opacity: 0; } }
+@keyframes skeleton-pulse { from { opacity: .65; } to { opacity: 1; } }
+@media (max-width: 640px) {
+  .catalog-heading { align-items: stretch; flex-direction: column; }
+  .dialog-header, .dialog-footer, .dialog-body, .app-card { padding: 1rem; }
+  .tools li { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .catalog-card-leave-active { display: none; }
+  .badge.connected::before { animation: none; }
+  button.app-card:hover, .app-card:hover .card-arrow { transform: none; }
+}
 </style>

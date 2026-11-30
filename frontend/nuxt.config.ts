@@ -5,7 +5,7 @@ export default defineNuxtConfig({
   compatibilityDate: '2026-11-12',
   ssr: false,
   devtools: { enabled: false },
-  css: ['~/assets/main.css'],
+  css: ['~/assets/main.css', '~/assets/studio-theme.css'],
   runtimeConfig: {
     public: { audioWorklets: prepareAudioAssets() },
     obAuthEnabled: false,
@@ -19,6 +19,16 @@ export default defineNuxtConfig({
   },
   app: { head: {
     htmlAttrs: { lang: 'es' },
+    script: [{
+      key: 'voz-preferences',
+      innerHTML: `(() => {
+        const html = document.documentElement;
+        let theme, locale;
+        try { theme = localStorage.getItem('voz:theme'); locale = localStorage.getItem('voz:locale'); } catch {}
+        html.classList.toggle('dark', theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches));
+        html.lang = locale === 'en' ? 'en' : 'es';
+      })();`,
+    }],
     title: 'VOZ · Tu negocio, siempre en línea',
     meta: [{ name: 'description', content: 'Tu asistente de voz, tus números y las herramientas de tu negocio en un solo lugar.' }],
     link: [

@@ -1,0 +1,119 @@
+:root {
+  color-scheme: light;
+  --studio-canvas: #f6f5ef;
+  --studio-card: #fff;
+  --studio-raised: #eeeee6;
+  --studio-line: #dfe3da;
+  --studio-text: #16271f;
+  --studio-muted: #52645b;
+  --studio-accent: #136247;
+  --studio-focus: #168961;
+  --studio-on-accent: #fff;
+  --studio-soft: #e4f2e9;
+  --studio-warning: #85601d;
+  --studio-warning-bg: #fbf2dd;
+  --studio-sidebar: #102c24;
+  --studio-shadow: 0 12px 28px #1b3a2714, 0 2px 4px #152f200d;
+  --studio-ease: cubic-bezier(.16, 1, .3, 1);
+}
+
+:root.dark {
+  color-scheme: dark;
+  --studio-canvas: #070d0b;
+  --studio-card: #101916;
+  --studio-raised: #14201c;
+  --studio-line: #ffffff16;
+  --studio-text: #eef9f1;
+  --studio-muted: #a9bdb3;
+  --studio-accent: #34d399;
+  --studio-focus: #34d399;
+  --studio-on-accent: #072219;
+  --studio-soft: #123429;
+  --studio-warning: #f6d594;
+  --studio-warning-bg: #352d1a;
+  --studio-sidebar: #0b1210;
+  --studio-shadow: 0 15px 30px #0007, 0 2px 4px #0004;
+  --ink: var(--studio-text);
+  --muted: var(--studio-muted);
+  --line: var(--studio-line);
+  --green: var(--studio-accent);
+  --cream: var(--studio-canvas);
+}
+
+html.dark, .app-shell { background: var(--studio-canvas); color: var(--studio-text); }
+.app-shell { font-variant-numeric: tabular-nums; }
+.app-shell .sidebar { background: var(--studio-sidebar); border-inline-end: 1px solid #ffffff15; }
+.app-shell .sidebar nav button {
+  transition: background .3s var(--studio-ease), color .3s var(--studio-ease), transform .25s var(--studio-ease);
+}
+.app-shell .sidebar nav button.active { background: #c7ffd61c; color: #f2faf4; }
+.app-shell .app-header { background: var(--studio-card); border-color: var(--studio-line); color: var(--studio-text); }
+.app-shell .app-header .header-actions { display: flex; gap: .7rem; align-items: center; }
+.app-shell :where(.card, .modal) { background: var(--studio-card); border-color: var(--studio-line); color: var(--studio-text); }
+.app-shell .button.primary { background: var(--studio-accent); color: var(--studio-on-accent); }
+.app-shell .button.outline { border-color: var(--studio-line); color: var(--studio-text); }
+.app-shell .button, .app-shell button { transition: transform .24s var(--studio-ease), background .24s var(--studio-ease), color .24s var(--studio-ease); }
+.app-shell .button:active:not(:disabled), .app-shell .sidebar button:active { transform: scale(.98); }
+.app-shell :is(button, a, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--studio-focus);
+  outline-offset: 3px;
+}
+.dark .app-shell :is(input:not([type="checkbox"]):not([type="range"]), select, textarea) {
+  background: var(--studio-raised); color: var(--studio-text); border-color: var(--studio-line);
+}
+.dark .app-shell :is(.status, .pilot-pill, .info-strip, .connection-summary, .notice) {
+  background: var(--studio-soft); color: var(--studio-text); border-color: var(--studio-line);
+}
+.dark .app-shell :is(.status.pending, .notice.error) { background: #382922; color: #ffd6b9; }
+.dark .app-shell :is(.working, .voice-label, .text-link, .decision > div, .form-card > p, .field > span, .card small) {
+  color: var(--studio-muted);
+}
+.dark .app-shell .catalog-dialog { background: var(--studio-card); border-color: var(--studio-line); }
+.dark .app-shell .catalog-row.selected { background: var(--studio-soft); }
+
+@media (max-width: 530px) {
+  .app-shell .app-header .header-actions { gap: .45rem; }
+  .app-shell .app-header .pilot-pill { display: none; }
+}
+
+.app-shell .studio-progress {
+  --segment: min(7rem, 24vw);
+  position: relative; isolation: isolate; width: max-content; max-width: 100%;
+  display: grid; grid-template-columns: repeat(3, var(--segment)) auto; gap: 0;
+  padding: 4px; border: 1px solid var(--studio-line); border-radius: 12px; background: var(--studio-raised);
+}
+.app-shell .studio-progress button { color: var(--studio-muted); font-size: .85rem; padding: .5rem .35rem; }
+.app-shell .studio-progress button[aria-current] { color: var(--studio-text); background: transparent; }
+.app-shell .studio-progress button:last-child { margin-inline-start: .25rem; padding-inline: .65rem; border-inline-start: 1px solid var(--studio-line); border-radius: 0; }
+.journey-indicator {
+  position: absolute; inset: 4px auto 4px 4px; width: var(--segment); border-radius: 8px; z-index: -1;
+  background: var(--studio-card); box-shadow: 0 1px 5px #112d2420;
+  transform: translateX(calc(var(--journey-index) * 100%)); transition: transform .42s var(--studio-ease);
+}
+.app-shell .agent-steps { display: flex; flex-wrap: wrap; gap: .3rem; border-bottom: 1px solid var(--studio-line); }
+.app-shell .agent-steps .button {
+  position: relative; border: 0; background: transparent; border-radius: 0; color: var(--studio-muted); padding: .75rem;
+}
+.app-shell .agent-steps .button[aria-current] { color: var(--studio-accent); }
+.agent-steps .button::after {
+  content: ''; position: absolute; bottom: -1px; right: .7rem; left: .7rem; height: 2px; background: var(--studio-accent);
+  transform: scaleX(0); transition: transform .35s var(--studio-ease);
+}
+.agent-steps .button[aria-current]::after { transform: scaleX(1); }
+.app-shell .agent-decisions .decision { padding: 1.2rem; }
+.app-shell .decision-preview {
+  background: linear-gradient(125deg, var(--studio-soft), var(--studio-card) 78%);
+  border-color: color-mix(in srgb, var(--studio-accent) 35%, var(--studio-line));
+  box-shadow: var(--studio-shadow);
+}
+.preview-wave { display: inline-flex; align-items: center; gap: 2px; height: 14px; }
+.preview-wave i { display: inline-block; width: 2px; height: 65%; border-radius: 2px; background: currentColor; }
+.preview-wave i:nth-child(even) { height: 100%; animation-delay: -.33s; }
+.decision-preview .button:hover .preview-wave i { animation: preview-wave .75s ease-in-out infinite alternate; }
+@keyframes preview-wave { from { transform: scaleY(.45); } to { transform: scaleY(1.12); } }
+.dark .app-shell .catalog-search input[type="search"] { background: transparent; }
+@media (max-width: 440px) {
+  .app-shell .studio-progress { --segment: min(5rem, 20.5vw); }
+  .app-shell .studio-progress button { font-size: .74rem; }
+  .app-shell .studio-progress button:last-child { padding-inline: .4rem; }
+}

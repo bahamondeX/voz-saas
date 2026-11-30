@@ -82,39 +82,38 @@ async function disconnect() {
 }
 watch([note, target], () => { requestId.value = undefined; confirmed.value = false; });
 onMounted(() => run(load));
-</script>
-
-<template>
+const { t } = useStudioPreferences();
+</script><template>
   <section>
-    <p v-if="error" class="notice error" role="alert">{{error}}</p>
-    <p v-if="loading" role="status">Consultando aplicaciones…</p>
+    <p v-if="error" class="notice error" role="alert">{{ t(error) }}</p>
+    <p v-if="loading" role="status">{{ t('Consultando aplicaciones…') }}</p>
     <div v-if="notion?.configured" class="notion-settings">
       <h3>Notion</h3>
-      <a v-if="notion.connectUrl && !notion.connected" class="button outline" :href="notion.connectUrl">Autorizar páginas de Notion</a>
+      <a v-if="notion.connectUrl && !notion.connected" class="button outline" :href="notion.connectUrl">{{ t('Autorizar páginas de Notion') }}</a>
       <template v-if="notion.connected">
         <form class="inline-actions" @submit.prevent="run(loadPages)">
-          <label class="field"><span>Nombre de la página</span><input v-model="search" type="search" maxlength="120"/></label>
-          <button class="button outline" :disabled="loading">Buscar páginas autorizadas</button>
+          <label class="field"><span>{{ t('Nombre de la página') }}</span><input v-model="search" type="search" maxlength="120"/></label>
+          <button class="button outline" :disabled="loading">{{ t('Buscar páginas autorizadas') }}</button>
         </form>
         <article v-for="page in pages" :key="page.id" class="number-row">
           <b>{{page.title}}</b>
-          <button class="button outline small" :disabled="loading || selected.some(row=>row.id===page.id)" @click="run(()=>pick(page))">Elegir página</button>
+          <button class="button outline small" :disabled="loading || selected.some(row=>row.id===page.id)" @click="run(()=>pick(page))">{{ t('Elegir página') }}</button>
         </article>
-        <button v-if="cursor" class="button outline small" :disabled="loading" @click="run(()=>loadPages(true))">Cargar más páginas</button>
-        <h4 v-if="selected.length">Páginas elegidas</h4>
+        <button v-if="cursor" class="button outline small" :disabled="loading" @click="run(()=>loadPages(true))">{{ t('Cargar más páginas') }}</button>
+        <h4 v-if="selected.length">{{ t('Páginas elegidas') }}</h4>
         <article v-for="page in selected" :key="page.id" class="number-row">
-          <b>{{page.title}}</b><button class="button outline small" :disabled="loading" @click="run(()=>read(page))">Consultar</button>
-          <button class="button outline small" :disabled="loading" @click="run(()=>unpick(page))">Retirar</button>
+          <b>{{page.title}}</b><button class="button outline small" :disabled="loading" @click="run(()=>read(page))">{{ t('Consultar') }}</button>
+          <button class="button outline small" :disabled="loading" @click="run(()=>unpick(page))">{{ t('Retirar') }}</button>
         </article>
         <div v-if="target">
-          <h4>{{target.title}}</h4><p class="notion-text">{{content}}</p>
+          <h4>{{target.title}}</h4><p class="notion-text">{{ t(content) }}</p>
           <form @submit.prevent="run(saveNote)">
-            <label class="field"><span>Nota para {{target.title}}</span><textarea v-model="note" maxlength="1800" required rows="3"/></label>
-            <label class="consent"><input v-model="confirmed" type="checkbox"/> Confirmo guardar la nota en esta página.</label>
-            <button class="button primary small" :disabled="!confirmed || !note.trim() || loading">Guardar nota</button>
+            <label class="field"><span>{{ t('Nota para {page}', { page: target.title }) }}</span><textarea v-model="note" maxlength="1800" required rows="3"/></label>
+            <label class="consent"><input v-model="confirmed" type="checkbox"/> {{ t('Confirmo guardar la nota en esta página.') }}</label>
+            <button class="button primary small" :disabled="!confirmed || !note.trim() || loading">{{ t('Guardar nota') }}</button>
           </form>
         </div>
-        <button class="button outline small" :disabled="loading" @click="run(disconnect)">Desconectar Notion</button>
+        <button class="button outline small" :disabled="loading" @click="run(disconnect)">{{ t('Desconectar Notion') }}</button>
       </template>
     </div>
   </section>
