@@ -106,6 +106,7 @@ const consent = ref(false);
 const tested = ref(false);
 const voiceSearch = ref('');
 let voiceFilters = { search: '', language: '' };
+let voiceSearchTimer: ReturnType<typeof setTimeout> | undefined;
 const voiceLanguage = ref('');
 const voiceLanguages = ref<string[]>([]);
 const previewVariants = ref<Record<string, VoiceLanguage>>({});
@@ -299,7 +300,10 @@ async function openCatalog(view: CatalogView) {
   }
   catalogView.value = view;
   purchaseError.value = '';
-  if (view === 'voices') voiceCatalog.open();
+  if (view === 'voices') {
+    if (voiceSearch.value.trim() !== voiceFilters.search) resetVoices();
+    else voiceCatalog.open();
+  }
   if (view === 'numbers') {
     if (numberCatalog.items.value.some(item => item.expires * 1000 <= Date.now())) void numberCatalog.reset();
     else numberCatalog.open();
@@ -313,6 +317,7 @@ function closeCatalog() {
 }
 
 function afterCatalogClose() {
+  clearTimeout(voiceSearchTimer);
   reviewingVoice.value=false;
   stopSample();
   catalogTrigger?.focus();
@@ -326,17 +331,23 @@ async function openPreview() {
 }
 
 function resetVoices(language = voiceLanguage.value) {
+  clearTimeout(voiceSearchTimer);
+  const search = voiceSearch.value.trim();
+  if (search === voiceFilters.search && language === voiceFilters.language) return;
   voiceLanguage.value = language;
   previewVariants.value = {};
-  voiceFilters = { search: voiceSearch.value.trim(), language };
+  voiceFilters = { search, language };
+  if (catalogBody.value) catalogBody.value.scrollTop = 0;
   stopSample();
   void voiceCatalog.reset();
 }
 
-function clearVoiceFilters() {
-  voiceSearch.value = '';
-  resetVoices('');
-}
+watch(voiceSearch, (search) => {
+  clearTimeout(voiceSearchTimer);
+  stopSample();
+  if (!search.trim()) resetVoices();
+  else voiceSearchTimer = setTimeout(() => resetVoices(), 250);
+});
 
 function applyNumberFilters() {
   numberFilters = { area: area.value, contains: contains.value };
@@ -510,7 +521,7 @@ watch(tab, async value => {
 watch(step, async value => {
   if (value === 4) await run('actions', loadActions);
 });
-onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
+onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer); stopSample(); });
 </script>
 <template>
   <div class="app-shell">
@@ -667,17 +678,13 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                   <button class="button outline small" type="button" :aria-pressed="voiceLanguage==='es'"
                     @click="resetVoices(voiceLanguage==='es'?'':'es')">{{ t('Español') }}</button>
                 </div>
-                <form class="catalog-filters" @submit.prevent="resetVoices()">
+                <div class="catalog-filters voice-filters">
                   <label class="field"><span>{{ t('Idioma') }}</span><select :aria-label="t('Idioma')" :value="voiceLanguage" @change="resetVoices(($event.target as HTMLSelectElement).value)">
                     <option value="">{{ t('Todos los idiomas') }}</option><option value="es">{{ t('Español') }}</option>
                     <option v-for="code in voiceLanguages.filter(code=>code!=='es')" :key="code" :value="code">{{languageName(code)}}</option>
                   </select></label>
                   <label class="field"><span>{{ t('Nombre de voz (opcional)') }}</span><input v-model.trim="voiceSearch" maxlength="120" type="search"/></label>
-                  <div class="inline-actions">
-                    <button class="button outline small" type="submit">{{ t('Aplicar filtros') }}</button>
-                    <button v-if="voiceSearch || voiceLanguage" class="text-link" type="button" @click="clearVoiceFilters">{{ t('Limpiar filtros') }}</button>
-                  </div>
-                </form>
+                </div>
               </template>
               <template v-else-if="catalogView==='numbers'">
                 <p v-if="activeNumber">{{ t('Tu número actual es {number}. Sigue asociado a tu agente al recargar.', { number: phoneDisplay(activeNumber.number) }) }}</p>
@@ -878,6 +885,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
 .catalog-header,.catalog-footer{padding:.9rem 1.15rem}.catalog-header{padding-bottom:0}.catalog-header h2{margin:0}.catalog-header p{font-size:.92rem;margin:.4rem 0}
 .catalog-intro{display:flex;align-items:center;justify-content:space-between;gap:.65rem}.catalog-intro .button{flex:none}
 .catalog-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto;align-items:end;gap:.65rem;margin:.65rem 0}
+.catalog-filters.voice-filters{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
 .catalog-filters.number-filters{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr) auto}
 .catalog-filters .field{margin:0;min-width:0}.catalog-filters .field>span{font-size:.8rem}.catalog-filters :is(input,select){min-width:0;width:100%;font-size:.85rem;padding:.55rem}
 .catalog-body{overflow:auto;overscroll-behavior:contain;min-height:0;padding:.3rem 1.15rem .75rem}
