@@ -13,6 +13,7 @@ Voz Studio reúne asistentes de voz, documentos comerciales editables e integrac
 | Capacidad | Estado |
 | --- | --- |
 | Studio y documentos | Panel publicado. El laboratorio prepara cotizaciones Word y propuestas PowerPoint editables sin comprar un número. |
+| Catálogo visible | 22 integraciones: 8 de Google Workspace y 14 de negocio. Otras 6 se muestran como próximas. Algunas conexiones requieren autorizar o renovar el acceso. |
 | 20 integraciones de negocio | Ocho lecturas trazadas a proveedores reales en Voz Lab; las otras 12 usan datos de prueba o simulaciones. Freshdesk conserva evidencia histórica, con el permiso de API deshabilitado. |
 | Google Workspace | Cinco aplicaciones con evidencia real en un hito aparte. El borrador de Gmail verificado no se envió. |
 | Aprobación y aislamiento | Las propuestas de escritura o envío del catálogo quedan como borradores locales, con `sent=false` y `executed=false`. Las pruebas de un segundo espacio autenticado devuelven `409` sin llamadas al proveedor. |

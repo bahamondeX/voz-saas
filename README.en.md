@@ -13,6 +13,7 @@ Voz Studio brings together voice assistants, editable business documents and wor
 | Capability | Status |
 | --- | --- |
 | Studio and documents | The dashboard is live. The document lab creates editable Word quotes and PowerPoint proposals without buying a phone number. |
+| Visible catalog | 22 integrations: 8 Google Workspace and 14 business apps. 6 more are shown as upcoming. Some connections require authorization or renewal. |
 | 20 business integrations | Eight reads have live provider evidence in Voz Lab; the other 12 use fixtures or simulations. Freshdesk evidence is historical; API permission was disabled again. |
 | Google Workspace | Five apps have separate live evidence. The verified Gmail draft was not sent. |
 | Approval and isolation | Catalog write and send proposals remain local drafts with `sent=false` and `executed=false`. Tests from a second authenticated workspace return `409` without contacting the provider. |
