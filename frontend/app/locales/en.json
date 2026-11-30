@@ -506,5 +506,13 @@
   "{amount} por minuto": "{amount} per minute",
   "Los minutos gratuitos vencen el {date}.": "Free minutes expire on {date}.",
   "Recarga antes del {date} para conservar {number}.": "Top up before {date} to keep {number}.",
-  "Próxima renovación del mismo número: {date}.": "Next renewal for this number: {date}."
+  "Próxima renovación del mismo número: {date}.": "Next renewal for this number: {date}.",
+  "Variante de preescucha": "Preview variant",
+  "Automática": "Automatic",
+  "upcoming.stripe.description": "Look up test invoices and payments.",
+  "upcoming.telegram.description": "Draft follow-up notices for your team.",
+  "upcoming.salesforce.description": "Look up CRM contacts and opportunities.",
+  "upcoming.quickbooks-online.description": "Check invoices and their status.",
+  "upcoming.docusign.description": "Check the status of documents sent for signature.",
+  "upcoming.whatsapp.description": "Draft confirmations and follow-ups."
 }

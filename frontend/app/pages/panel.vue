@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { AudioLines, Bot, Clock3, Wallet, UserRound, Phone, ArrowUpRight, ExternalLink, RefreshCw, LoaderCircle, ShieldCheck, Users, X, Mic, Volume2 } from 'lucide-vue-next';
+import { AudioLines, Bot, Clock3, Wallet, UserRound, Phone, ExternalLink, RefreshCw, LoaderCircle, ShieldCheck, Users, X, Mic, Volume2 } from 'lucide-vue-next';
 import { createAuthClient, type AuthUser } from '@oscarbahamonde/auth/core';
-import { languageLabel, languageName, voiceDescription, type CatalogVoice } from '~/utils/voiceText';
+import { languageLabel, languageName, matchingVoiceVariants, voiceDescription, voicePreviewUrl, type CatalogVoice, type VoiceLanguage } from '~/utils/voiceText';
 import { trapDialogFocus } from '~/utils/dialogFocus';
 
 type Profile = {
@@ -100,6 +100,8 @@ const voiceSearch = ref('');
 let voiceFilters = { search: '', language: '' };
 const voiceLanguage = ref('');
 const voiceLanguages = ref<string[]>([]);
+const previewVariants = ref<Record<string, VoiceLanguage>>({});
+const sampleSource = (voice: CatalogVoice) => voicePreviewUrl(voice, voiceLanguage.value, previewVariants.value[voice.id]);
 const selectedVoice = ref<CatalogVoice>();
 const sample = shallowRef<HTMLAudioElement>();
 const playing = ref('');
@@ -311,6 +313,7 @@ async function openPreview() {
 
 function resetVoices(language = voiceLanguage.value) {
   voiceLanguage.value = language;
+  previewVariants.value = {};
   voiceFilters = { search: voiceSearch.value.trim(), language };
   stopSample();
   void voiceCatalog.reset();
@@ -352,8 +355,9 @@ async function chooseVoice(voice: CatalogVoice) {
 async function listen(voice: CatalogVoice) {
   const sameVoice = playing.value === voice.id;
   stopSample();
-  if (sameVoice || !voice.previewUrl) return;
-  const audio = new Audio(voice.previewUrl);
+  const source = sampleSource(voice);
+  if (sameVoice || !source) return;
+  const audio = new Audio(source);
   sample.value = audio;
   playing.value = voice.id;
   audio.onended = () => { if (sample.value === audio) stopSample(); };
@@ -419,6 +423,13 @@ function goToBalance() {
 }
 
 async function loadActions() { actions.value = (await api<{ actions: Action[] }>('actions')).actions; }
+function disconnectCatalogAccount(id: string) {
+  void run('disconnect', async () => {
+    await api('connections/' + encodeURIComponent(id), { method: 'DELETE' });
+    await load();
+  }, 'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.');
+}
+
 async function approve(id: string) { await api('actions/' + encodeURIComponent(id) + '/execute', { body: { confirm: true, calendarInvite: !separateConfirmation.value[id] } }); await loadActions(); }
 async function reject(id: string) { await api('actions/' + encodeURIComponent(id), { method: 'DELETE' }); await loadActions(); }
 async function refreshCalls() { calls.value = (await api<{ calls: Call[] }>('calls')).calls; }
@@ -600,8 +611,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
             @completed="tested=true"/>
           </div>
           <section v-if="step===3" class="card form-card"><KnowledgeFiles @changed="tested=false"/></section>
-          <VozAppCatalog v-if="step===4" @changed="tested=false"/>
-          <template v-if="tab==='agente' && step===4"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>{{ t('Tu acceso a VOZ') }}</h3><p>{{state.user.googleLinked?t('Tu acceso con Google está vinculado.'):t('Vincula tu cuenta de Google para entrar sin escribir tu contraseña.')}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">{{ t('Vincular acceso con Google') }}</a><span v-else class="status">{{ t('Google vinculado') }}</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>{{ t('Solicitudes para tu aprobación') }}</h3><span class="status pending">{{ t('{count} pendientes', { count: actions.length }) }}</span></div><p>{{ t('Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.') }}</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{ t({meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action] || a.action) }} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?t('Revisión necesaria'):t('Pendiente')}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">{{ t('Para') }}: {{ a.email }}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><label v-if="a.action==='meeting' && a.provider==='calendar' && a.status==='approval'" class="consent"><input type="checkbox" v-model="separateConfirmation[a.id]"/>{{ t('Reservar sin invitar por Calendar. Aprobaré la confirmación por Gmail por separado.') }}</label><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">{{ t('Confirmar y ejecutar') }}</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">{{ t('Descartar') }}</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>{{ t('Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.') }}</p></div><div class="integration-grid"><section v-for="c in state?.connections" :key="c.id" class="card integration-card"><div class="text-between"><BrandLogo :id="c.id === 'calendar' ? 'google-calendar' : c.id"/><span :class="['status',{pending:!c.available}]">{{state.studioSimulation && c.connected?t('Simulación de laboratorio'):c.tokenExpired?t('Autorización por renovar'):c.canPreview?t('Lista para probar'):c.connected?t('Conectado'):c.available?t('Requiere conexión'):t('No disponible aquí')}}</span></div><h3>{{c.name}}</h3><p>{{c.description}}</p><a v-if="c.available&&(!c.connected||c.tokenExpired)" class="button outline full" :href="'/api/v1/oauth/'+c.id+'/start'">{{c.tokenExpired?t('Volver a autorizar'):t('Conectar con')}} {{c.name}} <ArrowUpRight :size="15"/></a><button v-else-if="c.connected" class="button outline full" :disabled="!!busy" @click="run('disconnect',async()=>{await api('connections/'+c.id,{method:'DELETE'});await load();},'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.')">{{ t('Desconectar') }}</button></section></div></template>
+          <VozAppCatalog @disconnect="disconnectCatalogAccount" v-if="step===4" :connections="state.connections" :simulation="state.studioSimulation" @changed="tested=false"/>
+          <template v-if="tab==='agente' && step===4"><section v-if="state?.googleLoginReady" class="card form-card" style="margin-bottom:24px"><div class="text-between"><div><h3>{{ t('Tu acceso a VOZ') }}</h3><p>{{state.user.googleLinked?t('Tu acceso con Google está vinculado.'):t('Vincula tu cuenta de Google para entrar sin escribir tu contraseña.')}}</p></div><a v-if="!state.user.googleLinked" href="/api/v1/oauth/google-link/start" class="button outline">{{ t('Vincular acceso con Google') }}</a><span v-else class="status">{{ t('Google vinculado') }}</span></div></section><section class="card form-card" v-if="actions.length" style="margin-bottom:24px"><div class="card-heading"><h3>{{ t('Solicitudes para tu aprobación') }}</h3><span class="status pending">{{ t('{count} pendientes', { count: actions.length }) }}</span></div><p>{{ t('Revisa los datos antes de enviar el correo, crear la cita o registrar el contacto.') }}</p><article v-for="a in actions" :key="a.id" class="approval-card"><div class="text-between"><b>{{ t({meeting:'Crear cita',email:'Enviar correo',contact:'Crear contacto'}[a.action] || a.action) }} · {{a.provider}}</b><span class="status pending">{{a.status==='executing'?t('Revisión necesaria'):t('Pendiente')}}</span></div><h4>{{a.title||a.name}}</h4><p v-if="a.email">{{ t('Para') }}: {{ a.email }}</p><p v-if="a.start">{{a.start}} → {{a.end}}</p><p style="white-space:pre-wrap">{{a.message}}</p><label v-if="a.action==='meeting' && a.provider==='calendar' && a.status==='approval'" class="consent"><input type="checkbox" v-model="separateConfirmation[a.id]"/>{{ t('Reservar sin invitar por Calendar. Aprobaré la confirmación por Gmail por separado.') }}</label><div class="inline-actions"><button class="button primary small" :disabled="!!busy||a.status!=='approval'" @click="run('approve',async()=>approve(a.id),'Solicitud ejecutada.')">{{ t('Confirmar y ejecutar') }}</button><button class="button outline small" :disabled="!!busy||a.status!=='approval'" @click="run('reject',async()=>reject(a.id),'Solicitud descartada.')">{{ t('Descartar') }}</button></div></article></section><div class="info-strip"><ShieldCheck :size="18"/><p>{{ t('Conecta solo lo que necesitas. El agente puede consultar disponibilidad y preparar solicitudes; tú apruebas las citas, los correos y los contactos antes de ejecutarlos.') }}</p></div></template>
 
           <section v-if="step===4" class="card form-card">
             <h2>{{ t('Permisos del borrador') }}</h2><p>{{ t('La prueba web solo admite consultas. Publica el borrador para cambiar los permisos de las llamadas.') }}</p>
@@ -715,9 +726,18 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); stopSample(); });
                         <ul><li v-for="(entry, i) in voice.languages.slice(1)" :key="i"><span aria-hidden="true">{{languageLabel(entry).flag}}</span> {{languageLabel(entry).text}}</li></ul>
                       </details>
                       <p>{{voiceDescription(voice)}}</p>
+                      <label v-if="matchingVoiceVariants(voice, voiceLanguage).length > 1" class="field">
+                        <span>{{ t('Variante de preescucha') }}</span>
+                        <select v-model="previewVariants[voice.id]" @change="stopSample">
+                          <option :value="undefined">{{ t('Automática') }}</option>
+                          <option v-for="(variant, index) in matchingVoiceVariants(voice, voiceLanguage)" :key="index" :value="variant">
+                            {{ languageLabel(variant).text }}{{ variant.accent && variant.locale ? ' · ' + variant.accent : '' }}
+                          </option>
+                        </select>
+                      </label>
                     </div>
                     <div class="catalog-actions">
-                      <button v-if="voice.previewUrl" class="button outline small" type="button"
+                      <button v-if="sampleSource(voice)" class="button outline small" type="button"
                         :aria-label="t(playing===voice.id?'Detener muestra: {name}':'Escuchar muestra: {name}', { name: voice.name })"
                         @click="listen(voice)">{{playing===voice.id?t('Detener muestra'):t('Escuchar muestra')}}</button>
                       <span v-else class="micro">{{ t('Muestra no disponible') }}</span>

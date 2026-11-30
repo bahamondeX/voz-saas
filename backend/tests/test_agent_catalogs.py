@@ -37,6 +37,9 @@ def test_full_catalog_paginates_filters_secondary_languages_and_preserves_origin
     client = account()
     wid = activate(env)
     choices = [fixture_voice(i) for i in range(22)]
+    choices[20]["verified_languages"].append({
+        "language": "es", "locale": "es-ES", "preview_url": "https://storage.googleapis.com/example/spanish.mp3",
+    })
     exclusion = {"voice_id": "someone-elses-voice", "name": "Excluded"}
     revision = sha256(choices[20]["description"].encode()).hexdigest()
     monkeypatch.setattr(voice_catalog, "TRANSLATIONS", {"voice-20": {revision: "Voz clara."}})
@@ -52,13 +55,14 @@ def test_full_catalog_paginates_filters_secondary_languages_and_preserves_origin
 
     source = respx.get(VOICE_LIST).mock(side_effect=provider)
     first = client.get("/api/v1/voices", params={"language": "fr"}).json()
-    assert first["languages"] == ["en", "fr"] and len(first["voices"]) == 20
+    assert first["languages"] == ["en", "es", "fr"] and len(first["voices"]) == 20
     second = client.get("/api/v1/voices", params={"language": "fr", "cursor": first["nextCursor"]}).json()
     assert second["nextCursor"] is None and [v["id"] for v in second["voices"]] == ["voice-20", "voice-21"]
     choice = second["voices"][0]
     assert choice["name"] == choices[20]["name"]
     assert choice["description"] == "A clear voice." and choice["descriptionEs"] == "Voz clara."
-    assert [(e["language"], e["locale"]) for e in choice["languages"]] == [("en", ""), ("fr", "fr-fr")]
+    assert [(e["language"], e["locale"]) for e in choice["languages"]] == [("en", ""), ("fr", "fr-fr"), ("es", "es-es")]
+    assert choice["languages"][2]["previewUrl"] == "https://storage.googleapis.com/example/spanish.mp3"
     assert client.get("/api/v1/voices", params={"language": "es", "cursor": first["nextCursor"]}).status_code == 400
     assert client.get("/api/v1/voices", params={"search": "original voice 20"}).json()["voices"] == [choice]
     assert source.call_count == 3

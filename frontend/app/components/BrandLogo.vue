@@ -25,7 +25,7 @@ const color = computed(() => brandAccent(props.id));
   transition: box-shadow .35s var(--studio-ease), border-color .35s var(--studio-ease);
 }
 .brand-logo img { display: block; width: 40px; height: 40px; padding: 4px; object-fit: contain; }
-:global(.dark) .brand-logo:is([data-brand="notion"],[data-brand="zendesk"],[data-brand="pipedrive"],[data-brand="linear"]) {
+:global(.dark) .brand-logo:is([data-brand="notion"],[data-brand="zendesk"],[data-brand="pipedrive"],[data-brand="linear"],[data-brand="docusign"],[data-brand="stripe"]) {
   background: #edf4ef;
   border-color: transparent;
 }

@@ -15,6 +15,17 @@ def language_code(value):
     return code if LANGUAGE.fullmatch(code) else ""
 
 
+def preview_url(value):
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    try:
+        parsed = urlsplit(value)
+        return value if parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password else None
+    except ValueError:
+        return None
+
+
 def voice_card(voice):
     labels = voice.get("labels") or {}
     languages = {}
@@ -24,7 +35,11 @@ def voice_card(voice):
             continue
         locale = language_code(item.get("locale"))
         accent = str(item.get("accent") or "").strip()
-        languages[(code, locale, accent.lower())] = {"language": code, "locale": locale, "accent": accent}
+        key = (code, locale, accent.lower())
+        variant = languages.setdefault(key, {"language": code, "locale": locale, "accent": accent})
+        sample = preview_url(item.get("preview_url"))
+        if sample and not variant.get("previewUrl"):
+            variant["previewUrl"] = sample
     primary = language_code(labels.get("language"))
     if primary and not any(item["language"] == primary for item in languages.values()):
         accent = str(labels.get("accent") or "").strip()
@@ -32,7 +47,6 @@ def voice_card(voice):
     entries = sorted(languages.values(), key=lambda item: item["language"] != primary)
     description = str(voice.get("description") or "").strip()
     version = hashlib.sha256(description.encode()).hexdigest() if description else ""
-    sample = voice.get("preview_url") or ""
     return {
         "id": voice["voice_id"],
         "name": voice["name"],
@@ -40,5 +54,5 @@ def voice_card(voice):
         "description": description or None,
         "descriptionEs": TRANSLATIONS.get(voice["voice_id"], {}).get(version),
         "labels": {key: str(labels[key]) for key in ("age", "gender", "descriptive", "use_case") if labels.get(key)},
-        "previewUrl": sample if urlsplit(sample).scheme == "https" else None,
+        "previewUrl": preview_url(voice.get("preview_url")),
     }

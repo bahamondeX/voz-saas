@@ -1,4 +1,4 @@
-export type VoiceLanguage = { language: string; accent?: string; locale?: string };
+export type VoiceLanguage = { language: string; accent?: string; locale?: string; previewUrl?: string | null };
 export type CatalogVoice = {
   id: string;
   name: string;
@@ -57,4 +57,20 @@ export function voiceDescription(voice: CatalogVoice) {
   if (tone) return 'Voz de estilo ' + tone + (use ? ', ' + use : '') + '.';
   if (use) return 'Voz ' + use + '.';
   return 'Escucha la muestra para conocer su tono y ritmo.';
+}
+
+export function matchingVoiceVariants(voice: CatalogVoice, language: string) {
+  if (!language) return [];
+  return voice.languages.filter(variant =>
+    [variant.language, variant.language.split('-')[0], variant.locale].includes(language),
+  );
+}
+
+export function voicePreviewUrl(voice: CatalogVoice, language: string, selected?: VoiceLanguage) {
+  const matches = matchingVoiceVariants(voice, language);
+  const chosen = selected && matches.find(variant =>
+    variant.language === selected.language && variant.locale === selected.locale && variant.accent === selected.accent,
+  );
+  const preferred = chosen || matches.find(variant => variant.previewUrl);
+  return preferred?.previewUrl || voice.previewUrl || null;
 }

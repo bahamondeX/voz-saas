@@ -1,3 +1,4 @@
+import { voicePreviewUrl } from '../app/utils/voiceText.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
@@ -23,8 +24,11 @@ test('all 22 catalog descriptions have a local themed SVG and bilingual copy', (
   assert.equal(ids.length, 22);
   const assets = readdirSync(new URL('../public/brands/', import.meta.url))
     .filter((file) => file.endsWith('.svg')).map((file) => file.slice(0, -4)).sort();
-  assert.deepEqual(assets, ids);
-  for (const id of ids) {
+  const upcoming = Object.keys(es).filter(key => key.startsWith('upcoming.') && key.endsWith('.description'))
+    .map(key => key.split('.')[1]).sort();
+  assert.deepEqual(upcoming, ['docusign', 'quickbooks-online', 'salesforce', 'stripe', 'telegram', 'whatsapp']);
+  assert.deepEqual(assets, [...ids, ...upcoming].sort());
+  for (const id of [...ids, ...upcoming]) {
     const svg = readFileSync(new URL(`../public/brands/${id}.svg`, import.meta.url), 'utf8');
     assert.match(svg, /<svg\b[^>]*\bviewBox=/);
     assert.match(brandAccent(id), /^#[\da-f]{6}$/i);
@@ -56,4 +60,16 @@ test('Studio text, controls and focus colors meet AA in both themes', () => {
       assert.ok(ratio >= minimum, `${selector} ${foreground}/${background}: ${ratio.toFixed(2)} < ${minimum}`);
     }
   }
+});
+
+test('Voice preview selects a matching verified variant and falls back to the root sample', () => {
+  const spanish = { language: 'es', locale: 'es-es', previewUrl: 'https://example.test/es.mp3' };
+  const withoutSample = { language: 'es', locale: 'es-mx' };
+  const voice = { id: 'fixture', name: 'Matilda', previewUrl: 'https://example.test/root.mp3',
+    languages: [withoutSample, spanish] };
+  assert.equal(voicePreviewUrl(voice, 'es'), spanish.previewUrl);
+  assert.equal(voicePreviewUrl(voice, ''), voice.previewUrl);
+  assert.equal(voicePreviewUrl({ ...voice, languages: [withoutSample] }, 'es'), voice.previewUrl);
+  assert.equal(voicePreviewUrl(voice, 'es', { ...withoutSample }), voice.previewUrl);
+  assert.equal(voicePreviewUrl(voice, 'es-es'), spanish.previewUrl);
 });

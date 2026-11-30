@@ -11,6 +11,23 @@ type Integration = {
   operations: Tool[]; auth: 'oauth' | 'token'; connectUrl: string | null; connected: boolean;
   selected: string[]; scope: string; proof: boolean;
 };
+type AccountConnection = { id: string; available: boolean; connected: boolean; tokenExpired?: boolean };
+const props = defineProps<{ connections?: AccountConnection[]; simulation?: boolean }>();
+function accountConnection(id: string) {
+  const provider = id === 'google-calendar' ? 'calendar' : id;
+  return props.connections?.find(item => item.id === provider);
+}
+function connectionStatus(app: Integration) {
+  const account = accountConnection(app.id);
+  if (account?.tokenExpired) return 'Autorización por renovar';
+  if (app.connected || account?.connected) return props.simulation ? 'Simulación de laboratorio' : 'Conectada';
+  return 'Disponible';
+}
+function connectionUrl(app: Integration) {
+  const account = accountConnection(app.id);
+  return app.connectUrl || (account?.available && (!account.connected || account.tokenExpired)
+    ? '/api/v1/oauth/' + account.id + '/start' : null);
+}
 type Catalog = {
   workspace: string; agent: { id: string; name: string };
   apps: Integration[]; upcoming: [string, string, string][];
@@ -18,7 +35,7 @@ type Catalog = {
 
 const { t } = useStudioPreferences();
 const searchInput = ref<HTMLInputElement>();
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{ changed: []; disconnect: [id: string] }>();
 const data = ref<Catalog>();
 const loading = ref(true);
 const busy = ref(false);
@@ -67,7 +84,7 @@ function matches(group: string, text: string) {
 const filtered = computed(() => (data.value?.apps ?? []).filter(app =>
   matches(app.category, [app.name, app.category, app.resourceLabel, integrationDescription(app), t(app.category), t(app.resourceLabel), ...app.operations.flatMap(tool => [tool.name, t(tool.name)])].join(' ')),
 ));
-const upcoming = computed(() => (data.value?.upcoming ?? []).filter(([, name, group]) => matches(group, name)));
+const upcoming = computed(() => (data.value?.upcoming ?? []).filter(([id, name, group]) => matches(group, name + ' ' + t(`upcoming.${id}.description`))));
 const displayUpcoming = computed(() => showUpcoming.value || !!query.value);
 const isEmpty = computed(() => !filtered.value.length && !(displayUpcoming.value && upcoming.value.length));
 
@@ -112,9 +129,10 @@ function go(next: number) {
   nextTick(() => title.value?.focus());
 }
 function authorize(app: Integration) {
-  if (!app.connectUrl) return;
+  const url = connectionUrl(app);
+  if (!url) return;
   sessionStorage.setItem('voz:integration-oauth', app.id);
-  window.location.assign(app.connectUrl);
+  window.location.assign(url);
 }
 async function refreshSelected() {
   const id = selected.value?.id;
@@ -215,7 +233,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
         <button v-for="(app, index) in filtered" :style="{ '--stagger': Math.min(index, 7) * 20 + 'ms' }" :key="app.id" class="app-card" type="button" @click="open(app, $event)">
           <span class="card-top">
             <BrandLogo :id="app.id"/>
-            <span class="badge" :class="{ connected: app.connected }">{{ app.connected ? t('Conectada') : t('Disponible') }}</span>
+            <span class="badge" :class="{ connected: connectionStatus(app) === 'Conectada' }">{{ t(connectionStatus(app)) }}</span>
           </span>
           <span class="card-copy"><strong>{{ app.name }}</strong><span>{{ integrationDescription(app) }}</span></span>
           <span class="card-bottom">
@@ -227,11 +245,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
       <details v-if="upcoming.length" class="upcoming" :open="displayUpcoming" @toggle="showUpcoming = ($event.target as HTMLDetailsElement).open">
         <summary>{{ t('Próximamente') }}</summary>
         <div class="app-grid">
-          <article v-for="[id, name, group] in upcoming" :key="id" class="app-card upcoming-card">
+          <article v-for="[id, name] in upcoming" :key="id" class="app-card upcoming-card">
             <span class="card-top">
+              <BrandLogo :id="id"/>
               <span class="badge">{{ t('Próximamente') }}</span>
             </span>
-            <strong>{{ name }}</strong><small>{{ t(group) }}</small>
+            <span class="card-copy"><strong>{{ name }}</strong><span>{{ t(`upcoming.${id}.description`) }}</span></span>
           </article>
         </div>
       </details>
@@ -243,7 +262,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
         <header class="dialog-header" :style="{ '--brand': brandAccent(selected.id) }">
           <BrandLogo :id="selected.id"/>
           <div>
-            <span class="badge" :class="{ connected: selected.connected }">{{ selected.connected ? t('Conectada') : t('Disponible') }}</span>
+            <span class="badge" :class="{ connected: connectionStatus(selected) === 'Conectada' }">{{ t(connectionStatus(selected)) }}</span>
             <h2 id="integration-detail-title" ref="title" tabindex="-1">{{ selected.name }}</h2>
             <p>{{ integrationDescription(selected) }}</p>
           </div>
@@ -275,7 +294,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
             <p v-if="selected.category === 'Google Workspace'">{{ t('Studio usa el permiso de Google para esta operación. La autorización es compartida entre las herramientas habilitadas del laboratorio.') }}</p>
             <p v-else>{{ t('Usa una credencial de solo lectura del proveedor vinculada en el laboratorio local.') }}</p>
             <p class="scope"><span>{{ t(selected.scope) }}</span></p>
-            <button v-if="selected.connectUrl" type="button" class="button outline" @click="authorize(selected)">{{ t('Autorizar con {provider}', { provider: selected.category === 'Google Workspace' ? 'Google' : selected.name }) }}</button>
+            <button v-if="accountConnection(selected.id)?.connected" type="button" class="button outline" @click="emit('disconnect', accountConnection(selected.id)!.id); dialog?.close()">{{ t('Desconectar') }}</button>
+            <button v-if="connectionUrl(selected)" type="button" class="button outline" @click="authorize(selected)">{{ accountConnection(selected.id)?.tokenExpired ? t('Volver a autorizar') : t('Autorizar con {provider}', { provider: selected.category === 'Google Workspace' ? 'Google' : selected.name }) }}</button>
             <label v-if="selected.auth === 'token' && selected.resources.length" class="field"><span>{{ t('Token de solo lectura (opcional)') }}</span>
               <input v-model="token" type="password" maxlength="4096" autocomplete="off">
               <small>{{ t('Obtén el token en la configuración de API de {provider}. Si lo dejas vacío, Studio usa la credencial vinculada.', { provider: selected.name }) }}</small>
@@ -332,7 +352,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
         <footer class="dialog-footer">
           <button v-if="step" type="button" class="button outline" :disabled="busy" @click="go(step - 1)"><ArrowLeft :size="16" aria-hidden="true"/>{{ t('Atrás') }}</button>
           <button v-if="!step" type="button" class="button primary" @click="go(1)">
-            {{ selected.connected ? t('Gestionar conexión') : t('Añadir integración') }} <ArrowRight :size="17" aria-hidden="true"/>
+            {{ connectionStatus(selected) !== 'Disponible' ? t('Gestionar conexión') : t('Añadir integración') }} <ArrowRight :size="17" aria-hidden="true"/>
           </button>
           <button v-else-if="step < 4" type="button" class="button primary"
             :disabled="busy || (step === 1 && (!selected.resources.length || (selected.proof && !proof))) || (step === 2 && !resource) || (step === 3 && !verification)"
