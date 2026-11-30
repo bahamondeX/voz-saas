@@ -1,15 +1,139 @@
 <script setup lang="ts">
-import { AudioLines, ArrowUpRight, ArrowRight, Phone, Check, CalendarDays, Mail, Users, MessageSquare, ShieldCheck, FileText, Presentation } from 'lucide-vue-next';
+import { AudioLines, ArrowUpRight, Bot, CalendarDays, FileText, Mic, Phone, ShieldCheck } from 'lucide-vue-next';
+const { locale } = useStudioPreferences();
+const en = computed(() => locale.value === 'en');
+const steps = [
+  { icon: Bot, es: ['Configura', 'Elige la voz y define el saludo, los horarios y las instrucciones.'], en: ['Configure', 'Choose a voice and set the greeting, hours and instructions.'] },
+  { icon: Mic, es: ['Prueba', 'Habla con tu borrador en el navegador antes de publicar.'], en: ['Test', 'Talk to your draft in the browser before publishing.'] },
+  { icon: Phone, es: ['Activa', 'Revisa los permisos y publica cuando tengas un número activo.'], en: ['Activate', 'Review permissions and publish when you have an active number.'] },
+];
 </script>
+
 <template>
-<div class="landing">
-  <nav class="landing-nav"><NuxtLink to="/" class="wordmark"><AudioLines :size="28"/>voz<i>•</i></NuxtLink><div class="nav-links"><a href="#como-funciona">Cómo funciona</a><a href="#herramientas">Herramientas</a><NuxtLink to="/guia">Guía de inicio</NuxtLink></div><NuxtLink to="/acceder" class="button outline">Mi espacio <ArrowUpRight :size="15"/></NuxtLink></nav>
-  <section class="landing-hero"><div class="hero-copy"><p class="eyebrow"><span class="live-dot"/> UNA VOZ PARA CADA OPORTUNIDAD</p><h1>Tu negocio,<br/>siempre <em>en línea.</em></h1><p class="lead">Crea un asistente que atiende llamadas con la voz y la información de tu negocio. Pruébalo desde la web sin tarjeta.</p><div class="hero-buttons"><NuxtLink to="/acceder?probar=1" class="button primary">Probar gratis</NuxtLink></div><p class="micro"><Check :size="13"/> Voz y número en un solo lugar <span>·</span> Tú eliges qué conectar</p></div>
-  <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"/><div class="orbit orbit-two"/><div class="voice-sphere"><AudioLines :size="100" :stroke-width="1"/></div><div class="call-chip"><span class="call-icon"><Phone :size="18"/></span><div><b>Una oportunidad está llamando</b><small>Tu asistente está aquí para atender.</small></div><span class="bars"><i/><i/><i/><i/><i/></span></div><div class="message-card"><span class="demo-tag">ASÍ PODRÍA SONAR</span><p>“Hola, soy el asistente virtual de tu negocio. ¿Cómo puedo ayudarte?”</p><span class="micro"><span class="live-dot"/> Claro, cercano y siempre atento.</span></div></div></section>
-  <div class="platform-strip"><span>DISEÑADO PARA CONECTAR</span><b>Tu voz <small>Una atención cercana</small></b><b>Tu número <small>Un punto de contacto</small></b><b>Tu negocio <small>Información a la mano</small></b></div>
-  <section id="como-funciona" class="section-pad"><div class="section-head"><div><p class="eyebrow">SIMPLE DESDE EL PRIMER HOLA</p><h2>De una llamada<br/>a una buena oportunidad.</h2></div><p>Tú conoces tu negocio. Tu asistente aprende de ti y te ayuda a estar presente en cada conversación.</p></div><div class="steps-grid"><article><span class="step-num">01</span><h3>Dale una identidad.</h3><p>Elige su voz, su saludo y cómo quieres que represente a tu negocio.</p></article><article><span class="step-num">02</span><h3>Cuéntale lo importante.</h3><p>Comparte tus servicios, horarios y respuestas para que atienda con contexto.</p></article><article><span class="step-num">03</span><h3>Haz tu primera llamada.</h3><p>Elige un número disponible, escucha al asistente y ajusta los detalles.</p></article></div></section>
-  <section id="herramientas" class="section-pad tools-section"><div class="section-head"><div><p class="eyebrow">TU NEGOCIO, CONECTADO</p><h2>Más que contestar.<br/>Ayudarte a avanzar.</h2></div><p>Empieza con documentos descargables. Para automatizar correo, agenda y archivos, autoriza tus propias cuentas y revisa los permisos.</p></div><div class="tool-preview-grid"><article><FileText :size="25"/><h3>Una cotización concreta.</h3><p>Define conceptos, precios en soles e impuestos. Descarga un borrador Word editable para revisarlo.</p><span class="status">Disponible con tu cuenta</span></article><article><Presentation :size="25"/><h3>Tu propuesta, presentable.</h3><p>Genera un PowerPoint editable y prepara tus archivos con el kit Excel de la Academia.</p><span class="status">Sin conectar Microsoft</span></article><article><CalendarDays :size="25"/><h3>Tu agenda, a la mano.</h3><p>Conecta el calendario para dar el siguiente paso con una cita.</p><span class="status pending">Activación por VOZ</span></article><article><Mail :size="25"/><h3>El siguiente contacto.</h3><p>Autoriza tu correo para preparar el seguimiento de cada oportunidad.</p><span class="status pending">Activación por VOZ</span></article><article><Users :size="25"/><h3>Cada persona cuenta.</h3><p>Reúne los datos y motivos de contacto en tu espacio de trabajo.</p><span class="status">Captura de contactos</span></article><article><MessageSquare :size="25"/><h3>El mensaje correcto.</h3><p>Consulta tus conversaciones y encuentra lo que necesita tu atención.</p><span class="status">Historial del asistente</span></article></div></section>
-  <section id="empezar" class="section-pad pilot-section"><div><p class="eyebrow">EMPIEZA CON UNA CONVERSACIÓN</p><h2>Pequeños comienzos.<br/>Grandes posibilidades.</h2><p>Profesionales, servicios técnicos, eventos o equipos. Una misma plataforma que se adapta a lo que haces.</p><NuxtLink to="/guia" class="button cream">Explorar VOZ</NuxtLink></div><div class="pilot-list"><p><Check :size="17"/> Configura todo desde tu panel.</p><p><Check :size="17"/> Usa el servicio de voz de VOZ.</p><p><Check :size="17"/> Conecta herramientas con tu consentimiento.</p><p><ShieldCheck :size="17"/> Tú decides los permisos de tu asistente.</p><small>Disponibilidad de números según inventario. El piloto utiliza números de Estados Unidos; las llamadas desde Perú pueden generar cargos de larga distancia.</small></div></section>
-  <footer class="landing-footer"><NuxtLink to="/" class="wordmark"><AudioLines :size="23"/>voz<i>•</i></NuxtLink><div class="brochure-links" aria-label="Documentación de VOZ"><a href="/VOZ-Technical-Datasheet-ES.pdf" target="_blank" rel="noopener">Ficha técnica · PDF ES</a><a href="/VOZ-Technical-Datasheet-EN.pdf" target="_blank" rel="noopener">Technical datasheet · PDF EN</a></div><a href="https://www.linkedin.com/in/obahamondem/" target="_blank" rel="noopener noreferrer">Developed by Oscar Bahamonde</a></footer>
-</div>
+  <div class="voz-home">
+    <header class="home-header home-width">
+      <NuxtLink class="home-logo" to="/" aria-label="VOZ"><AudioLines :size="26" aria-hidden="true"/>voz<span>.</span></NuxtLink>
+      <nav :aria-label="en ? 'Main navigation' : 'Navegación principal'">
+        <a href="#como-funciona">{{ en ? 'How it works' : 'Cómo funciona' }}</a>
+        <a href="#herramientas">{{ en ? 'Integrations' : 'Integraciones' }}</a>
+        <NuxtLink to="/guia">{{ en ? 'Quickstart' : 'Guía de inicio' }}</NuxtLink>
+      </nav>
+      <div class="home-actions"><StudioPreferences/><NuxtLink class="home-button" to="/acceder">{{ en ? 'My workspace' : 'Mi espacio' }}</NuxtLink></div>
+    </header>
+
+    <main class="home-width">
+      <section class="home-hero">
+        <div class="home-copy">
+          <h1>{{ en ? 'A voice agent' : 'Un agente de voz' }} <span>{{ en ? 'for your business.' : 'para tu negocio.' }}</span></h1>
+          <p>{{ en ? 'Answer calls, check availability and prepare follow-ups with your business information. Build your agent in Voz Studio and try it in your browser.' : 'Atiende llamadas, consulta disponibilidad y prepara seguimientos con la información de tu negocio. Configura tu agente en Voz Studio y pruébalo desde el navegador.' }}</p>
+          <div class="home-ctas">
+            <NuxtLink class="home-button home-primary" to="/acceder?probar=1"><Mic :size="18" aria-hidden="true"/>{{ en ? 'Try your agent' : 'Probar mi agente' }}</NuxtLink>
+            <a class="home-button" href="#como-funciona">{{ en ? 'How it works' : 'Cómo funciona' }}</a>
+          </div>
+          <small>{{ en ? 'Browser test · No card needed' : 'Prueba web · Sin tarjeta' }}</small>
+        </div>
+
+        <figure class="product-example">
+          <div class="product-shell">
+            <div class="product-sidebar" aria-hidden="true"><AudioLines :size="23"/><Bot :size="19"/><CalendarDays :size="19"/><FileText :size="19"/></div>
+            <div class="product-main">
+              <div class="product-top"><strong>Voz Studio</strong><span>{{ en ? 'Example' : 'Ejemplo' }}</span></div>
+              <div class="product-body">
+                <div class="product-title"><h2>{{ en ? 'Reception' : 'Recepción' }}</h2><span>{{ en ? 'Draft' : 'Borrador' }}</span></div>
+                <div class="product-tabs" aria-hidden="true"><span v-for="(step, index) in steps" :key="step.es[0]" :class="{ selected: index === 1 }">{{ (en ? step.en : step.es)[0] }}</span></div>
+                <div class="product-test">
+                  <div><Mic :size="17" aria-hidden="true"/><strong>{{ en ? 'Web test' : 'Prueba web' }}</strong></div>
+                  <div class="product-wave" aria-hidden="true"><AudioLines :size="34"/></div>
+                  <p><b>{{ en ? 'Caller' : 'Cliente' }}</b>{{ en ? 'Do you have time on Thursday?' : '¿Tienen un horario libre el jueves?' }}</p>
+                  <p><b>{{ en ? 'Agent' : 'Agente' }}</b>{{ en ? 'I found an opening at 10:00 a.m.' : 'Encontré un horario a las 10:00.' }}</p>
+                  <div class="product-tool"><BrandLogo id="google-calendar"/>{{ en ? 'Calendar · Simulated availability' : 'Calendar · Disponibilidad simulada' }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </figure>
+      </section>
+
+      <section id="como-funciona" class="home-section">
+        <h2>{{ en ? 'From draft to first call' : 'Del borrador a la primera llamada' }}</h2>
+        <div class="home-grid">
+          <article v-for="step in steps" :key="step.es[0]"><component :is="step.icon" :size="22" aria-hidden="true"/><h3>{{ (en ? step.en : step.es)[0] }}</h3><p>{{ (en ? step.en : step.es)[1] }}</p></article>
+        </div>
+      </section>
+
+      <section id="herramientas" class="home-section">
+        <h2>{{ en ? 'Tools for each conversation' : 'Herramientas para cada conversación' }}</h2>
+        <div class="home-grid">
+          <article><BrandLogo id="google-calendar"/><h3>Google Calendar</h3><p>{{ en ? 'Check availability on the calendar you authorize.' : 'Consulta disponibilidad en el calendario que autorices.' }}</p></article>
+          <article><BrandLogo id="gmail"/><h3>Gmail</h3><p>{{ en ? 'Prepare a follow-up for your review.' : 'Prepara un seguimiento para tu revisión.' }}</p></article>
+          <article><BrandLogo id="google-drive"/><h3>Google Drive</h3><p>{{ en ? 'Find records in the folder you authorize.' : 'Busca registros en la carpeta que autorices.' }}</p></article>
+        </div>
+      </section>
+      <section id="empezar" class="home-next">
+        <div><h2>{{ en ? 'Try your agent in the browser' : 'Prueba tu agente desde el navegador' }}</h2><p><ShieldCheck :size="18" aria-hidden="true"/>{{ en ? 'You choose which permissions to grant.' : 'Tú eliges qué permisos conceder.' }}</p></div>
+        <NuxtLink class="home-button home-primary" to="/acceder?probar=1">{{ en ? 'Open Voz Studio' : 'Abrir Voz Studio' }} <ArrowUpRight :size="16" aria-hidden="true"/></NuxtLink>
+      </section>
+    </main>
+    <footer class="home-footer home-width">
+      <NuxtLink class="home-logo" to="/" aria-label="VOZ"><AudioLines :size="22" aria-hidden="true"/>voz<span>.</span></NuxtLink>
+      <NuxtLink to="/guia">{{ en ? 'Quickstart' : 'Guía de inicio' }}</NuxtLink>
+      <a href="/VOZ-Technical-Datasheet-ES.pdf">Ficha técnica · ES</a>
+      <a href="/VOZ-Technical-Datasheet-EN.pdf">Technical datasheet · EN</a>
+    </footer>
+  </div>
 </template>
+
+<style scoped>
+.voz-home{background:var(--studio-canvas);color:var(--studio-text);min-height:100vh}
+.home-width{width:min(100% - 3rem,76rem);margin-inline:auto}
+.home-header,.home-footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:1rem}
+.home-header{border-bottom:1px solid var(--studio-line)}
+.home-header nav,.home-actions,.home-ctas{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.home-header nav{gap:1.5rem}
+.home-header nav a,.home-footer a:not(.home-logo){color:var(--studio-muted);font-size:.875rem}
+.home-logo{display:inline-flex;align-items:center;gap:.35rem;color:var(--studio-text);font-size:1.65rem;font-weight:800;letter-spacing:-.075em}
+.home-logo span,.home-logo svg{color:var(--studio-accent)}
+.home-button{display:inline-flex;align-items:center;justify-content:center;gap:.55rem;padding:.7rem .95rem;min-height:42px;border:1px solid var(--studio-line);border-radius:.65rem;background:var(--studio-card);color:var(--studio-text);font-size:.875rem;font-weight:700;transition:background .2s,transform .2s}
+.home-button:hover{background:var(--studio-raised);transform:translateY(-1px)}
+.home-primary,.home-primary:hover{background:var(--studio-accent);color:var(--studio-on-accent);border-color:transparent}
+.voz-home :deep(:is(a,button):focus-visible){outline:2px solid var(--studio-focus);outline-offset:3px}
+.home-hero{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);align-items:center;gap:clamp(2rem,5vw,5rem);padding-block:clamp(3rem,7vw,7rem)}
+.home-hero h1{font-size:clamp(2.65rem,5.4vw,5.25rem);line-height:1.01;letter-spacing:-.073em;font-weight:750}
+.home-hero h1 span{display:block;color:var(--studio-accent)}
+.home-copy > p{color:var(--studio-muted);font-size:clamp(1rem,1.45vw,1.17rem);max-width:35rem;margin-block:1.45rem;line-height:1.65}
+.home-copy > small{display:block;color:var(--studio-muted);margin-top:1rem;font-size:.83rem}
+.product-example{margin:0;min-width:0;padding:clamp(.65rem,2.2vw,1.7rem);border-radius:1.25rem;border:1px solid var(--studio-line);background:radial-gradient(ellipse at top right,var(--studio-soft),var(--studio-raised) 74%)}
+.product-shell{display:grid;grid-template-columns:3.2rem 1fr;overflow:hidden;border-radius:.9rem;border:1px solid var(--studio-line);box-shadow:var(--studio-shadow);background:var(--studio-canvas)}
+.product-sidebar{background:var(--studio-sidebar);color:#c4d7cc;display:flex;flex-direction:column;align-items:center;gap:1.4rem;padding-top:1rem}
+.product-main{min-width:0}
+.product-top,.product-title,.product-test>div:first-child,.product-tool{display:flex;align-items:center;gap:.5rem}
+.product-top,.product-title{justify-content:space-between}
+.product-top{padding:.8rem 1rem;background:var(--studio-card);border-bottom:1px solid var(--studio-line)}
+.product-top span,.product-title span{color:var(--studio-muted);font-size:.75rem}
+.product-body{padding:clamp(.7rem,2.4vw,1.4rem)}
+.product-title h2{font-size:1.32rem;letter-spacing:-.04em}
+.product-tabs{display:flex;gap:2px;margin-block:.7rem;padding:.2rem;border:1px solid var(--studio-line);border-radius:.55rem;background:var(--studio-raised);width:max-content;max-width:100%}
+.product-tabs span{padding:.32rem .48rem;color:var(--studio-muted);font-size:.72rem}
+.product-tabs .selected{background:var(--studio-card);color:var(--studio-text);border-bottom:2px solid var(--studio-accent);border-radius:.35rem}
+.product-test{background:var(--studio-card);border:1px solid var(--studio-line);border-radius:.65rem;padding:.8rem 1rem;font-size:.83rem}
+.product-wave{display:grid;place-items:center;color:var(--studio-accent);background:var(--studio-soft);border-radius:.45rem;margin-top:.65rem;min-height:2.6rem}
+.product-test p{margin-top:.65rem;line-height:1.45;color:var(--studio-muted)}
+.product-test b{display:inline-block;font-weight:700;margin-right:.6rem;color:var(--studio-text)}
+.product-tool{border-top:1px solid var(--studio-line);margin-top:.65rem;padding-top:.55rem;font-size:.75rem;color:var(--studio-muted)}
+.product-tool :deep(.brand-logo){width:1.5rem;height:1.5rem;border-radius:.3rem}
+.product-tool :deep(img){width:100%;height:100%;padding:2px}
+.home-section{border-top:1px solid var(--studio-line);padding-block:clamp(2rem,5vw,4.5rem)}
+.home-section h2,.home-next h2{font-size:clamp(1.6rem,3vw,2.6rem);letter-spacing:-.05em;line-height:1.12}
+.home-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin-top:1.3rem}
+.home-grid article{padding:1.25rem;background:var(--studio-card);border:1px solid var(--studio-line);border-radius:.9rem}
+.home-grid article>svg,.home-next svg{color:var(--studio-accent)}
+.home-grid h3{margin:.7rem 0 .3rem;font-size:1.05rem}
+.home-grid p,.home-next p{color:var(--studio-muted);line-height:1.55}
+.home-next{display:flex;align-items:center;justify-content:space-between;gap:1.25rem;padding:clamp(1.2rem,3vw,2.4rem);margin-bottom:2rem;border-radius:1rem;border:1px solid var(--studio-line);background:var(--studio-soft)}
+.home-next p{display:flex;align-items:center;gap:.45rem;margin-top:.6rem}
+.home-next .home-primary svg{color:inherit}
+.home-footer{border-top:1px solid var(--studio-line);justify-content:start;flex-wrap:wrap;padding-block:1.4rem}
+@media(max-width:850px){.home-header nav{display:none}.home-hero{grid-template-columns:minmax(0,1fr);gap:1.7rem}.product-example{max-width:38rem}}
+@media(max-width:560px){.home-width{width:calc(100% - 2rem)}.home-grid{grid-template-columns:1fr}.home-next{align-items:start;flex-direction:column}.home-actions{gap:.35rem}.home-actions .home-button{padding-inline:.55rem;font-size:.75rem}.home-header{gap:.45rem}.product-shell{grid-template-columns:2.45rem 1fr}}
+@media(prefers-reduced-motion:reduce){.voz-home :deep(*){animation-duration:.01ms!important;transition-duration:.01ms!important}.home-button:hover{transform:none}}
+</style>
