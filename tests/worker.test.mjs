@@ -11,6 +11,27 @@ test('Vue assets and private route shell are served',async()=>{
   }
   assert.equal((await worker.fetch(new Request('https://voz.test/missing'),{})).status,404);
 });
+test('public pages contain rendered content and private routes are excluded from indexing', async () => {
+  for (const [path, title] of [['/', 'Un agente de voz'], ['/guia', 'De una conversación']]) {
+    const page = await worker.fetch(new Request('https://voz.test' + path), {});
+    assert.equal(page.headers.get('x-robots-tag'), null);
+    const html = await page.text();
+    assert.ok(html.includes(title));
+    assert.ok(html.includes('rel="canonical" href="https://voz.oscarbahamonde.com' + path + '"'));
+  }
+  for (const path of ['/panel', '/acceder', '/auth/session', '/api/v1/state']) {
+    const page = await worker.fetch(new Request('https://voz.test' + path), {});
+    assert.equal(page.headers.get('x-robots-tag'), 'noindex, nofollow');
+  }
+  const robots = await worker.fetch(new Request('https://voz.test/robots.txt'), {});
+  assert.match(await robots.text(), /Sitemap: https:\/\/voz.oscarbahamonde.com\/sitemap.xml/);
+  const sitemap = await worker.fetch(new Request('https://voz.test/sitemap.xml'), {});
+  assert.match(sitemap.headers.get('content-type'), /^application\/xml/);
+  assert.deepEqual([...((await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g))].map(match => match[1]),
+    ['https://voz.oscarbahamonde.com/', 'https://voz.oscarbahamonde.com/guia']);
+  const llms = await worker.fetch(new Request('https://voz.test/llms.txt'), {});
+  assert.match(await llms.text(), /^# Voz Studio/);
+});
 test('an unconfigured or insecure backend fails closed',async()=>{
   for(const env of [{},{VOZ_API_ORIGIN:'http://localhost:8000'},{VOZ_API_ORIGIN:'https://user:pass@example.com'}]){
     const r=await worker.fetch(new Request('https://voz.test/api/v1/state'),env);

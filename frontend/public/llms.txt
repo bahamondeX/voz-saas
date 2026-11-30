@@ -1,0 +1,15 @@
+# Voz Studio
+
+> Plataforma para configurar y probar agentes de voz que atienden llamadas, consultan información autorizada y preparan seguimientos.
+
+Configura la voz, el saludo, las instrucciones y los documentos del agente. Prueba el borrador desde el navegador. Para atender llamadas, publica el agente cuando haya un número activo. Las acciones con efecto externo dependen de los permisos del espacio y de su flujo de aprobación.
+
+## Páginas públicas
+
+- [Voz Studio](https://voz.oscarbahamonde.com/): producto, recorrido de configuración y ejemplos de integraciones.
+- [Guía de inicio](https://voz.oscarbahamonde.com/guia): requisitos, documentos y pasos para probar el producto.
+
+## Optional
+
+- [Ficha técnica en español](https://voz.oscarbahamonde.com/VOZ-Technical-Datasheet-ES.pdf): capacidades y contexto técnico.
+- [Technical datasheet in English](https://voz.oscarbahamonde.com/VOZ-Technical-Datasheet-EN.pdf): English product and technical overview.

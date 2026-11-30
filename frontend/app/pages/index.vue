@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { AudioLines, ArrowUpRight, Bot, CalendarDays, FileText, Mic, Phone, ShieldCheck } from 'lucide-vue-next';
+useHead({ link: [{ rel: 'canonical', href: 'https://voz.oscarbahamonde.com/' }] });
+useSeoMeta({ title: 'Voz Studio · Agentes de voz para negocios', description: 'Configura un agente de voz para atender llamadas, consultar disponibilidad y preparar seguimientos. Pruébalo en el navegador.' });
 const { locale } = useStudioPreferences();
 const en = computed(() => locale.value === 'en');
 const waveform = [.24, .48, .32, .72, .52, .88, .62, 1, .72, .43, .62, .34, .48, .24];
@@ -19,7 +21,7 @@ const steps = [
         <a href="#herramientas">{{ en ? 'Integrations' : 'Integraciones' }}</a>
         <NuxtLink to="/guia">{{ en ? 'Quickstart' : 'Guía de inicio' }}</NuxtLink>
       </nav>
-      <div class="home-actions"><StudioPreferences/><NuxtLink class="home-button" to="/acceder">{{ en ? 'My workspace' : 'Mi espacio' }}</NuxtLink></div>
+      <div class="home-actions"><StudioPreferences/><NuxtLink no-prefetch class="home-button" to="/acceder">{{ en ? 'My workspace' : 'Mi espacio' }}</NuxtLink></div>
     </header>
 
     <main class="home-width">
@@ -28,7 +30,7 @@ const steps = [
           <h1>{{ en ? 'A voice agent' : 'Un agente de voz' }} <span>{{ en ? 'for your business.' : 'para tu negocio.' }}</span></h1>
           <p>{{ en ? 'Answer calls, check availability and prepare follow-ups with your business information. Build your agent in Voz Studio and try it in your browser.' : 'Atiende llamadas, consulta disponibilidad y prepara seguimientos con la información de tu negocio. Configura tu agente en Voz Studio y pruébalo desde el navegador.' }}</p>
           <div class="home-ctas">
-            <NuxtLink class="home-button home-primary" to="/acceder?probar=1"><Mic :size="18" aria-hidden="true"/>{{ en ? 'Try your agent' : 'Probar mi agente' }}</NuxtLink>
+            <NuxtLink no-prefetch class="home-button home-primary" to="/acceder?probar=1"><Mic :size="18" aria-hidden="true"/>{{ en ? 'Try your agent' : 'Probar mi agente' }}</NuxtLink>
             <a class="home-button" href="#como-funciona">{{ en ? 'How it works' : 'Cómo funciona' }}</a>
           </div>
           <small>{{ en ? 'Browser test · No card needed' : 'Prueba web · Sin tarjeta' }}</small>
@@ -75,7 +77,7 @@ const steps = [
       </section>
       <section id="empezar" class="home-next">
         <div><h2>{{ en ? 'Try your agent in the browser' : 'Prueba tu agente desde el navegador' }}</h2><p><ShieldCheck :size="18" aria-hidden="true"/>{{ en ? 'You choose which permissions to grant.' : 'Tú eliges qué permisos conceder.' }}</p></div>
-        <NuxtLink class="home-button home-primary" to="/acceder?probar=1">{{ en ? 'Open Voz Studio' : 'Abrir Voz Studio' }} <ArrowUpRight :size="16" aria-hidden="true"/></NuxtLink>
+        <NuxtLink no-prefetch class="home-button home-primary" to="/acceder?probar=1">{{ en ? 'Open Voz Studio' : 'Abrir Voz Studio' }} <ArrowUpRight :size="16" aria-hidden="true"/></NuxtLink>
       </section>
     </main>
     <footer class="home-footer home-width">

@@ -3,7 +3,6 @@ import process from 'node:process';
 import { prepareAudioAssets } from '../scripts/audio-assets.mjs';
 export default defineNuxtConfig({
   compatibilityDate: '2026-11-12',
-  ssr: false,
   devtools: { enabled: false },
   css: ['~/assets/main.css', '~/assets/studio-theme.css'],
   runtimeConfig: {
@@ -39,8 +38,12 @@ export default defineNuxtConfig({
     ],
   } },
   nitro: { prerender: { routes: ['/', '/panel', '/acceder', '/guia'] } },
-  routeRules: process.env.NODE_ENV === 'production' ? {} : {
-    '/api/**': { proxy: 'http://127.0.0.1:8000/api/**' },
+  routeRules: {
+    '/panel': { ssr: false },
+    '/acceder': { ssr: false },
+    ...(process.env.NODE_ENV === 'production' ? {} : {
+      '/api/**': { proxy: 'http://127.0.0.1:8000/api/**' },
+    }),
   },
   vite: { server: { watch: { usePolling: true } } },
 });

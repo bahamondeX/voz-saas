@@ -1,5 +1,9 @@
 <script setup lang="ts">
-const { locale } = useStudioPreferences();
+const { locale, theme } = useStudioPreferences();
+onMounted(() => {
+  theme.value = document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+  try { locale.value = localStorage.getItem('voz:locale') === 'en' ? 'en' : 'es'; } catch { /* Keep the default language. */ }
+});
 useHead(() => ({ htmlAttrs: { lang: locale.value } }));
 </script>
 
