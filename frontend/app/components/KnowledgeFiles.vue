@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readKnowledgePreview, type KnowledgePreview } from '~/utils/knowledgePreview';
 import { Download, FileText, LoaderCircle, Trash2, Upload, X } from 'lucide-vue-next';
 
 type Doc = { id: string; name: string; characters: number; created?: number };
@@ -6,7 +7,6 @@ const emit = defineEmits<{ changed: [] }>();
 const { locale } = useStudioPreferences();
 const copy = (es: string, en: string) => locale.value === 'en' ? en : es;
 const formats = ['pdf', 'docx', 'txt', 'md', 'csv', 'xlsx'];
-const textFormats = ['txt', 'md', 'csv'];
 const extension = (file: File) => /\.([^.]+)$/.exec(file.name)?.[1]?.toLowerCase() ?? '';
 const sizeLabel = (size: number) => new Intl.NumberFormat(locale.value, {
   style: 'unit', unit: size >= 1_000_000 ? 'megabyte' : size >= 1000 ? 'kilobyte' : 'byte',
@@ -119,14 +119,17 @@ async function showPreview(doc: Doc) {
   finally { working.value = false; }
 }
 
-const snippets = shallowRef(new Map<File, string>());
+const snippets = shallowRef(new Map<File, KnowledgePreview | null>());
 watch(pending, async (files, _, onCleanup) => {
   let stale = false;
   onCleanup(() => { stale = true; });
-  const entries = await Promise.all(files.filter(file => textFormats.includes(extension(file))).map(async file =>
-    [file, (await file.slice(0, 1600).text().catch(() => '')).slice(0, 500)] as const,
-  ));
-  if (!stale) snippets.value = new Map(entries);
+  snippets.value = new Map([...snippets.value].filter(([file]) => files.includes(file)));
+  for (const file of files) {
+    if (stale) break;
+    if (snippets.value.has(file)) continue;
+    const result = await readKnowledgePreview(file, extension(file)).catch(() => null);
+    if (!stale) snippets.value = new Map(snippets.value).set(file, result);
+  }
 });
 </script>
 
@@ -159,8 +162,23 @@ watch(pending, async (files, _, onCleanup) => {
           <div><strong>{{ file.name }}</strong><p>{{ extension(file).toUpperCase() }} · {{ sizeLabel(file.size) }}<template v-if="file.lastModified"> · {{ new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(file.lastModified) }}</template></p></div>
           <button type="button" class="button outline small" :disabled="working" :aria-label="copy('Quitar ', 'Remove ') + file.name" @click="pending = pending.filter((_, item) => item !== index)"><X :size="16" aria-hidden="true"/></button>
         </div>
-        <pre v-if="snippets.get(file)">{{ snippets.get(file) }}</pre>
-        <p v-else>{{ copy('El contenido extraído se podrá revisar después de subir el archivo.', 'You can review the extracted content after uploading the file.') }}</p>
+        <template v-if="snippets.get(file)">
+          <template v-for="item in [snippets.get(file)!]" :key="file.name">
+            <figure v-if="'image' in item" class="pdf-preview">
+              <figcaption>{{ copy('Primera página', 'First page') }} · 1 / {{ item.pages }}</figcaption>
+              <img :src="item.image" :alt="copy('Primera página de ', 'First page of ') + file.name">
+            </figure>
+            <div v-if="'rows' in item && item.rows.length" class="table-preview" tabindex="0" :aria-label="copy('Primeras filas de ', 'First rows of ') + file.name">
+              <table><caption>{{ copy('Primera hoja · hasta 8 filas y 8 columnas', 'First sheet · up to 8 rows and 8 columns') }}</caption>
+                <tbody><tr v-for="(row, rowIndex) in item.rows" :key="rowIndex"><td v-for="(cell, columnIndex) in row" :key="columnIndex">{{ cell }}</td></tr></tbody>
+              </table>
+            </div>
+            <pre v-else-if="'text' in item && item.text">{{ item.text }}</pre>
+            <p v-else-if="!('image' in item)">{{ copy('Sin contenido visible en este fragmento.', 'No visible content in this excerpt.') }}</p>
+          </template>
+        </template>
+        <p v-else-if="snippets.has(file)">{{ copy('Vista previa no disponible para este archivo.', 'Preview is unavailable for this file.') }}</p>
+        <p v-else role="status">{{ copy('Preparando vista previa…', 'Preparing preview…') }}</p>
       </article>
       <div class="file-actions">
         <button type="button" class="button primary" :disabled="working || !pending.length" @click="upload">
@@ -206,5 +224,6 @@ watch(pending, async (files, _, onCleanup) => {
 .file-line strong{display:block;overflow-wrap:anywhere}
 .file-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
 .file-card pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:.7rem;background:var(--studio-raised);border-radius:.45rem;max-height:12rem;overflow:auto;font-size:.82rem;color:var(--studio-text)}
+.pdf-preview{margin:0;display:grid;gap:.45rem;justify-items:start}.pdf-preview img{width:min(100%,25rem);height:auto;border:1px solid var(--studio-line);background:white}.pdf-preview figcaption,.table-preview caption{color:var(--studio-muted);font-size:.82rem;text-align:left;padding:.4rem 0}.table-preview{overflow:auto;max-width:100%}.table-preview table{border-collapse:collapse}.table-preview td{border:1px solid var(--studio-input-line);padding:.4rem;min-width:3rem;overflow-wrap:anywhere;max-width:12rem}
 .knowledge-files ul{display:block;margin:0;padding:.6rem 1.75rem;overflow-wrap:anywhere}
 </style>

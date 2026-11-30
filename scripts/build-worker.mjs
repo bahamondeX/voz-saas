@@ -2,7 +2,7 @@ import { readdir, readFile, mkdir, writeFile, cp } from 'node:fs/promises';
 import path from 'node:path';
 const dir = 'frontend/.output/public';
 const assets = {};
-const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.ico':'image/x-icon','.png':'image/png','.woff2':'font/woff2','.txt':'text/plain'};
+const mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.ico':'image/x-icon','.png':'image/png','.woff2':'font/woff2','.txt':'text/plain'};
 async function walk(root) {
   for (const item of await readdir(root,{withFileTypes:true})) {
     const file=path.join(root,item.name);
