@@ -260,10 +260,10 @@ def oauth_config(provider):
     return config
 
 
-def start_oauth(provider, request, db, config, user_id=None, ob_subject=None):
+def start_oauth(provider, request, db, config, user_id=None, ob_subject=None, binding=None):
     throttle(db, "oauth:" + client_identity(request), 30)
     state, browser, verifier, nonce = (secrets.token_urlsafe(32) for _ in range(4))
-    flow = {"value": verifier}
+    flow = {"value": verifier, **(binding or {})}
     if ob_subject is not None:
         flow.update(obSubject=ob_subject, obIssuer=settings().ob_auth_domain)
     db.add(
@@ -293,7 +293,7 @@ def start_oauth(provider, request, db, config, user_id=None, ob_subject=None):
         params["owner"] = "user"
     elif provider != "hubspot":
         params.update(code_challenge=pkce(verifier), code_challenge_method="S256")
-    if provider in ("google", "google-link", "calendar", "gmail"):
+    if provider in ("google", "google-link", "calendar", "gmail", "servicedesk"):
         params.update(access_type="offline", prompt="consent")
     if provider == "google-migration":
         params.update(prompt="select_account")

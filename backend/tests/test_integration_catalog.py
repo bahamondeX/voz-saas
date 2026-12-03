@@ -17,13 +17,13 @@ def test_verified_scope_and_local_agent_assignment(env, monkeypatch):  # noqa: F
     transport = AsyncMock(return_value={"status": "Completada", "outcome": "Encontrado"})
     monkeypatch.setattr(integration_catalog.b2b_lab, "read_one", transport)
     catalog = owner.get(BASE).json()
-    assert len(catalog["apps"]) == 22
+    assert len(catalog["apps"]) == 23
     upcoming = {item[0] for item in catalog["upcoming"]}
     assert len(catalog["upcoming"]) == len(upcoming) == 6
     assert upcoming == {"stripe", "telegram", "salesforce", "quickbooks-online", "docusign", "whatsapp"}
     assert upcoming.isdisjoint(app["id"] for app in catalog["apps"])
     assert "microsoft" not in {app["id"] for app in catalog["apps"]}
-    assert len({app["id"] for app in catalog["apps"]}) == 22
+    assert len({app["id"] for app in catalog["apps"]}) == 23
     hubspot = next(app for app in catalog["apps"] if app["id"] == "hubspot")
     selection = {"workspace": catalog["workspace"], "resource": hubspot["resources"][0]["id"]}
     assert not hubspot["connected"]

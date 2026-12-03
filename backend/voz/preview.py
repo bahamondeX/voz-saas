@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
+from . import servicedesk, servicedesk_voice
 from .actions import google_calendar_id
 from .config import settings
 from .db import Connection, Operation, PreviewBudgetLock, PreviewSession, SessionLocal, StudioEvent, uid
@@ -43,6 +44,10 @@ class PreviewPlan(BaseModel):
     document_digest: str
     calendar_connection: str | None = None
     calendar_id: str | None = None
+    desk_actor: str | None = None
+    desk_requester: str | None = None
+    desk_generation: str | None = None
+    desk_tools: list[str] = Field(default_factory=list)
 
 
 class Window(BaseModel):
@@ -306,7 +311,34 @@ def record_event(session_id, kind, summary, elapsed=None, original=None):
             db.add(StudioEvent(session_id=session_id, kind=kind, summary=history_text(summary), elapsed_ms=elapsed))
 
 
+async def desk_tool(session_id, call, confirmation):
+    correlation = uid()
+    try:
+        with SessionLocal() as db:
+            session = db.get(PreviewSession, session_id)
+            if not session:
+                raise HTTPException(403, servicedesk.HIDDEN)
+            plan = PreviewPlan.model_validate_json(session.plan)
+            result = await servicedesk_voice.dispatch(db, session, plan, call["tool_name"],
+                                                     call.get("parameters"), confirmation)
+        if result.get("outcome") == "incierto":
+            label = "resultado incierto"
+        elif "readback" in result:
+            label = "confirmación pendiente"
+        elif "status" in result:
+            label = "consulta completada"
+        else:
+            label = "ticket creado"
+        failed = result.get("outcome") == "incierto"
+    except (HTTPException, ValidationError) as exc:
+        detail = exc.detail if isinstance(exc, HTTPException) else "Parámetros del ticket no válidos."
+        result, label, failed = {"detail": detail}, "operación rechazada", True
+    servicedesk_voice.logger.info("servicedesk call=%s outcome=%s", correlation, label)
+    return result, failed, "ServiceDesk Plus Cloud · " + label
+
+
 async def from_provider(socket, provider, session_id):
+    confirmation = servicedesk_voice.Confirmation()
     tool_count = 0
     async for raw in provider:
         if not isinstance(raw, str):
@@ -324,13 +356,16 @@ async def from_provider(socket, provider, session_id):
         if fields := speech.get(event.get("type")):
             text = event.get(fields[0], {}).get(fields[1])
             if isinstance(text, str):
+                confirmation.observe(fields[2], text)
                 await run_in_threadpool(record_event, session_id, fields[2], text)
         if event.get("type") == "agent_response_correction":
+            confirmation.observe("correction")
             correction = event.get("agent_response_correction_event", {})
             before, after = correction.get("original_agent_response"), correction.get("corrected_agent_response")
             if isinstance(before, str) and isinstance(after, str):
                 await run_in_threadpool(record_event, session_id, "assistant", after, None, before)
         if event.get("type") == "interruption":
+            confirmation.observe("interruption")
             await run_in_threadpool(record_event, session_id, "interruption", "El agente cedió el turno.")
         if event.get("type") == "client_tool_call":
             call = event.get("client_tool_call") or {}
@@ -348,6 +383,8 @@ async def from_provider(socket, provider, session_id):
                     result = {"detail": "No se pudo consultar el calendario autorizado."}
             summary = "Consulta rechazada o sin confirmar." if failed else (
                 "Calendario consultado · disponible." if result.get("available") else "Calendario consultado · ocupado.")
+            if call.get("tool_name") in {servicedesk_voice.CREATE, servicedesk_voice.STATUS} and tool_count <= 12:
+                result, failed, summary = await desk_tool(session_id, call, confirmation)
             await run_in_threadpool(record_event, session_id, "tool.failed" if failed else "tool.done",
                                     summary, int((time.monotonic() - started) * 1000))
             await provider.send(json.dumps({"type": "client_tool_result", "tool_call_id": call.get("tool_call_id"),

@@ -9,7 +9,7 @@ type Tool = { id: string; name: string; description: string; type: 'read' | 'app
 type Integration = {
   id: string; name: string; category: string; resources: { id: string; label: string }[]; resourceLabel: string;
   operations: Tool[]; auth: 'oauth' | 'token'; connectUrl: string | null; connected: boolean;
-  selected: string[]; scope: string; proof: boolean;
+  health?: string; hasGrant?: boolean; selected: string[]; scope: string; proof: boolean;
 };
 type AccountConnection = { id: string; available: boolean; connected: boolean; tokenExpired?: boolean };
 const props = defineProps<{ connections?: AccountConnection[]; simulation?: boolean }>();
@@ -17,7 +17,15 @@ function accountConnection(id: string) {
   const provider = id === 'google-calendar' ? 'calendar' : id;
   return props.connections?.find(item => item.id === provider);
 }
+const deskStatus: Record<string, string> = {
+  reconnect: 'Vuelve a conectar ServiceDesk Plus Cloud.',
+  permissions: 'Permisos insuficientes en ServiceDesk Plus Cloud.',
+  unavailable: 'ServiceDesk Plus Cloud no está disponible.',
+  limited: 'ServiceDesk Plus Cloud alcanzó el límite de peticiones.',
+};
 function connectionStatus(app: Integration) {
+  if (app.health && deskStatus[app.health]) return deskStatus[app.health]!;
+  if (app.id === 'servicedesk' && app.resources.length) return 'Conectada';
   const account = accountConnection(app.id);
   if (account?.tokenExpired) return 'Autorización por renovar';
   if (app.connected || account?.connected) return props.simulation ? 'Simulación de laboratorio' : 'Conectada';
@@ -128,6 +136,15 @@ function go(next: number) {
   step.value = next;
   nextTick(() => title.value?.focus());
 }
+async function disconnectDesk() {
+  busy.value = true;
+  try {
+    await api('connections/servicedesk', { method: 'DELETE' });
+    await refreshSelected();
+    go(1);
+  } catch (cause) { error.value = (cause as Error).message; }
+  finally { busy.value = false; }
+}
 function authorize(app: Integration) {
   const url = connectionUrl(app);
   if (!url) return;
@@ -150,7 +167,11 @@ async function verify() {
       body: { workspace: data.value.workspace, resource: resource.value, ...(proof.value ? { proof: proof.value } : {}), ...(token.value ? { token: token.value } : {}) },
     });
     verification.value = receipt.id;
-  } catch (cause) { error.value = (cause as Error).message; }
+    if (selected.value?.id === 'servicedesk') await refreshSelected();
+  } catch (cause) {
+    error.value = (cause as Error).message;
+    if (selected.value?.id === 'servicedesk') await refreshSelected();
+  }
   finally { proof.value = ''; token.value = ''; busy.value = false; }
 }
 async function assign() {
@@ -188,6 +209,8 @@ onMounted(async () => {
   if (app) {
     open(app);
     go(1);
+    if (app.id === 'servicedesk' && typeof route.query.oauth === 'string') error.value = deskStatus[route.query.oauth] || '';
+    if (app.id === 'servicedesk' && route.query.oauth === 'cancelled') error.value = 'Se canceló la autorización.';
     if (route.query.notion === 'cancelled') error.value = 'Se canceló la autorización de Notion.';
   }
 });
@@ -285,17 +308,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
             <ul class="tools">
               <li v-for="tool in selected.operations" :key="tool.id">
                 <div><strong>{{ t(tool.name) }}</strong><p>{{ operationDescription(tool, selected) }}</p></div>
-                <span class="badge" :class="{ approval: tool.type === 'approval' }">{{ tool.type === 'read' ? t('Lectura') : t('Borrador · Requiere aprobación') }}</span>
+                <span class="badge" :class="{ approval: tool.type === 'approval' }">{{ tool.type === 'read' ? t('Lectura') : t(selected.id === 'servicedesk' ? 'Requiere confirmación por voz' : 'Borrador · Requiere aprobación') }}</span>
               </li>
             </ul>
           </template>
           <template v-else-if="step === 1">
             <h3>{{ selected.auth === 'oauth' ? t('Autoriza el acceso') : t('Credencial de la conexión') }}</h3>
             <p v-if="selected.category === 'Google Workspace'">{{ t('Studio usa el permiso de Google para esta operación. La autorización es compartida entre las herramientas habilitadas del laboratorio.') }}</p>
+            <p v-else-if="selected.id === 'servicedesk'">{{ t('Autoriza a Voz Studio en el portal configurado para tu espacio.') }}</p>
             <p v-else>{{ t('Usa una credencial de solo lectura del proveedor vinculada en el laboratorio local.') }}</p>
             <p class="scope"><span>{{ t(selected.scope) }}</span></p>
+            <button v-if="selected.id === 'servicedesk' && selected.hasGrant" type="button" class="button outline" :disabled="busy" @click="disconnectDesk">{{ t('Desconectar') }}</button>
             <button v-if="accountConnection(selected.id)?.connected" type="button" class="button outline" @click="emit('disconnect', accountConnection(selected.id)!.id); dialog?.close()">{{ t('Desconectar') }}</button>
-            <button v-if="connectionUrl(selected)" type="button" class="button outline" @click="authorize(selected)">{{ accountConnection(selected.id)?.tokenExpired ? t('Volver a autorizar') : t('Autorizar con {provider}', { provider: selected.category === 'Google Workspace' ? 'Google' : selected.name }) }}</button>
+            <button v-if="connectionUrl(selected)" type="button" class="button outline" @click="authorize(selected)">{{ selected.id === 'servicedesk' ? t(selected.resources.length ? 'Volver a autorizar' : 'Conectar') : accountConnection(selected.id)?.tokenExpired ? t('Volver a autorizar') : t('Autorizar con {provider}', { provider: selected.category === 'Google Workspace' ? 'Google' : selected.name }) }}</button>
             <label v-if="selected.auth === 'token' && selected.resources.length" class="field"><span>{{ t('Token de solo lectura (opcional)') }}</span>
               <input v-model="token" type="password" maxlength="4096" autocomplete="off">
               <small>{{ t('Obtén el token en la configuración de API de {provider}. Si lo dejas vacío, Studio usa la credencial vinculada.', { provider: selected.name }) }}</small>
@@ -303,7 +328,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
             <label v-if="selected.proof && selected.resources.length" class="field"><span>{{ t('Código privado del caso') }}</span>
               <input v-model="proof" type="password" maxlength="200" autocomplete="off">
             </label>
-            <p v-if="!selected.resources.length" class="status-note">{{ t('Falta el acceso de laboratorio o el recurso fijado para este workspace.') }}</p>
+            <p v-if="!selected.resources.length" class="status-note">{{ selected.id === 'servicedesk' ? t(selected.connectUrl ? 'Conecta con Zoho para seleccionar el portal autorizado.' : 'Falta configurar el portal de este espacio.') : t('Falta el acceso de laboratorio o el recurso fijado para este workspace.') }}</p>
             <details v-if="selected.id === 'notion'" class="notion">
               <summary>{{ t('Gestionar páginas autorizadas de Notion') }}</summary>
               <NotionCatalogSettings @changed="refreshSelected"/>
@@ -323,7 +348,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
             <h3>{{ t('Verifica la conexión en vivo') }}</h3>
             <p>{{ t('Studio verifica el recurso mediante una lectura real del proveedor.') }}</p>
             <button class="button outline" type="button" :disabled="busy" @click="verify">
-              <LoaderCircle v-if="busy" class="spin" :size="17" aria-hidden="true"/>{{ busy ? t('Consultando al proveedor…') : t('Probar conexión') }}
+              <LoaderCircle v-if="busy" class="spin" :size="17" aria-hidden="true"/>{{ busy ? t('Consultando al proveedor…') : t(selected.id === 'servicedesk' ? 'Verificar conexión' : 'Probar conexión') }}
             </button>
             <p role="status" :class="verification ? 'confirmation' : 'studio-sr-only'">
               <Check v-if="verification" :size="18" aria-hidden="true"/>
