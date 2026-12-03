@@ -14,7 +14,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
-from . import preview
+from . import preview, servicedesk, servicedesk_voice
 from .auth import oauth_config
 from .config import settings
 from .continuity import add_continuity, number_service
@@ -25,6 +25,7 @@ from .db import (
     Number,
     NumberRenewal,
     NumberTariff,
+    OAuthState,
     Operation,
     PreviewSession,
     ToolCredential,
@@ -440,6 +441,13 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
         knowledge = "\n\n".join(d.markdown for d in docs)
         profile = Profile.model_validate(body.model_dump()).model_dump()
         plan = preview.compile_plan(db, w.id, profile, knowledge, body.previewCalendar)
+        try:
+            desk = servicedesk_voice.permissions(db, w.id, user.id)
+        except HTTPException:
+            desk = None
+        if desk:
+            plan.desk_actor, plan.desk_requester = user.id, desk["requester"]
+            plan.desk_generation, plan.desk_tools = desk["generation"], desk["tools"]
         plan.revision = draft_version(w)
         plan.keep_transcript = body.keepTranscript
         admission, ticket = preview.reserve(db, w.id, plan, duration)
@@ -461,6 +469,10 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
             "\nEsta es una prueba. Simula las escrituras externas y di expresamente que son simuladas. "
             "Para consultas reales, usa solo las herramientas autorizadas disponibles en esta sesión."
         )
+        if plan.desk_tools:
+            if "create_ticket" in plan.desk_tools:
+                config["conversation_config"]["agent"]["prompt"]["prompt"] += " La excepción es el ticket confirmado en ServiceDesk Plus Cloud."
+            servicedesk_voice.attach(config, plan.desk_tools, servicedesk.binding(w.id).priorities)
         config["platform_settings"] = {
             "auth": {"enable_auth": True},
             "privacy": {"record_voice": False},
@@ -483,7 +495,7 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
             raise HTTPException(409, "Venció la preparación de la prueba.")
         admission.agent_id, admission.status, admission.expires = agent_id, "issued", int(time.time()) + 120
         db.commit()
-        return {"sessionId": admission.id, "ticket": ticket, "maxSeconds": duration}
+        return {"sessionId": admission.id, "ticket": ticket, "maxSeconds": duration, "hasDeskTools": bool(plan.desk_tools)}
     finally:
         if admission:
             db.refresh(admission, with_for_update=True)
@@ -820,9 +832,11 @@ def disconnect(provider: str, user=Depends(current_user), db: DB = Depends(get_d
     row = db.scalar(
         select(Connection).where(Connection.workspace_id == w.id, Connection.provider == provider)
     )
+    if provider == servicedesk.ID:
+        db.execute(delete(OAuthState).where(OAuthState.provider == provider, OAuthState.user_id == user.id))
     if row:
         db.delete(row)
-        db.commit()
+    db.commit()
     return {
         "ok": True,
         "message": "Acceso de VOZ retirado. También puedes revocarlo en tu cuenta del proveedor.",

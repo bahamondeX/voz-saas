@@ -20,7 +20,7 @@ const transcript=ref<{role:string;text:string}[]>([]);
 let session: import('@elevenlabs/client').Conversation | null=null;
 let timer: ReturnType<typeof setInterval>|undefined;
 let generation=0;
-type Admission={sessionId:string;ticket:string;maxSeconds:number};
+type Admission={sessionId:string;ticket:string;maxSeconds:number;hasDeskTools?:boolean};
 let pendingAdmission:Promise<Admission>|undefined;
 let releasing=Promise.resolve();
 
@@ -98,7 +98,7 @@ async function start(){
     const sessionId=data.sessionId;
     let polling=false;
     timer=setInterval(()=>{inputLevel.value=created.getInputVolume();outputLevel.value=created.getOutputVolume();
-      if(snapshot.previewCalendar && !polling && seconds.value%2===0){
+      if((snapshot.previewCalendar || data.hasDeskTools) && !polling && seconds.value%2===0){
         polling=true;
         void api<{sessions:{id:string;events:{kind:string;summary:string;ms:number|null}[]}[]}>('studio/history').then(data=>{
           if(current===generation)toolEvents.value=data.sessions.find(s=>s.id===sessionId)?.events.filter(e=>e.kind.startsWith('tool.')) || [];
@@ -128,7 +128,7 @@ const { t } = useStudioPreferences();
     <label v-else class="consent"><input v-model="keepTranscript" type="checkbox" :disabled="status!=='idle'"/> {{ t('Guardar fragmentos de esta prueba durante siete días. Usa datos ficticios.') }}</label>
     <template v-if="connected"><div v-if="(!muted && inputLevel>0) || outputLevel>0" class="levels"><label v-if="!muted && inputLevel>0">{{ t('Entrada') }} <meter min="0" max="1" :value="inputLevel"/></label><label v-if="outputLevel>0">{{ t('Salida') }} <meter min="0" max="1" :value="outputLevel"/></label></div>
       <button class="button outline small" :aria-pressed="muted" @click="toggleMute">{{ t(muted ? 'Activar micrófono' : 'Silenciar micrófono') }}</button></template>
-    <p v-if="interruption" role="status">{{ t(interruption) }}</p><ul v-if="toolEvents.length" :aria-label="t('Eventos de herramientas')" role="log"><li v-for="(event,i) in toolEvents" :key="i"><template v-if="simulation">{{ t('Simulación') }} · </template>{{ event.kind==='tool.started' ? t('Consultando calendario…') : event.summary }} <small v-if="event.ms!==null">{{event.ms}} ms</small></li></ul>
+    <p v-if="interruption" role="status">{{ t(interruption) }}</p><ul v-if="toolEvents.length" :aria-label="t('Eventos de herramientas')" role="log"><li v-for="(event,i) in toolEvents" :key="i"><template v-if="simulation">{{ t('Simulación') }} · </template>{{ event.kind==='tool.started' ? t('Consultando herramienta…') : event.summary }} <small v-if="event.ms!==null">{{event.ms}} ms</small></li></ul>
     <button v-if="status==='idle'" class="button primary full" :disabled="!profile.voiceId || budgetAvailable===false" @click="start">{{ t('Iniciar prueba web') }}</button>
     <button v-else class="button outline full" @click="stopByChoice">{{ t(status==='connecting' ? 'Cancelar' : 'Terminar prueba') }}</button>
     <button v-if="finished" class="button outline small" @click="emit('history')">{{ t('Revisar historial') }}</button>

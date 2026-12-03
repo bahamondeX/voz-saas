@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import b2b_lab, crm_connectors, crm_lab, google_lab, notion, retail_connectors, retail_lab
+from . import b2b_lab, crm_connectors, crm_lab, google_lab, notion, retail_connectors, retail_lab, servicedesk
 from .app_catalog import catalog
 from .auth import connection_token, workspace_lab_consent
 from .b2b_connectors import CONNECTORS, ConnectorFailure
@@ -100,6 +100,8 @@ ENTRIES = {
             "Consultar un contacto",
             "Preparar seguimiento",
         ),
+        Entry(servicedesk.ID, "ServiceDesk Plus Cloud", "Soporte", "servicedesk", "Portal autorizado",
+              "Consultar estado del ticket", "Crear ticket confirmado", auth="oauth"),
         Entry(
             "zendesk",
             "Zendesk",
@@ -303,6 +305,9 @@ def resources(db, user, w, entry):
     def identifier(value):
         return sha256(f"{w.id}:{entry.id}:{value}".encode()).hexdigest()
 
+    if entry.id == servicedesk.ID:
+        generation, portal = servicedesk.resource(db, w.id)
+        return {generation: (portal, None)}
     if entry.id == "notion" and notion.connection(db, w.id):
         chosen = db.scalars(
             select(AppResource)
@@ -389,6 +394,9 @@ def operations(entry):
                 "type": "approval",
             }
         )
+    if entry.id == servicedesk.ID:
+        result[0]["id"], result[1]["id"] = "get_ticket_status", "create_ticket"
+        result[1]["description"] = "Lee el resumen y pide confirmación antes de crear el ticket."
     return result
 
 
@@ -416,6 +424,13 @@ def list_integrations(user=Depends(current_user), db: Session = Depends(get_db))
             )
         else:
             connect = legacy.get(entry.id, {}).get("connectUrl") if entry.id == "notion" else None
+        if entry.id == servicedesk.ID:
+            connect = None
+            try:
+                servicedesk.binding(w.id)
+                connect = "/api/v1/servicedesk/oauth/start"
+            except HTTPException:
+                pass
         apps.append(
             {
                 "id": entry.id,
@@ -429,7 +444,8 @@ def list_integrations(user=Depends(current_user), db: Session = Depends(get_db))
                 "connected": connected,
                 "selected": bound.get("operations", []) if connected else [],
                 "proof": entry.id == "shopify",
-                "scope": google_lab.tool_scope(entry.tool)
+                **({"health": servicedesk.health(db, w.id, options), "hasGrant": bool(servicedesk.connection(db, w.id))} if entry.id == servicedesk.ID else {}),
+                "scope": ", ".join(sorted(servicedesk.SCOPES)) if entry.id == servicedesk.ID else google_lab.tool_scope(entry.tool)
                 if entry.tool
                 else "Solo lectura del recurso fijado",
             }
@@ -523,6 +539,17 @@ async def verify(
         token = credential(ciphertext, body.resource, body.token) if entry.auth == "token" else None
         if entry.family == "google":
             await verify_google(db, w, entry)
+        elif id == servicedesk.ID:
+            desk = servicedesk.Desk(db, w.id, body.resource)
+            requester = desk.config.requesters.get(user.id)
+            if not requester:
+                raise HTTPException(403, "Falta vincular un solicitante autorizado a tu usuario.")
+            try:
+                await desk.search(requester)
+            except HTTPException as exc:
+                servicedesk.record_health(db, w.id, body.resource, servicedesk.health_code(exc.status_code))
+                raise
+            servicedesk.record_health(db, w.id, body.resource, "verified")
         elif page:
             await notion.read_page(page, "", user, db)
         elif entry.family == "b2b":

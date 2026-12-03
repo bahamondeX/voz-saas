@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     ob_auth_domain: str = "https://auth.oscarbahamonde.com"
     ob_auth_client_id: str = ""
     ob_auth_nitro_origin: str = "http://127.0.0.1:3000"
+    servicedesk_workspaces: SecretStr = SecretStr("{}")
     google_client_id: str = ""
     google_client_secret: str = ""
     microsoft_commerce_enabled: bool = False

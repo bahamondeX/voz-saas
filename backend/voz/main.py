@@ -29,6 +29,7 @@ from . import (
     ob_auth,
     preview,
     retail_lab,
+    servicedesk,
     studio,
     welcome_phone,
     workspaces,
@@ -85,6 +86,7 @@ app.include_router(commerce_voice.router)
 app.include_router(document_lab.router)
 app.include_router(documents.router)
 app.include_router(notion.router)
+app.include_router(servicedesk.router)
 app.include_router(integration_catalog.router)
 app.include_router(app_catalog.router)
 app.include_router(welcome_phone.router)
@@ -93,6 +95,10 @@ app.include_router(preview.router)
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    if request.scope["path"] == servicedesk.CALLBACK:
+        # Keep the short-lived OAuth code out of ASGI access logs, including rejected requests.
+        request.scope["voz.oauth_query"] = request.query_params
+        request.scope["query_string"] = b""
     if (
         settings().secure
         and request.url.path.startswith("/api/")
