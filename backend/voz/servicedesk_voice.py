@@ -49,16 +49,22 @@ class Confirmation:
 
     def prepare(self, draft):
         self.draft = draft
-        self.prompt, self.stage = spoken(draft.readback), "waiting"
+        self.prompt, self.stage = " ".join(draft.readback.split()), "waiting"
 
     def observe(self, role, text=""):
         if self.stage == "idle":
             return
-        if role == "assistant" and self.stage in {"waiting", "asked"} and spoken(text) == self.prompt:
+        if (
+            role == "assistant"
+            and self.stage in {"waiting", "asked"}
+            and " ".join(text.split()) == self.prompt
+        ):
             self.stage = "asked"
         elif (
             role == "user"
             and self.stage == "asked"
+            and "?" not in text
+            and "¿" not in text
             and spoken(text) in {"si", "confirmo", "si confirmo", "si confirmo la creacion del ticket"}
         ):
             self.stage = "confirmed"
@@ -109,9 +115,12 @@ def attach(config, tools, priorities):
             }
         )
         prompt["prompt"] += (
-            " Para soporte pregunta el asunto y un resumen breve. Usa create_ticket. "
+            " Para soporte pregunta el asunto y una descripción breve. Usa solo los datos que te indique "
+            "el usuario. Prepara el borrador con create_ticket. "
             "Lee readback literalmente y espera la respuesta. Solo tras confirmación repite la herramienta "
-            "con los mismos datos. Ante rechazo cancela. Comunica solo la referencia devuelta."
+            "con los mismos datos. Ante un cambio, lee el nuevo resumen y vuelve a pedir confirmación. "
+            "Ante rechazo cancela. Si el resultado es incierto, indica que está pendiente de conciliación. "
+            "Anuncia la creación solo cuando recibas la referencia."
         )
     if STATUS in tools:
         entries.append(

@@ -305,7 +305,7 @@ class Desk:
                         headers=headers,
                         **({"data": form} if method == "POST" else {"params": form}),
                     ) as response:
-                        if response.status_code == 401 and not attempt:
+                        if response.status_code == 401 and method == "GET" and not attempt:
                             token = await access(
                                 self.db, self.wid, self.config, self.generation, rejected=token
                             )

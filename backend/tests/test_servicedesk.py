@@ -462,3 +462,147 @@ def test_domain_callback_fails_closed(env, region, domain, refresh):
         assert len(transport.calls) == 1
     with env() as db:
         assert desk.connection(db, wid) is None
+
+
+def confirmed(draft):
+    gate = voice.Confirmation()
+    gate.prepare(draft)
+    gate.observe("assistant", draft.readback)
+    gate.observe("user", "Sí, confirmo.")
+    return gate
+
+
+@pytest.mark.parametrize("interrupted", [False, True], ids=["completed", "worker-restarted"])
+def test_overlapping_confirmations_and_fresh_worker(env, interrupted):
+    client, wid, actor = configured(env)
+    draft = voice.Draft(**DRAFT)
+    with respx.mock(assert_all_called=False) as transport:
+        authorize(client, transport)
+
+        async def run():
+            sent, finish = asyncio.Event(), asyncio.Event()
+
+            posts_received = 0
+
+            async def delayed_post(request):
+                nonlocal posts_received
+                posts_received += 1
+                sent.set()
+                await finish.wait()
+                return httpx.Response(201, json={"response_status": OK, "request": TICKET})
+
+            transport.post(API).mock(side_effect=delayed_post)
+
+            async def invoke(gate):
+                # Each relay opens its own database session, including after restart.
+                with env() as db:
+                    generation, _ = desk.resource(db, wid)
+                    return await voice.create(
+                        db, desk.Desk(db, wid, generation), "801", actor, "same-session", draft, gate
+                    )
+
+            first = asyncio.create_task(invoke(confirmed(draft)))
+            await asyncio.wait_for(sent.wait(), 5)
+            try:
+                assert (await invoke(confirmed(draft)))["outcome"] == "incierto"
+                if interrupted:
+                    first.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await first
+                else:
+                    finish.set()
+                    assert await first == {"reference": "42"}
+            finally:
+                finish.set()
+            recovered = await invoke(voice.Confirmation())
+            if interrupted:
+                assert recovered["outcome"] == "incierto"
+            else:
+                assert recovered == {"reference": "42"}
+            assert posts_received == 1
+
+        asyncio.run(run())
+
+
+def test_create_requires_current_assignment_scope_and_server_requester(env):
+    from pydantic import ValidationError
+
+    client, wid, actor = configured(env)
+    draft = voice.Draft(**DRAFT)
+    with respx.mock(assert_all_called=False) as transport, env() as db:
+        authorize(client, transport)
+        selection = assign(client, transport)
+        plan = preview.PreviewPlan(
+            draft_digest="draft",
+            document_digest="doc",
+            desk_actor=actor,
+            desk_requester="801",
+            desk_tools=[voice.CREATE, voice.STATUS],
+            desk_generation=selection["resource"],
+        )
+        session = PreviewSession(id="create-boundaries", workspace_id=wid, status="started")
+        post = transport.post(API).respond(401)
+
+        def invoke(params=DRAFT):
+            return asyncio.run(voice.dispatch(db, session, plan, voice.CREATE, params, confirmed(draft)))
+
+        for field in ["workspace", "portal", "requester"]:
+            with pytest.raises(ValidationError):
+                invoke({**DRAFT, field: "other"})
+        plan.desk_requester = "802"
+        with pytest.raises(HTTPException) as err:
+            invoke()
+        assert err.value.status_code == 403
+        plan.desk_requester = "801"
+        session.workspace_id = "other"
+        with pytest.raises(HTTPException) as err:
+            invoke()
+        assert err.value.status_code == 403
+        session.workspace_id = wid
+        grant = desk.connection(db, wid)
+        grant.scopes = "SDPOnDemand.requests.READ"
+        db.commit()
+        with pytest.raises(HTTPException) as err:
+            invoke()
+        assert err.value.status_code == 403
+        grant.scopes = " ".join(desk.SCOPES)
+        db.commit()
+        receipt = client.post(CATALOG + "/servicedesk/verify", headers=headers(client), json=selection)
+        assert receipt.status_code == 200
+        selection["verification"] = receipt.json()["id"]
+        # A relay admitted before write permission was removed must check again.
+        response = client.put(
+            CATALOG + "/servicedesk/assignment",
+            headers=headers(client),
+            json={**selection, "agent": wid, "operations": [voice.STATUS]},
+        )
+        assert response.status_code == 200
+        db.expire_all()
+        with pytest.raises(HTTPException) as err:
+            invoke()
+        assert err.value.status_code == 403 and post.call_count == 0
+        response = client.put(
+            CATALOG + "/servicedesk/assignment",
+            headers=headers(client),
+            json={**selection, "agent": wid, "operations": [voice.CREATE]},
+        )
+        assert response.status_code == 200
+        db.expire_all()
+        for _ in range(2):
+            with pytest.raises(HTTPException) as err:
+                invoke()
+            assert err.value.status_code == 409
+        assert post.call_count == 1
+
+
+def test_readback_preserves_meaningful_symbols():
+    draft = voice.Draft(subject="Instalar en A+B", summary="Error de conexión")
+    gate = voice.Confirmation()
+    gate.prepare(draft)
+    gate.observe("assistant", draft.readback.replace("A+B", "A-B"))
+    gate.observe("user", "Confirmo")
+    assert gate.stage != "confirmed"
+    gate.prepare(draft)
+    gate.observe("assistant", draft.readback)
+    gate.observe("user", "¿Sí?")
+    assert gate.stage != "confirmed"

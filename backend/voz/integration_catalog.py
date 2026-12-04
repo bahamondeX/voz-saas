@@ -101,7 +101,7 @@ ENTRIES = {
             "Preparar seguimiento",
         ),
         Entry(servicedesk.ID, "ServiceDesk Plus Cloud", "Soporte", "servicedesk", "Portal autorizado",
-              "Consultar estado del ticket", "Crear ticket confirmado", auth="oauth"),
+              "Consultar estado del ticket", "Crear ticket", auth="oauth"),
         Entry(
             "zendesk",
             "Zendesk",

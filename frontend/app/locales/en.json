@@ -2,7 +2,7 @@
   "integration.servicedesk.description": "Create support tickets by voice and check their status.",
   "Portal autorizado": "Authorized portal",
   "Consultar estado del ticket": "Check ticket status",
-  "Crear ticket confirmado": "Create a confirmed ticket",
+  "Crear ticket": "Create ticket",
   "Lee el resumen y pide confirmación antes de crear el ticket.": "Read the summary and ask for confirmation before creating the ticket.",
   "Autoriza a Voz Studio en el portal configurado para tu espacio.": "Authorize Voz Studio for the portal configured for your workspace.",
   "Conecta con Zoho para seleccionar el portal autorizado.": "Connect with Zoho to select the authorized portal.",

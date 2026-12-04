@@ -24,7 +24,7 @@ PASSWORD = "test-password-12345"
 
 
 @pytest.fixture()
-def env():
+def env(request, tmp_path):
     s = settings()
     before = s.model_dump()
     s.registration_enabled = True
@@ -44,6 +44,9 @@ def env():
         assert urlparse(database).path == "/voz_platform_test", "Use the disposable platform test database."
         engine = create_engine(database)
         Base.metadata.drop_all(engine)
+    elif getattr(request, "param", None) == "browser":
+        # Concurrent HTTP and WebSocket sessions need independent connections.
+        engine = create_engine(f"sqlite:///{tmp_path / 'studio.db'}")
     else:
         engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)

@@ -32,6 +32,7 @@ function connectionStatus(app: Integration) {
   return 'Disponible';
 }
 function connectionUrl(app: Integration) {
+  if (app.id === 'servicedesk' && app.hasGrant && app.resources.length && app.health !== 'reconnect') return null;
   const account = accountConnection(app.id);
   return app.connectUrl || (account?.available && (!account.connected || account.tokenExpired)
     ? '/api/v1/oauth/' + account.id + '/start' : null);
