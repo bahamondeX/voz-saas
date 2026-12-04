@@ -38,14 +38,14 @@ TICKET = {
 }
 
 
-def configured(env):
+def configured(env, *, region="EU", portal="soporte"):
     client = account()
     wid = client.get("/api/v1/state").json()["workspaceId"]
     with env() as db:
         actor = db.get(Workspace, wid).owner_id
     config = {
-        "region": "EU",
-        "portal": "soporte",
+        "region": region,
+        "portal": portal,
         "client_id": "test-client",
         "client_secret": "test-secret",
         "requesters": {actor: "801"},
@@ -397,3 +397,68 @@ def test_ambiguous_workspace_binding_and_reported_api_domain(env):
     settings().servicedesk_workspaces = SecretStr(json.dumps({**configs, "other": configs[wid]}))
     with pytest.raises(HTTPException, match="otro espacio"):
         desk.binding(wid)
+
+
+def domain_callback(client, transport, accounts, tokens):
+    start = client.get("/api/v1/servicedesk/oauth/start", follow_redirects=False)
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    transport.post(accounts + "/oauth/v2/token").respond(200, json=tokens)
+    return client.get(
+        desk.CALLBACK,
+        params={"state": state, "code": "fixture-code", "accounts-server": accounts},
+        follow_redirects=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "domain", ["https://api.zoho.com", "https://www.zohoapis.com", "https://sdpondemand.manageengine.com"]
+)
+def test_us_domain_and_pinned_request(env, domain):
+    client, wid, actor = configured(env, region="US", portal="fixture-support-us")
+    tokens = {
+        "access_token": "synthetic",
+        "refresh_token": "offline",
+        "api_domain": domain,
+        "scope": ",".join(desk.SCOPES),
+    }
+    api = "https://sdpondemand.manageengine.com/app/fixture-support-us/api/v3/requests"
+    ticket = {**TICKET, "display_id": "35"}
+    with respx.mock as transport:
+        response = domain_callback(client, transport, "https://accounts.zoho.com", tokens)
+        assert response.status_code == 302 and response.headers["location"] == "/panel?oauth=success"
+        app = next(a for a in client.get(CATALOG).json()["apps"] if a["id"] == desk.ID)
+        assert app["hasGrant"] and app["resources"][0]["label"] == "fixture-support-us"
+        lookup = transport.get(api).respond(json={"response_status": [OK], "requests": [ticket]})
+        detail = transport.get(api + "/" + ticket["id"]).respond(
+            json={"response_status": OK, "request": ticket}
+        )
+        with env() as db:
+            reader = desk.Desk(db, wid, app["resources"][0]["id"])
+            result = asyncio.run(reader.match(reader.config.requesters[actor], "display_id", "35"))
+        assert result["id"] == ticket["id"]
+        for route in (lookup, detail):
+            assert route.call_count == 1
+            assert route.calls.last.request.headers["authorization"] == "Zoho-oauthtoken synthetic"
+
+
+@pytest.mark.parametrize(
+    ("region", "domain", "refresh"),
+    [
+        ("US", "https://unrecognized.invalid", True),
+        ("US", "https://www.zohoapis.eu", True),
+        ("EU", "https://www.zohoapis.com", True),
+        ("US", "https://api.zoho.com/other", True),
+        ("US", "https://api.zoho.com", False),
+    ],
+)
+def test_domain_callback_fails_closed(env, region, domain, refresh):
+    client, wid, _ = configured(env, region=region)
+    tokens = {"access_token": "synthetic", "api_domain": domain, "scope": ",".join(desk.SCOPES)}
+    if refresh:
+        tokens["refresh_token"] = "offline"
+    with respx.mock as transport:
+        response = domain_callback(client, transport, desk.binding(wid).accounts, tokens)
+        assert response.status_code == 302 and response.headers["location"] == "/panel?oauth=reconnect"
+        assert len(transport.calls) == 1
+    with env() as db:
+        assert desk.connection(db, wid) is None

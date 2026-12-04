@@ -23,6 +23,8 @@ from .security import current_user, digest, seal, unseal, workspace_for
 ID = "servicedesk"
 CALLBACK = "/api/v1/servicedesk/oauth/callback"
 SCOPES = {"SDPOnDemand.requests.READ", "SDPOnDemand.requests.CREATE"}
+# OAuth response metadata only. Requests always use Binding.requests.
+US_ZOHO_API_DOMAINS = {"https://api.zoho.com", "https://www.zohoapis.com"}
 REGIONS = {
     "US": ("accounts.zoho.com", "sdpondemand.manageengine.com"),
     "EU": ("accounts.zoho.eu", "sdpondemand.manageengine.eu"),
@@ -150,7 +152,10 @@ async def exchange(config, form):
             if not response.is_success or not tokens.get("access_token"):
                 raise HTTPException(409, RECONNECT)
             expected_api = "https://" + REGIONS[config.region][1]
-            if tokens.get("api_domain", expected_api).rstrip("/") != expected_api:
+            reported_api = tokens.get("api_domain", expected_api).rstrip("/")
+            if reported_api != expected_api and not (
+                config.region == "US" and reported_api in US_ZOHO_API_DOMAINS
+            ):
                 raise HTTPException(409, RECONNECT)
             if "scope" in tokens and set(re.split(r"[ ,]+", tokens["scope"].strip())) != SCOPES:
                 raise HTTPException(403, DENIED)
