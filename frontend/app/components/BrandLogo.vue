@@ -7,7 +7,7 @@ const color = computed(() => brandAccent(props.id));
 
 <template>
   <span v-if="color" class="brand-logo" :data-brand="id" :style="{ '--brand': color }" aria-hidden="true">
-    <img :src="`/brands/${id}.svg`" alt="" width="40" height="40" decoding="async">
+    <img :src="`/brands/${id}.${id === 'servicedesk' ? 'png' : 'svg'}`" alt="" width="40" height="40" decoding="async">
   </span>
 </template>
 

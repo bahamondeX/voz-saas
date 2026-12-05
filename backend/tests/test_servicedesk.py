@@ -38,14 +38,14 @@ TICKET = {
 }
 
 
-def configured(env):
+def configured(env, *, region="EU", portal="soporte"):
     client = account()
     wid = client.get("/api/v1/state").json()["workspaceId"]
     with env() as db:
         actor = db.get(Workspace, wid).owner_id
     config = {
-        "region": "EU",
-        "portal": "soporte",
+        "region": region,
+        "portal": portal,
         "client_id": "test-client",
         "client_secret": "test-secret",
         "requesters": {actor: "801"},
@@ -258,7 +258,7 @@ def test_timeout_only_reconciles_by_read(env, reconcile):
 
         def invoke():
             return asyncio.run(
-                voice.create(db, transport_client, "801", actor, "synthetic-session", draft, gate)
+                voice.create(db, transport_client, "801", actor, "synthetic-session", draft, gate, authorize_read=lambda: None)
             )
 
         assert invoke() == {"readback": draft.readback}
@@ -397,3 +397,317 @@ def test_ambiguous_workspace_binding_and_reported_api_domain(env):
     settings().servicedesk_workspaces = SecretStr(json.dumps({**configs, "other": configs[wid]}))
     with pytest.raises(HTTPException, match="otro espacio"):
         desk.binding(wid)
+
+
+def domain_callback(client, transport, accounts, tokens):
+    start = client.get("/api/v1/servicedesk/oauth/start", follow_redirects=False)
+    state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
+    transport.post(accounts + "/oauth/v2/token").respond(200, json=tokens)
+    return client.get(
+        desk.CALLBACK,
+        params={"state": state, "code": "fixture-code", "accounts-server": accounts},
+        follow_redirects=False,
+    )
+
+
+@pytest.mark.parametrize(
+    "domain", ["https://api.zoho.com", "https://www.zohoapis.com", "https://sdpondemand.manageengine.com"]
+)
+def test_us_domain_and_pinned_request(env, domain):
+    client, wid, actor = configured(env, region="US", portal="fixture-support-us")
+    tokens = {
+        "access_token": "synthetic",
+        "refresh_token": "offline",
+        "api_domain": domain,
+        "scope": ",".join(desk.SCOPES),
+    }
+    api = "https://sdpondemand.manageengine.com/app/fixture-support-us/api/v3/requests"
+    ticket = {**TICKET, "display_id": "35"}
+    with respx.mock as transport:
+        response = domain_callback(client, transport, "https://accounts.zoho.com", tokens)
+        assert response.status_code == 302 and response.headers["location"] == "/panel?oauth=success"
+        app = next(a for a in client.get(CATALOG).json()["apps"] if a["id"] == desk.ID)
+        assert app["hasGrant"] and app["resources"][0]["label"] == "fixture-support-us"
+        lookup = transport.get(api).respond(json={"response_status": [OK], "requests": [ticket]})
+        detail = transport.get(api + "/" + ticket["id"]).respond(
+            json={"response_status": OK, "request": ticket}
+        )
+        with env() as db:
+            reader = desk.Desk(db, wid, app["resources"][0]["id"])
+            result = asyncio.run(reader.match(reader.config.requesters[actor], "display_id", "35"))
+        assert result["id"] == ticket["id"]
+        for route in (lookup, detail):
+            assert route.call_count == 1
+            assert route.calls.last.request.headers["authorization"] == "Zoho-oauthtoken synthetic"
+
+
+@pytest.mark.parametrize(
+    ("region", "domain", "refresh"),
+    [
+        ("US", "https://unrecognized.invalid", True),
+        ("US", "https://www.zohoapis.eu", True),
+        ("EU", "https://www.zohoapis.com", True),
+        ("US", "https://api.zoho.com/other", True),
+        ("US", "https://api.zoho.com", False),
+    ],
+)
+def test_domain_callback_fails_closed(env, region, domain, refresh):
+    client, wid, _ = configured(env, region=region)
+    tokens = {"access_token": "synthetic", "api_domain": domain, "scope": ",".join(desk.SCOPES)}
+    if refresh:
+        tokens["refresh_token"] = "offline"
+    with respx.mock as transport:
+        response = domain_callback(client, transport, desk.binding(wid).accounts, tokens)
+        assert response.status_code == 302 and response.headers["location"] == "/panel?oauth=reconnect"
+        assert len(transport.calls) == 1
+    with env() as db:
+        assert desk.connection(db, wid) is None
+
+
+def confirmed(draft):
+    gate = voice.Confirmation()
+    gate.prepare(draft)
+    gate.observe("assistant", draft.readback)
+    gate.observe("user", "Sí, confirmo.")
+    return gate
+
+
+@pytest.mark.parametrize("interrupted", [False, True], ids=["completed", "worker-restarted"])
+def test_overlapping_confirmations_and_fresh_worker(env, interrupted):
+    client, wid, actor = configured(env)
+    draft = voice.Draft(**DRAFT)
+    with respx.mock(assert_all_called=False) as transport:
+        authorize(client, transport)
+
+        async def run():
+            sent, finish = asyncio.Event(), asyncio.Event()
+
+            posts_received = 0
+
+            async def delayed_post(request):
+                nonlocal posts_received
+                posts_received += 1
+                sent.set()
+                await finish.wait()
+                return httpx.Response(201, json={"response_status": OK, "request": TICKET})
+
+            transport.post(API).mock(side_effect=delayed_post)
+
+            async def invoke(gate):
+                # Each relay opens its own database session, including after restart.
+                with env() as db:
+                    generation, _ = desk.resource(db, wid)
+                    return await voice.create(
+                        db, desk.Desk(db, wid, generation), "801", actor, "same-session", draft, gate
+                    )
+
+            first = asyncio.create_task(invoke(confirmed(draft)))
+            await asyncio.wait_for(sent.wait(), 5)
+            try:
+                assert (await invoke(confirmed(draft)))["outcome"] == "incierto"
+                if interrupted:
+                    first.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await first
+                else:
+                    finish.set()
+                    assert await first == {"reference": "42"}
+            finally:
+                finish.set()
+            recovered = await invoke(voice.Confirmation())
+            if interrupted:
+                assert recovered["outcome"] == "incierto"
+            else:
+                assert recovered == {"reference": "42"}
+            assert posts_received == 1
+
+        asyncio.run(run())
+
+
+def test_create_requires_current_assignment_scope_and_server_requester(env):
+    from pydantic import ValidationError
+
+    client, wid, actor = configured(env)
+    draft = voice.Draft(**DRAFT)
+    with respx.mock(assert_all_called=False) as transport, env() as db:
+        authorize(client, transport)
+        selection = assign(client, transport)
+        plan = preview.PreviewPlan(
+            draft_digest="draft",
+            document_digest="doc",
+            desk_actor=actor,
+            desk_requester="801",
+            desk_tools=[voice.CREATE, voice.STATUS],
+            desk_generation=selection["resource"],
+        )
+        session = PreviewSession(id="create-boundaries", workspace_id=wid, status="started")
+        post = transport.post(API).respond(401)
+
+        def invoke(params=DRAFT):
+            return asyncio.run(voice.dispatch(db, session, plan, voice.CREATE, params, confirmed(draft)))
+
+        for field in ["workspace", "portal", "requester"]:
+            with pytest.raises(ValidationError):
+                invoke({**DRAFT, field: "other"})
+        plan.desk_requester = "802"
+        with pytest.raises(HTTPException) as err:
+            invoke()
+        assert err.value.status_code == 403
+        plan.desk_requester = "801"
+        session.workspace_id = "other"
+        with pytest.raises(HTTPException) as err:
+            invoke()
+        assert err.value.status_code == 403
+        session.workspace_id = wid
+        grant = desk.connection(db, wid)
+        grant.scopes = "SDPOnDemand.requests.READ"
+        db.commit()
+        with pytest.raises(HTTPException) as err:
+            invoke()
+        assert err.value.status_code == 403
+        grant.scopes = " ".join(desk.SCOPES)
+        db.commit()
+        receipt = client.post(CATALOG + "/servicedesk/verify", headers=headers(client), json=selection)
+        assert receipt.status_code == 200
+        selection["verification"] = receipt.json()["id"]
+        # A relay admitted before write permission was removed must check again.
+        response = client.put(
+            CATALOG + "/servicedesk/assignment",
+            headers=headers(client),
+            json={**selection, "agent": wid, "operations": [voice.STATUS]},
+        )
+        assert response.status_code == 200
+        db.expire_all()
+        with pytest.raises(HTTPException) as err:
+            invoke()
+        assert err.value.status_code == 403 and post.call_count == 0
+        response = client.put(
+            CATALOG + "/servicedesk/assignment",
+            headers=headers(client),
+            json={**selection, "agent": wid, "operations": [voice.CREATE]},
+        )
+        assert response.status_code == 200
+        db.expire_all()
+        for _ in range(2):
+            with pytest.raises(HTTPException) as err:
+                invoke()
+            assert err.value.status_code == 409
+        assert post.call_count == 1
+
+
+def test_readback_preserves_meaningful_symbols():
+    draft = voice.Draft(subject="Instalar en A+B", summary="Error de conexión")
+    gate = voice.Confirmation()
+    gate.prepare(draft)
+    gate.observe("assistant", draft.readback.replace("A+B", "A-B"))
+    gate.observe("user", "Confirmo")
+    assert gate.stage != "confirmed"
+    gate.prepare(draft)
+    gate.observe("assistant", draft.readback)
+    gate.observe("user", "¿Sí?")
+    assert gate.stage != "confirmed"
+
+
+@pytest.mark.parametrize("selected", [[], [voice.STATUS], [voice.CREATE], [voice.CREATE, voice.STATUS]])
+def test_saved_agent_permissions_and_direct_calls(env, selected):
+    owner, wid, actor = configured(env)
+    other = account("another@example.com")
+    with respx.mock(assert_all_called=False) as http, env() as db:
+        consent = authorize(owner, http)
+        generation, _ = desk.resource(db, wid)
+        assert voice.permissions(db, wid, actor) is None
+        payload = {"workspace": wid, "resource": generation, "operations": selected}
+        endpoint = CATALOG + "/servicedesk/assignment"
+        # Preserve the original single-agent, read-only record on reopening and after other saves.
+        from voz import integration_catalog as catalog
+        db.add(Operation(id=catalog.local_key(wid, desk.ID, catalog.ASSIGNMENT), workspace_id=wid,
+                         kind=catalog.ASSIGNMENT, data=json.dumps({"agent": wid, "resource": generation,
+                         "operations": [voice.STATUS], "credential": ""})))
+        db.commit()
+        response = owner.put(endpoint, headers=headers(owner), json={**payload, "agent": "", "newAgentName": "Segundo"})
+        assert response.status_code == 200
+        agent = response.json()["agent"]
+        app = next(item for item in owner.get(CATALOG).json()["apps"] if item["id"] == desk.ID)
+        assert {a["id"]: a["selected"] for a in app["agents"]} == {wid: [voice.STATUS], agent: sorted(selected)}
+        allowed = voice.permissions(db, wid, actor, agent)
+        assert set(allowed["tools"]) == set(selected)
+        config = {"conversation_config": {"agent": {"prompt": {"prompt": ""}}}}
+        voice.attach(config, allowed["tools"], {})
+        assert {t["name"] for t in config["conversation_config"]["agent"]["prompt"]["tools"]} == set(selected)
+        assert other.put(endpoint, headers=headers(other), json={**payload, "agent": agent}).status_code == 409
+        foreign = other.get("/api/v1/state").json()["workspaceId"]
+        forged = {**payload, "workspace": foreign, "agent": agent, "operations": []}
+        assert other.put(endpoint, headers=headers(other), json=forged).status_code == 403
+        assert other.post("/api/v1/agent/preview", headers=headers(other),
+                          json={"studioAgent": agent, "voiceId": "voice-approved"}).status_code == 403
+        assert agent not in {a["id"] for a in other.get(CATALOG + "/servicedesk/agents").json()}
+        session = PreviewSession(id="one-session", workspace_id=wid, status="started")
+        plan = preview.PreviewPlan(draft_digest="d", document_digest="doc", desk_actor=actor, desk_agent=agent,
+                                   desk_requester="801", desk_tools=[voice.CREATE, voice.STATUS], desk_generation=generation)
+        draft = voice.Draft(**DRAFT)
+        def invoke(name):
+            params = DRAFT if name == voice.CREATE else {"reference": "42"}
+            return asyncio.run(voice.dispatch(db, session, plan, name, params, confirmed(draft)))
+        post = http.post(API).respond(201, json={"response_status": OK, "request": TICKET})
+        search = http.get(API).respond(json={"response_status": [OK], "requests": [TICKET]})
+        detail = http.get(API + "/" + TICKET["id"]).respond(json={"response_status": OK, "request": TICKET})
+        for tool in (voice.CREATE, voice.STATUS):
+            if tool in selected:
+                assert invoke(tool)["reference"] == "42"
+            else:
+                with pytest.raises(HTTPException, match=desk.HIDDEN):
+                    invoke(tool)
+        assert post.call_count == int(voice.CREATE in selected)
+        assert detail.call_count == search.call_count == int(voice.STATUS in selected)
+        assert owner.put(endpoint, headers=headers(owner), json={**payload, "agent": agent, "operations": []}).status_code == 200
+        for tool in (voice.CREATE, voice.STATUS):
+            with pytest.raises(HTTPException, match=desk.HIDDEN):
+                invoke(tool)
+        assert post.call_count == int(voice.CREATE in selected)
+        assert search.call_count == int(voice.STATUS in selected)
+        assert voice.permissions(db, wid, actor)["tools"] == [voice.STATUS]
+        assert desk.resource(db, wid)[0] == generation and consent.call_count == 1
+
+
+@pytest.mark.parametrize("scope,tool,missing", [(desk.READ, voice.STATUS, voice.CREATE), (desk.CREATE, voice.CREATE, voice.STATUS)])
+def test_single_scope_assignment_and_refresh(env, scope, tool, missing):
+    owner, wid, actor = configured(env)
+    with respx.mock(assert_all_called=False) as http, env() as db:
+        token = authorize(owner, http)
+        selection = assign(owner, http)
+        row = desk.connection(db, wid)
+        row.expires = 0
+        db.commit()
+        token.respond(json={"access_token": "renewed", "scope": scope})
+        client = desk.Desk(db, wid, selection["resource"])
+        method = "GET" if tool == voice.STATUS else "POST"
+        http.request(method, API).respond(json={"response_status": OK})
+        asyncio.run(client.request(method))
+        assert voice.permissions(db, wid, actor)["tools"] == [tool]
+        payload = {**selection, "agent": wid, "operations": [missing]}
+        response = owner.put(CATALOG + "/servicedesk/assignment", headers=headers(owner), json=payload)
+        assert response.status_code == 403 and desk.TOOL_SCOPES[missing] in response.json()["detail"]
+        response = owner.put(CATALOG + "/servicedesk/assignment", headers=headers(owner), json={**payload, "operations": [tool]})
+        assert response.status_code == 200
+        assert token.call_count == 2
+
+
+def test_create_only_timeout_never_reads_or_reposts(env):
+    owner, wid, actor = configured(env)
+    bindings = json.loads(settings().servicedesk_workspaces.get_secret_value())
+    bindings[wid]["correlation_field"] = "udf_sline_7"
+    settings().servicedesk_workspaces = SecretStr(json.dumps(bindings))
+    with respx.mock as http, env() as db:
+        authorize(owner, http)
+        generation, _ = desk.resource(db, wid)
+        payload = {"workspace": wid, "resource": generation, "operations": [voice.CREATE], "agent": wid}
+        assert owner.put(CATALOG + "/servicedesk/assignment", headers=headers(owner), json=payload).status_code == 200
+        post = http.post(API).mock(side_effect=httpx.ReadTimeout("simulated"))
+        session = PreviewSession(id="timeout", workspace_id=wid, status="started")
+        plan = preview.PreviewPlan(draft_digest="d", document_digest="doc", desk_actor=actor,
+                                   desk_requester="801", desk_tools=[voice.CREATE], desk_generation=generation)
+        for _ in range(2):
+            result = asyncio.run(voice.dispatch(db, session, plan, voice.CREATE, DRAFT, confirmed(voice.Draft(**DRAFT))))
+            assert result["outcome"] == "incierto"
+        assert post.call_count == 1
+        assert all(call.request.method != "GET" for call in http.calls)

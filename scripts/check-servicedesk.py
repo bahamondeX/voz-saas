@@ -11,6 +11,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
+import httpx
+import pytest
 import respx
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
@@ -19,8 +21,17 @@ from starlette.staticfiles import StaticFiles
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests")]
 from test_platform import env  # noqa: F401
-from test_servicedesk import API, DRAFT, OK, TICKET, TOKEN, VoiceProvider, call, configured, speech
-
+from test_servicedesk import (
+    API,
+    DRAFT,
+    OK,
+    TICKET,
+    TOKEN,
+    VoiceProvider,
+    call,
+    configured,
+    speech,
+)
 from voz import preview
 from voz import servicedesk as desk
 from voz import servicedesk_voice as voice
@@ -33,8 +44,9 @@ ORIGIN = "http://127.0.0.1:3095"
 
 
 class Conversation(VoiceProvider):
-    def __init__(self):
+    def __init__(self, post_count):
         super().__init__([])
+        self.post_count = post_count
         self.ready = asyncio.Event()
         self.audio = asyncio.Event()
 
@@ -60,7 +72,16 @@ class Conversation(VoiceProvider):
         )
         await asyncio.wait_for(self.audio.wait(), 15)
         yield json.dumps(speech("user", "Necesito un ticket para la impresora de prueba."))
+        yield json.dumps(speech("assistant", "¿Qué asunto y descripción pongo en el ticket?"))
+        yield json.dumps(speech("user", f"Asunto: {DRAFT['subject']}. {DRAFT['summary']}. Prioridad baja."))
         yield json.dumps(call(voice.CREATE, DRAFT))
+        yield json.dumps(speech("assistant", self.results[-1]["readback"]))
+        yield json.dumps(speech("user", "No, cancela."))
+        yield json.dumps(call(voice.CREATE, DRAFT, 4))
+        assert self.results[-1] == {"readback": voice.Draft(**DRAFT).readback}
+        assert self.post_count() == 0
+        yield json.dumps(speech("user", "Ahora sí quiero crear el ticket de prueba."))
+        yield json.dumps(call(voice.CREATE, DRAFT, 5))
         yield json.dumps(speech("assistant", self.results[-1]["readback"]))
         yield json.dumps(speech("user", "Sí, confirmo."))
         yield json.dumps(call(voice.CREATE, DRAFT, 2))
@@ -72,6 +93,7 @@ class Conversation(VoiceProvider):
         await asyncio.Event().wait()
 
 
+@pytest.mark.parametrize("env", ["browser"], indirect=True)
 def test_servicedesk_browser(env, monkeypatch, tmp_path):  # noqa: F811
     client, wid, _ = configured(env)
     monkeypatch.setattr(settings(), "app_url", ORIGIN)
@@ -83,7 +105,7 @@ def test_servicedesk_browser(env, monkeypatch, tmp_path):  # noqa: F811
 
     @asynccontextmanager
     async def connect(*args, **kwargs):
-        yield Conversation()
+        yield Conversation(lambda: create.call_count)
 
     monkeypatch.setattr(preview, "connect", connect)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True), name="desk-demo")
@@ -99,9 +121,23 @@ def test_servicedesk_browser(env, monkeypatch, tmp_path):  # noqa: F811
                     "expires_in": 3600,
                 }
             )
-            mock.get(API).respond(json={"response_status": [OK], "requests": [TICKET]})
-            mock.get(API + "/717171").respond(json={"response_status": OK, "request": TICKET})
             create = mock.post(API).respond(201, json={"response_status": OK, "request": TICKET})
+
+            def list_tickets(request):
+                criteria = json.loads(request.url.params["input_data"])["list_info"]["search_criteria"]
+                assert criteria["field"] == "requester.id" and criteria["condition"] == "is"
+                assert criteria["value"] == TICKET["requester"]["id"]
+                if create.called:
+                    assert criteria["children"] == [{
+                        "field": "display_id", "condition": "is", "value": TICKET["display_id"],
+                        "logical_operator": "AND",
+                    }]
+                return httpx.Response(200, json={
+                    "response_status": [OK], "requests": [TICKET] if create.called else [],
+                })
+
+            mock.get(API).mock(side_effect=list_tickets)
+            detail = mock.get(API + "/" + TICKET["id"]).respond(json={"response_status": OK, "request": TICKET})
             sample = {"voice_id": "voice-approved", "name": "Voz de prueba", "category": "professional"}
             mock.get("https://api.elevenlabs.io/v1/voices/voice-approved").respond(json=sample)
             mock.get(url__startswith="https://api.elevenlabs.io/v2/voices").respond(json={"voices": [sample]})
@@ -149,10 +185,27 @@ def test_servicedesk_browser(env, monkeypatch, tmp_path):  # noqa: F811
             context.route("**/*", network)
             page = context.new_page()
             page.set_default_timeout(15000)
-            page.goto(ORIGIN + "/panel/")
-            page.get_by_role("tab", name="Herramientas", exact=True).click()
+            page.goto(ORIGIN + "/panel/?vista=conexiones")
+            expect(page.get_by_role("tab", name="Herramientas", exact=True)).to_have_attribute("aria-selected", "true")
             button = lambda name: page.get_by_role("button", name=name, exact=True)
-            page.get_by_role("button", name=re.compile("ServiceDesk Plus Cloud")).click()
+            card = page.get_by_role("button", name=re.compile("ServiceDesk Plus Cloud"))
+            capture = Path(os.environ.get("VOZ_SDP_CAPTURE", tmp_path / "servicedesk-demo.png"))
+
+            def capture_catalog(state, badge):
+                expect(card.locator(".badge")).to_have_text(badge)
+                logo = card.locator('[data-brand="servicedesk"][aria-hidden="true"] img[alt=""]')
+                for width, height, device in [(390, 844, "movil"), (1280, 900, "escritorio")]:
+                    page.set_viewport_size({"width": width, "height": height})
+                    card.scroll_into_view_if_needed()
+                    expect(logo).to_be_visible()
+                    assert logo.evaluate("(img) => img.decode().then(() => img.naturalWidth)") == 144
+                    bounds = logo.bounding_box()
+                    assert bounds["width"] == bounds["height"] == 40
+                    assert card.bounding_box()["x"] >= 0 and bounds["x"] + bounds["width"] <= width
+                    page.screenshot(path=capture.with_name(f"catalogo-{device}-{state}.png"), animations="disabled")
+
+            capture_catalog("desconectado", "Disponible")
+            card.click()
             button("Añadir integración").click()
             button("Conectar").click()
             page.get_by_role("link", name="Autorizar acceso de prueba").click()
@@ -165,15 +218,37 @@ def test_servicedesk_browser(env, monkeypatch, tmp_path):  # noqa: F811
             button("Verificar conexión").click()
             expect(page.get_by_text("Lectura real confirmada.")).to_be_visible()
             button("Continuar").click()
-            page.get_by_label("Consultar estado del ticket").check()
-            page.get_by_label("Crear ticket confirmado").check()
+            read = page.get_by_role("checkbox", name="Leer tickets", exact=True)
+            write = page.get_by_role("checkbox", name="Crear tickets", exact=True)
+            expect(read).to_be_checked()
+            expect(write).to_be_checked()
+            page.get_by_role("dialog").screenshot(path=capture.with_name("permisos-agente.png"), animations="disabled")
+            write.uncheck()
+            button("Guardar permisos en el agente").click()
+            expect(page.get_by_role("dialog")).not_to_be_visible()
+            capture_catalog("conectado", "Conectada")
+            card.click()
+            button("Permisos del agente").click()
+            expect(read).to_be_checked()
+            expect(write).not_to_be_checked()
+            read.uncheck()
+            button("Guardar permisos en el agente").click()
+            expect(page.get_by_role("dialog")).not_to_be_visible()
+            card.click()
+            button("Permisos del agente").click()
+            expect(read).not_to_be_checked()
+            expect(write).not_to_be_checked()
+            page.get_by_label("Agente de Voz Studio").select_option("new")
+            page.get_by_label("Nombre del agente").fill("Agente de soporte")
+            expect(read).to_be_checked()
+            expect(write).to_be_checked()
             button("Guardar permisos en el agente").click()
             expect(page.get_by_role("dialog")).not_to_be_visible()
             page.get_by_role("tab", name="Probar", exact=True).click()
+            page.get_by_role("combobox", name="Agente de Voz Studio").select_option(label="Agente de soporte")
             button("Iniciar prueba web").click()
             expect(page.get_by_text("El ticket 42 está Abierto.", exact=False)).to_be_visible(timeout=25000)
-            assert create.call_count == 1
-            capture = Path(os.environ.get("VOZ_SDP_CAPTURE", tmp_path / "servicedesk-demo.png"))
+            assert create.call_count == detail.call_count == 1
             page.locator(".agent-preview").screenshot(path=capture, animations="disabled")
             button("Terminar prueba").click()
             browser.close()
