@@ -6,7 +6,10 @@ import { brandAccent } from '~/utils/integrationBrands';
 import { trapDialogFocus } from '~/utils/dialogFocus';
 
 type Tool = { id: string; name: string; description: string; type: 'read' | 'approval' };
+type DeskAgent = { id: string; name: string; selected: string[] | null };
+const deskScopes: Record<string, string> = { get_ticket_status: "SDPOnDemand.requests.READ", create_ticket: "SDPOnDemand.requests.CREATE" };
 type Integration = {
+  agents?: DeskAgent[]; availableScopes?: string[];
   id: string; name: string; category: string; resources: { id: string; label: string }[]; resourceLabel: string;
   operations: Tool[]; auth: 'oauth' | 'token'; connectUrl: string | null; connected: boolean;
   health?: string; hasGrant?: boolean; selected: string[]; scope: string; proof: boolean;
@@ -61,6 +64,15 @@ const proof = ref('');
 const token = ref('');
 const verification = ref('');
 const agent = ref('');
+const newAgentName = ref('');
+function selectDeskAgent() {
+  const app = selected.value;
+  if (app?.id !== 'servicedesk') return;
+  const saved = app.agents?.find(item => item.id === agent.value)?.selected;
+  allowed.value = saved ?? app.operations.map(tool => tool.id);
+}
+const missingScopes = computed(() => selected.value?.id === 'servicedesk'
+  ? allowed.value.map(tool => deskScopes[tool]!).filter(scope => !selected.value?.availableScopes?.includes(scope)) : []);
 const allowed = ref<string[]>([]);
 const route = useRoute();
 const dialog = ref<HTMLDialogElement>();
@@ -113,6 +125,7 @@ function open(app: Integration, event?: MouseEvent) {
   token.value = '';
   verification.value = '';
   agent.value = '';
+  newAgentName.value = '';
   allowed.value = [...app.selected];
   error.value = '';
   nextTick(() => {
@@ -130,10 +143,13 @@ function closed() {
 }
 function go(next: number) {
   error.value = '';
-  if (next === 2 && !resource.value && selected.value?.resources.length === 1) {
+  if ((next === 2 || next === 4) && !resource.value && selected.value?.resources.length === 1) {
     resource.value = selected.value.resources[0]?.id ?? '';
   }
-  if (next === 4 && !agent.value) agent.value = data.value?.agent.id ?? '';
+  if (next === 4 && !agent.value) {
+    agent.value = data.value?.agent.id ?? '';
+    selectDeskAgent();
+  }
   step.value = next;
   nextTick(() => title.value?.focus());
 }
@@ -176,7 +192,7 @@ async function verify() {
   finally { proof.value = ''; token.value = ''; busy.value = false; }
 }
 async function assign() {
-  if (!data.value || !selected.value || busy.value || !verification.value) return;
+  if (!data.value || !selected.value || busy.value || (!verification.value && selected.value.id !== 'servicedesk')) return;
   const app = selected.value;
   busy.value = true;
   error.value = '';
@@ -184,7 +200,8 @@ async function assign() {
     await api(`studio/integrations/${app.id}/assignment`, {
       method: 'PUT', body: {
         workspace: data.value.workspace, resource: resource.value, verification: verification.value,
-        agent: agent.value, operations: allowed.value,
+        agent: agent.value === 'new' ? '' : agent.value, operations: allowed.value,
+        ...(agent.value === 'new' ? { newAgentName: newAgentName.value.trim() } : {}),
       },
     });
     confirmation.value = app.name;
@@ -319,7 +336,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
             <p v-else-if="selected.id === 'servicedesk'">{{ t('Autoriza a Voz Studio en el portal configurado para tu espacio.') }}</p>
             <p v-else>{{ t('Usa una credencial de solo lectura del proveedor vinculada en el laboratorio local.') }}</p>
             <p class="scope"><span>{{ t(selected.scope) }}</span></p>
-            <button v-if="selected.id === 'servicedesk' && selected.hasGrant" type="button" class="button outline" :disabled="busy" @click="disconnectDesk">{{ t('Desconectar') }}</button>
+            <button v-if="selected.id === 'servicedesk' && selected.hasGrant" type="button" class="button outline" :disabled="busy" @click="disconnectDesk">{{ t('Desconectar el portal del workspace') }}</button>
             <button v-if="accountConnection(selected.id)?.connected" type="button" class="button outline" @click="emit('disconnect', accountConnection(selected.id)!.id); dialog?.close()">{{ t('Desconectar') }}</button>
             <button v-if="connectionUrl(selected)" type="button" class="button outline" @click="authorize(selected)">{{ selected.id === 'servicedesk' ? t(selected.resources.length ? 'Volver a autorizar' : 'Conectar') : accountConnection(selected.id)?.tokenExpired ? t('Volver a autorizar') : t('Autorizar con {provider}', { provider: selected.category === 'Google Workspace' ? 'Google' : selected.name }) }}</button>
             <label v-if="selected.auth === 'token' && selected.resources.length" class="field"><span>{{ t('Token de solo lectura (opcional)') }}</span>
@@ -360,30 +377,40 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
           <template v-else>
             <h3>{{ t('Permisos del agente') }}</h3>
             <label class="field"><span>{{ t('Agente de Voz Studio') }}</span>
-              <select v-model="agent"><option value="" disabled>{{ t('Selecciona un agente') }}</option>
-                <option v-if="data?.agent" :value="data.agent.id">{{ t(data.agent.name) }}</option>
+              <select v-model="agent" @change="selectDeskAgent"><option value="" disabled>{{ t('Selecciona un agente') }}</option>
+                <template v-if="selected.id === 'servicedesk'">
+                  <option v-for="item in selected.agents" :key="item.id" :value="item.id">{{ t(item.name) }}</option>
+                  <option v-if="selected.resources.length" value="new">{{ t('Nuevo agente') }}</option>
+                </template>
+                <option v-else-if="data?.agent" :value="data.agent.id">{{ t(data.agent.name) }}</option>
               </select>
             </label>
+            <label v-if="agent === 'new'" class="field"><span>{{ t('Nombre del agente') }}</span>
+              <input v-model.trim="newAgentName" maxlength="80">
+            </label>
             <fieldset>
-              <legend>{{ t('Operaciones del borrador') }}</legend>
+              <legend>{{ t(selected.id === 'servicedesk' ? 'Herramientas asignadas' : 'Operaciones del borrador') }}</legend>
               <label v-for="tool in selected.operations" :key="tool.id" class="permission">
                 <input v-model="allowed" type="checkbox" :value="tool.id"><span>{{ t(tool.name) }}</span>
               </label>
             </fieldset>
-            <p>{{ t('Los permisos se guardan en el borrador local. Las operaciones de cambio requieren aprobación.') }}</p>
+            <p v-if="selected.id === 'servicedesk'">{{ t('Desmarca ambas herramientas para retirar el acceso de este agente.') }}</p>
+            <p v-for="scope in missingScopes" :key="scope" role="status">{{ t('Falta el scope OAuth') }}: {{ scope }}</p>
+            <p v-if="selected.id !== 'servicedesk'">{{ t('Los permisos se guardan en el borrador local. Las operaciones de cambio requieren aprobación.') }}</p>
           </template>
           </div>
           </Transition>
         </div>
         <footer class="dialog-footer">
           <button v-if="step" type="button" class="button outline" :disabled="busy" @click="go(step - 1)"><ArrowLeft :size="16" aria-hidden="true"/>{{ t('Atrás') }}</button>
+          <button v-if="!step && selected.id === 'servicedesk' && (selected.resources.length || selected.agents?.some(item => item.selected !== null))" type="button" class="button outline" @click="go(4)">{{ t('Permisos del agente') }}</button>
           <button v-if="!step" type="button" class="button primary" @click="go(1)">
             {{ connectionStatus(selected) !== 'Disponible' ? t('Gestionar conexión') : t('Añadir integración') }} <ArrowRight :size="17" aria-hidden="true"/>
           </button>
           <button v-else-if="step < 4" type="button" class="button primary"
-            :disabled="busy || (step === 1 && (!selected.resources.length || (selected.proof && !proof))) || (step === 2 && !resource) || (step === 3 && !verification)"
+            :disabled="busy || (step === 1 && (!selected.resources.length || (selected.proof && !proof))) || (step === 2 && !resource) || (step === 3 && !verification && selected.id !== 'servicedesk')"
             @click="go(step + 1)">{{ t('Continuar') }}<ArrowRight :size="17" aria-hidden="true"/></button>
-          <button v-else type="button" class="button primary" :disabled="busy || !agent || !allowed.length" @click="assign">
+          <button v-else type="button" class="button primary" :disabled="busy || !agent || (agent === 'new' && !newAgentName.trim()) || !!missingScopes.length || (selected.id !== 'servicedesk' && !allowed.length)" @click="assign">
             {{ busy ? t('Guardando…') : t('Guardar permisos en el agente') }}
           </button>
         </footer>

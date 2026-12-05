@@ -44,8 +44,9 @@ ORIGIN = "http://127.0.0.1:3095"
 
 
 class Conversation(VoiceProvider):
-    def __init__(self):
+    def __init__(self, post_count):
         super().__init__([])
+        self.post_count = post_count
         self.ready = asyncio.Event()
         self.audio = asyncio.Event()
 
@@ -75,6 +76,13 @@ class Conversation(VoiceProvider):
         yield json.dumps(speech("user", f"Asunto: {DRAFT['subject']}. {DRAFT['summary']}. Prioridad baja."))
         yield json.dumps(call(voice.CREATE, DRAFT))
         yield json.dumps(speech("assistant", self.results[-1]["readback"]))
+        yield json.dumps(speech("user", "No, cancela."))
+        yield json.dumps(call(voice.CREATE, DRAFT, 4))
+        assert self.results[-1] == {"readback": voice.Draft(**DRAFT).readback}
+        assert self.post_count() == 0
+        yield json.dumps(speech("user", "Ahora sí quiero crear el ticket de prueba."))
+        yield json.dumps(call(voice.CREATE, DRAFT, 5))
+        yield json.dumps(speech("assistant", self.results[-1]["readback"]))
         yield json.dumps(speech("user", "Sí, confirmo."))
         yield json.dumps(call(voice.CREATE, DRAFT, 2))
         reference = self.results[-1]["reference"]
@@ -97,7 +105,7 @@ def test_servicedesk_browser(env, monkeypatch, tmp_path):  # noqa: F811
 
     @asynccontextmanager
     async def connect(*args, **kwargs):
-        yield Conversation()
+        yield Conversation(lambda: create.call_count)
 
     monkeypatch.setattr(preview, "connect", connect)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True), name="desk-demo")
@@ -210,25 +218,34 @@ def test_servicedesk_browser(env, monkeypatch, tmp_path):  # noqa: F811
             button("Verificar conexión").click()
             expect(page.get_by_text("Lectura real confirmada.")).to_be_visible()
             button("Continuar").click()
-            expect(page.get_by_label("Crear ticket", exact=True)).not_to_be_checked()
-            page.get_by_label("Consultar estado del ticket").check()
+            read = page.get_by_role("checkbox", name="Leer tickets", exact=True)
+            write = page.get_by_role("checkbox", name="Crear tickets", exact=True)
+            expect(read).to_be_checked()
+            expect(write).to_be_checked()
+            page.get_by_role("dialog").screenshot(path=capture.with_name("permisos-agente.png"), animations="disabled")
+            write.uncheck()
             button("Guardar permisos en el agente").click()
             expect(page.get_by_role("dialog")).not_to_be_visible()
             capture_catalog("conectado", "Conectada")
             card.click()
-            button("Gestionar conexión").click()
-            expect(button("Volver a autorizar")).to_have_count(0)
-            button("Continuar").click()
-            button("Continuar").click()
-            button("Verificar conexión").click()
-            expect(page.get_by_text("Lectura real confirmada.")).to_be_visible()
-            button("Continuar").click()
-            expect(page.get_by_label("Consultar estado del ticket")).to_be_checked()
-            expect(page.get_by_label("Crear ticket", exact=True)).not_to_be_checked()
-            page.get_by_label("Crear ticket").check()
+            button("Permisos del agente").click()
+            expect(read).to_be_checked()
+            expect(write).not_to_be_checked()
+            read.uncheck()
+            button("Guardar permisos en el agente").click()
+            expect(page.get_by_role("dialog")).not_to_be_visible()
+            card.click()
+            button("Permisos del agente").click()
+            expect(read).not_to_be_checked()
+            expect(write).not_to_be_checked()
+            page.get_by_label("Agente de Voz Studio").select_option("new")
+            page.get_by_label("Nombre del agente").fill("Agente de soporte")
+            expect(read).to_be_checked()
+            expect(write).to_be_checked()
             button("Guardar permisos en el agente").click()
             expect(page.get_by_role("dialog")).not_to_be_visible()
             page.get_by_role("tab", name="Probar", exact=True).click()
+            page.get_by_role("combobox", name="Agente de Voz Studio").select_option(label="Agente de soporte")
             button("Iniciar prueba web").click()
             expect(page.get_by_text("El ticket 42 está Abierto.", exact=False)).to_be_visible(timeout=25000)
             assert create.call_count == detail.call_count == 1

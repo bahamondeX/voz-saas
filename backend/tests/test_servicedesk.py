@@ -258,7 +258,7 @@ def test_timeout_only_reconciles_by_read(env, reconcile):
 
         def invoke():
             return asyncio.run(
-                voice.create(db, transport_client, "801", actor, "synthetic-session", draft, gate)
+                voice.create(db, transport_client, "801", actor, "synthetic-session", draft, gate, authorize_read=lambda: None)
             )
 
         assert invoke() == {"readback": draft.readback}
@@ -606,3 +606,108 @@ def test_readback_preserves_meaningful_symbols():
     gate.observe("assistant", draft.readback)
     gate.observe("user", "¿Sí?")
     assert gate.stage != "confirmed"
+
+
+@pytest.mark.parametrize("selected", [[], [voice.STATUS], [voice.CREATE], [voice.CREATE, voice.STATUS]])
+def test_saved_agent_permissions_and_direct_calls(env, selected):
+    owner, wid, actor = configured(env)
+    other = account("another@example.com")
+    with respx.mock(assert_all_called=False) as http, env() as db:
+        consent = authorize(owner, http)
+        generation, _ = desk.resource(db, wid)
+        assert voice.permissions(db, wid, actor) is None
+        payload = {"workspace": wid, "resource": generation, "operations": selected}
+        endpoint = CATALOG + "/servicedesk/assignment"
+        # Preserve the original single-agent, read-only record on reopening and after other saves.
+        from voz import integration_catalog as catalog
+        db.add(Operation(id=catalog.local_key(wid, desk.ID, catalog.ASSIGNMENT), workspace_id=wid,
+                         kind=catalog.ASSIGNMENT, data=json.dumps({"agent": wid, "resource": generation,
+                         "operations": [voice.STATUS], "credential": ""})))
+        db.commit()
+        response = owner.put(endpoint, headers=headers(owner), json={**payload, "agent": "", "newAgentName": "Segundo"})
+        assert response.status_code == 200
+        agent = response.json()["agent"]
+        app = next(item for item in owner.get(CATALOG).json()["apps"] if item["id"] == desk.ID)
+        assert {a["id"]: a["selected"] for a in app["agents"]} == {wid: [voice.STATUS], agent: sorted(selected)}
+        allowed = voice.permissions(db, wid, actor, agent)
+        assert set(allowed["tools"]) == set(selected)
+        config = {"conversation_config": {"agent": {"prompt": {"prompt": ""}}}}
+        voice.attach(config, allowed["tools"], {})
+        assert {t["name"] for t in config["conversation_config"]["agent"]["prompt"]["tools"]} == set(selected)
+        assert other.put(endpoint, headers=headers(other), json={**payload, "agent": agent}).status_code == 409
+        foreign = other.get("/api/v1/state").json()["workspaceId"]
+        forged = {**payload, "workspace": foreign, "agent": agent, "operations": []}
+        assert other.put(endpoint, headers=headers(other), json=forged).status_code == 403
+        assert other.post("/api/v1/agent/preview", headers=headers(other),
+                          json={"studioAgent": agent, "voiceId": "voice-approved"}).status_code == 403
+        assert agent not in {a["id"] for a in other.get(CATALOG + "/servicedesk/agents").json()}
+        session = PreviewSession(id="one-session", workspace_id=wid, status="started")
+        plan = preview.PreviewPlan(draft_digest="d", document_digest="doc", desk_actor=actor, desk_agent=agent,
+                                   desk_requester="801", desk_tools=[voice.CREATE, voice.STATUS], desk_generation=generation)
+        draft = voice.Draft(**DRAFT)
+        def invoke(name):
+            params = DRAFT if name == voice.CREATE else {"reference": "42"}
+            return asyncio.run(voice.dispatch(db, session, plan, name, params, confirmed(draft)))
+        post = http.post(API).respond(201, json={"response_status": OK, "request": TICKET})
+        search = http.get(API).respond(json={"response_status": [OK], "requests": [TICKET]})
+        detail = http.get(API + "/" + TICKET["id"]).respond(json={"response_status": OK, "request": TICKET})
+        for tool in (voice.CREATE, voice.STATUS):
+            if tool in selected:
+                assert invoke(tool)["reference"] == "42"
+            else:
+                with pytest.raises(HTTPException, match=desk.HIDDEN):
+                    invoke(tool)
+        assert post.call_count == int(voice.CREATE in selected)
+        assert detail.call_count == search.call_count == int(voice.STATUS in selected)
+        assert owner.put(endpoint, headers=headers(owner), json={**payload, "agent": agent, "operations": []}).status_code == 200
+        for tool in (voice.CREATE, voice.STATUS):
+            with pytest.raises(HTTPException, match=desk.HIDDEN):
+                invoke(tool)
+        assert post.call_count == int(voice.CREATE in selected)
+        assert search.call_count == int(voice.STATUS in selected)
+        assert voice.permissions(db, wid, actor)["tools"] == [voice.STATUS]
+        assert desk.resource(db, wid)[0] == generation and consent.call_count == 1
+
+
+@pytest.mark.parametrize("scope,tool,missing", [(desk.READ, voice.STATUS, voice.CREATE), (desk.CREATE, voice.CREATE, voice.STATUS)])
+def test_single_scope_assignment_and_refresh(env, scope, tool, missing):
+    owner, wid, actor = configured(env)
+    with respx.mock(assert_all_called=False) as http, env() as db:
+        token = authorize(owner, http)
+        selection = assign(owner, http)
+        row = desk.connection(db, wid)
+        row.expires = 0
+        db.commit()
+        token.respond(json={"access_token": "renewed", "scope": scope})
+        client = desk.Desk(db, wid, selection["resource"])
+        method = "GET" if tool == voice.STATUS else "POST"
+        http.request(method, API).respond(json={"response_status": OK})
+        asyncio.run(client.request(method))
+        assert voice.permissions(db, wid, actor)["tools"] == [tool]
+        payload = {**selection, "agent": wid, "operations": [missing]}
+        response = owner.put(CATALOG + "/servicedesk/assignment", headers=headers(owner), json=payload)
+        assert response.status_code == 403 and desk.TOOL_SCOPES[missing] in response.json()["detail"]
+        response = owner.put(CATALOG + "/servicedesk/assignment", headers=headers(owner), json={**payload, "operations": [tool]})
+        assert response.status_code == 200
+        assert token.call_count == 2
+
+
+def test_create_only_timeout_never_reads_or_reposts(env):
+    owner, wid, actor = configured(env)
+    bindings = json.loads(settings().servicedesk_workspaces.get_secret_value())
+    bindings[wid]["correlation_field"] = "udf_sline_7"
+    settings().servicedesk_workspaces = SecretStr(json.dumps(bindings))
+    with respx.mock as http, env() as db:
+        authorize(owner, http)
+        generation, _ = desk.resource(db, wid)
+        payload = {"workspace": wid, "resource": generation, "operations": [voice.CREATE], "agent": wid}
+        assert owner.put(CATALOG + "/servicedesk/assignment", headers=headers(owner), json=payload).status_code == 200
+        post = http.post(API).mock(side_effect=httpx.ReadTimeout("simulated"))
+        session = PreviewSession(id="timeout", workspace_id=wid, status="started")
+        plan = preview.PreviewPlan(draft_digest="d", document_digest="doc", desk_actor=actor,
+                                   desk_requester="801", desk_tools=[voice.CREATE], desk_generation=generation)
+        for _ in range(2):
+            result = asyncio.run(voice.dispatch(db, session, plan, voice.CREATE, DRAFT, confirmed(voice.Draft(**DRAFT))))
+            assert result["outcome"] == "incierto"
+        assert post.call_count == 1
+        assert all(call.request.method != "GET" for call in http.calls)

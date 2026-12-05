@@ -22,7 +22,10 @@ from .security import current_user, digest, seal, unseal, workspace_for
 
 ID = "servicedesk"
 CALLBACK = "/api/v1/servicedesk/oauth/callback"
-SCOPES = {"SDPOnDemand.requests.READ", "SDPOnDemand.requests.CREATE"}
+READ = "SDPOnDemand.requests.READ"
+CREATE = "SDPOnDemand.requests.CREATE"
+TOOL_SCOPES = {"get_ticket_status": READ, "create_ticket": CREATE}
+SCOPES = set(TOOL_SCOPES.values())
 # OAuth response metadata only. Requests always use Binding.requests.
 US_ZOHO_API_DOMAINS = {"https://api.zoho.com", "https://www.zohoapis.com"}
 REGIONS = {
@@ -92,14 +95,28 @@ def connection(db, wid):
     return db.scalar(select(Connection).where(Connection.workspace_id == wid, Connection.provider == ID))
 
 
-def grant(row, config):
+def granted_scopes(tokens, fallback):
+    scopes = set(tokens["scope"].replace(",", " ").split()) if "scope" in tokens else set(fallback)
+    if not scopes <= SCOPES:
+        raise HTTPException(403, DENIED)
+    return scopes
+
+
+def require_scopes(available, required):
+    missing = set(required) - set(available)
+    if missing:
+        raise HTTPException(403, "Falta el scope OAuth: " + ", ".join(sorted(missing)))
+
+
+def grant(row, config, required=()):
     if not row:
         raise HTTPException(409, RECONNECT)
     tokens = unseal(row.tokens)
     if tokens["target"] != config.target:
         raise HTTPException(409, RECONNECT)
-    if set(row.scopes.split()) != SCOPES:
+    if not set(row.scopes.split()) <= SCOPES:
         raise HTTPException(403, DENIED)
+    require_scopes(row.scopes.split(), required)
     return tokens
 
 
@@ -157,8 +174,7 @@ async def exchange(config, form):
                 config.region == "US" and reported_api in US_ZOHO_API_DOMAINS
             ):
                 raise HTTPException(409, RECONNECT)
-            if "scope" in tokens and set(re.split(r"[ ,]+", tokens["scope"].strip())) != SCOPES:
-                raise HTTPException(403, DENIED)
+            granted_scopes(tokens, SCOPES)
             expiration = int(tokens.get("expires_in", 3600))
             if expiration <= 0:
                 raise ValueError
@@ -208,7 +224,7 @@ async def callback(request: Request, user=Depends(current_user), db: Session = D
                 "generation": uuid4().hex,
             }
         )
-        row.expires, row.scopes = expires, " ".join(sorted(SCOPES))
+        row.expires, row.scopes = expires, " ".join(sorted(granted_scopes(tokens, SCOPES)))
         db.add(row)
         try:
             db.commit()
@@ -243,13 +259,14 @@ def health(db, wid, options):
     return row.status if row and row.workspace_id == wid else None
 
 
-async def access(db, wid, config, generation, *, rejected=None):
+async def access(db, wid, config, generation, scope, *, rejected=None):
     query = select(Connection).where(Connection.workspace_id == wid, Connection.provider == ID)
     row = db.scalar(query.execution_options(populate_existing=True))
-    saved = grant(row, config)
+    saved = grant(row, config, [scope])
     if generation != saved["generation"]:
         raise HTTPException(409, RECONNECT)
     previous, expires = row.tokens, row.expires
+    scopes = set(row.scopes.split())
     db.commit()
     if expires > time.time() + 30 and saved["access_token"] != rejected:
         return saved["access_token"]
@@ -257,6 +274,7 @@ async def access(db, wid, config, generation, *, rejected=None):
     fresh, expires = await exchange(
         config, {"grant_type": "refresh_token", "refresh_token": saved["refresh_token"]}
     )
+    scopes &= granted_scopes(fresh, scopes)
     saved["access_token"] = fresh["access_token"]
     if fresh.get("refresh_token"):
         saved["refresh_token"] = fresh["refresh_token"]
@@ -264,18 +282,20 @@ async def access(db, wid, config, generation, *, rejected=None):
     changed = db.execute(
         update(Connection)
         .where(Connection.workspace_id == wid, Connection.provider == ID, Connection.tokens == previous)
-        .values(tokens=seal(saved), expires=expires)
+        .values(tokens=seal(saved), expires=expires, scopes=" ".join(sorted(scopes)))
     ).rowcount
     db.commit()
     if not changed:
         row = db.scalar(query.execution_options(populate_existing=True))
-        saved = grant(row, config)
+        saved = grant(row, config, [scope])
         if (
             saved["generation"] != generation
             or row.expires <= time.time()
             or saved["access_token"] == rejected
         ):
             raise HTTPException(409, RECONNECT)
+    else:
+        require_scopes(scopes, [scope])
     return saved["access_token"]
 
 
@@ -291,7 +311,8 @@ class Desk:
                 raise HTTPException(404, HIDDEN)
             url += "/" + ticket
         form = {"input_data": json.dumps(payload)} if payload else {}
-        token = await access(self.db, self.wid, self.config, self.generation)
+        scope = {"GET": READ, "POST": CREATE}[method]
+        token = await access(self.db, self.wid, self.config, self.generation, scope)
         async with httpx.AsyncClient(timeout=6, trust_env=False) as client:
             for attempt in range(2):
                 headers = {
@@ -307,7 +328,7 @@ class Desk:
                     ) as response:
                         if response.status_code == 401 and method == "GET" and not attempt:
                             token = await access(
-                                self.db, self.wid, self.config, self.generation, rejected=token
+                                self.db, self.wid, self.config, self.generation, scope, rejected=token
                             )
                             continue
                         if response.status_code == 401:

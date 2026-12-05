@@ -72,22 +72,27 @@ class Confirmation:
             self.stage = "idle"
 
 
-def permissions(db, wid, actor):
+def permissions(db, wid, actor, agent=None):
     from . import integration_catalog as catalog
 
     workspace = db.get(Workspace, wid)
     if not actor or not workspace or workspace.owner_id != actor:
         return None
-    assignment = db.get(Operation, catalog.local_key(wid, sdp.ID, catalog.ASSIGNMENT))
-    if not assignment or assignment.workspace_id != wid or assignment.kind != catalog.ASSIGNMENT:
+    agent = agent or wid
+    assignment = catalog.desk_assignment(db, wid, agent)
+    if not assignment or assignment.workspace_id != wid:
         return None
     record = json.loads(assignment.data)
     config = sdp.binding(wid)
-    generation, _ = sdp.resource(db, wid)
+    row = sdp.connection(db, wid)
+    generation = sdp.grant(row, config)["generation"]
     requester = config.requesters.get(actor)
-    if not requester or record.get("agent") != wid or record.get("resource") != generation:
+    if not requester or record.get("agent") != agent or record.get("resource") != generation:
         return None
-    return {"generation": generation, "requester": requester, "tools": record["operations"]}
+    scopes = row.scopes.split()
+    assigned = record["operations"]
+    return {"generation": generation, "requester": requester, "assigned": assigned, "scopes": scopes,
+            "tools": [tool for tool in assigned if sdp.TOOL_SCOPES.get(tool) in scopes]}
 
 
 def attach(config, tools, priorities):
@@ -148,7 +153,7 @@ def outcome(db, row, status, reference=None):
     logger.info("servicedesk action=%s outcome=%s", row.id, status)
 
 
-async def create(db, desk, requester, actor, session_id, draft, confirmation):
+async def create(db, desk, requester, actor, session_id, draft, confirmation, *, authorize_read=None):
     if draft.priority and draft.priority not in desk.config.priorities:
         raise HTTPException(422, "Prioridad no autorizada.")
     key = digest(json.dumps([session_id, desk.generation, actor, requester, draft.model_dump()]))
@@ -188,8 +193,9 @@ async def create(db, desk, requester, actor, session_id, draft, confirmation):
                 # Keep a successful concurrent reconciliation if one already completed.
                 db.refresh(row)
                 logger.info("servicedesk action=%s outcome=%s", row.id, row.status)
-    if row.status == "uncertain" and desk.config.correlation_field:
+    if row.status == "uncertain" and authorize_read and desk.config.correlation_field:
         try:
+            authorize_read()
             ticket = await desk.match(requester, "udf_fields." + desk.config.correlation_field, key)
             if re.fullmatch(r"[0-9]{1,32}", str(ticket.get("display_id", ""))):
                 outcome(db, row, "created", str(ticket["display_id"]))
@@ -209,22 +215,29 @@ async def create(db, desk, requester, actor, session_id, draft, confirmation):
     }
 
 
-async def dispatch(db, session, plan, name, params, confirmation):
+def authorize_tool(db, session, plan, name):
     if not session or session.status != "started" or name not in plan.desk_tools:
         raise HTTPException(403, sdp.HIDDEN)
-    allowed = permissions(db, session.workspace_id, plan.desk_actor)
+    allowed = permissions(db, session.workspace_id, plan.desk_actor, plan.desk_agent)
     if (
         not allowed
         or allowed["generation"] != plan.desk_generation
-        or name not in allowed["tools"]
+        or name not in allowed["assigned"]
         or allowed["requester"] != plan.desk_requester
     ):
         raise HTTPException(403, sdp.HIDDEN)
+    sdp.require_scopes(allowed["scopes"], [sdp.TOOL_SCOPES[name]])
+    return allowed
+
+
+async def dispatch(db, session, plan, name, params, confirmation):
+    allowed = authorize_tool(db, session, plan, name)
     desk = sdp.Desk(db, session.workspace_id, allowed["generation"])
     requester = allowed["requester"]
     if name == CREATE:
         return await create(
-            db, desk, requester, plan.desk_actor, session.id, Draft.model_validate(params), confirmation
+            db, desk, requester, plan.desk_actor, session.id, Draft.model_validate(params), confirmation,
+            authorize_read=lambda: authorize_tool(db, session, plan, STATUS),
         )
     reference = Lookup.model_validate(params).reference
     ticket = await desk.match(requester, "display_id", reference)

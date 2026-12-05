@@ -44,6 +44,7 @@ class PreviewPlan(BaseModel):
     document_digest: str
     calendar_connection: str | None = None
     calendar_id: str | None = None
+    desk_agent: str | None = None
     desk_actor: str | None = None
     desk_requester: str | None = None
     desk_generation: str | None = None

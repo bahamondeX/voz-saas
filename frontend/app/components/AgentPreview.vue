@@ -12,7 +12,13 @@ async function inputs(){
   try{devices.value=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput' && d.deviceId);}
   catch{devices.value=[];}
 }
-onMounted(inputs);
+const agents = ref<{id:string; name:string}[]>([]);
+const studioAgent = ref('');
+onMounted(async () => {
+  void inputs();
+  try { agents.value = await api('studio/integrations/servicedesk/agents'); }
+  catch { agents.value = []; }
+});
 const audio=useRuntimeConfig().public.audioWorklets;
 const emit=defineEmits<{completed:[];history:[]}>();
 const status=ref<'idle'|'connecting'|'connected'>('idle'), message=ref(''), seconds=ref(0), speaking=ref(false), connected=ref(false);
@@ -54,7 +60,7 @@ async function start(){
     await releasing;
     await props.flush();
     if(current!==generation)return;
-    const snapshot={...props.profile,baseVersion:props.version,previewCalendar:!!props.calendarAvailable,keepTranscript:keepTranscript.value};
+    const snapshot={...props.profile,studioAgent:studioAgent.value || undefined,baseVersion:props.version,previewCalendar:!!props.calendarAvailable,keepTranscript:keepTranscript.value};
     const mic=await navigator.mediaDevices.getUserMedia({audio:micId.value?{deviceId:{exact:micId.value}}:true});
     mic.getTracks().forEach(track=>track.stop());
     if(current!==generation)return;
@@ -120,6 +126,11 @@ const { t } = useStudioPreferences();
     <span class="status">{{ t(simulation ? 'Prueba simulada de laboratorio' : 'Prueba web del borrador') }}</span>
     <h3 id="preview-title" tabindex="-1">{{ t('Habla con tu borrador.') }}</h3>
     <p>{{ t('Prueba la voz, el saludo, las instrucciones y la información de tu negocio aquí mismo, antes de publicar.') }}</p>
+    <label v-if="agents.length > 1" class="field"><span>{{ t('Agente de Voz Studio') }}</span>
+      <select v-model="studioAgent" :disabled="status !== 'idle'">
+        <option v-for="(agent, i) in agents" :key="agent.id" :value="i === 0 ? '' : agent.id">{{ t(agent.name) }}</option>
+      </select>
+    </label>
     <div class="preview-indicator" aria-live="polite">{{ t(status==='connecting'?connectingPhase:status==='connected'?(speaking?'Respondiendo':toolRunning?'Ejecutando herramienta':processing?'Procesando':muted?'Micrófono silenciado':'Escuchando'):finished?'Finalizada':!profile.voiceId?'Falta elegir una voz':budgetAvailable===false?(budgetReason?'Conversación de proveedor bloqueada':'Sin cuota disponible'):'Listo') }}</div>
     <p v-if="connected" class="micro">{{ t('Tiempo restante · {seconds} s', { seconds }) }}</p>
     <p v-if="calendarAvailable" class="micro">{{ t(simulation ? 'Consulta simulada de disponibilidad.' : 'Permiso de lectura disponible para el calendario autorizado.') }}</p>

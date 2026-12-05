@@ -1,4 +1,12 @@
 {
+  "Falta el scope OAuth": "Falta el scope OAuth",
+  "Desmarca ambas herramientas para retirar el acceso de este agente.": "Desmarca ambas herramientas para retirar el acceso de este agente.",
+  "Herramientas asignadas": "Herramientas asignadas",
+  "Nombre del agente": "Nombre del agente",
+  "Nuevo agente": "Nuevo agente",
+  "Desconectar el portal del workspace": "Desconectar el portal del workspace",
+  "Crear tickets": "Crear tickets",
+  "Leer tickets": "Leer tickets",
   "integration.servicedesk.description": "Crea tickets de soporte por voz y consulta su estado.",
   "Portal autorizado": "Portal autorizado",
   "Consultar estado del ticket": "Consultar estado del ticket",

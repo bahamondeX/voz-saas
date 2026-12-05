@@ -396,6 +396,7 @@ async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db), bo
 
 
 class PreviewDraft(Profile):
+    studioAgent: str | None = Field(default=None, min_length=1, max_length=64)
     previewCalendar: bool = False
     keepTranscript: bool = False
     baseVersion: int | None = None
@@ -420,6 +421,11 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
         raise HTTPException(503, "VOZ debe configurar el proveedor de conversación.")
     duration = min(90, max(15, s.preview_max_seconds))
     slot_id = f"{w.id}:preview-agent"
+    studio_agent = body.studioAgent or w.id
+    if studio_agent != w.id:
+        from .integration_catalog import desk_assignment
+        desk_assignment(db, w.id, studio_agent)
+        slot_id += ":" + studio_agent
     existing = db.get(Operation, slot_id)
     if existing and existing.expires > time.time():
         raise HTTPException(409, "Hay una prueba reciente. Espera dos minutos e inténtalo de nuevo.")
@@ -442,9 +448,10 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
         profile = Profile.model_validate(body.model_dump()).model_dump()
         plan = preview.compile_plan(db, w.id, profile, knowledge, body.previewCalendar)
         try:
-            desk = servicedesk_voice.permissions(db, w.id, user.id)
+            desk = servicedesk_voice.permissions(db, w.id, user.id, studio_agent)
         except HTTPException:
             desk = None
+        plan.desk_agent = studio_agent
         if desk:
             plan.desk_actor, plan.desk_requester = user.id, desk["requester"]
             plan.desk_generation, plan.desk_tools = desk["generation"], desk["tools"]

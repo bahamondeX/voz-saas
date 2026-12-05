@@ -5,7 +5,7 @@ import re
 import time
 from dataclasses import dataclass
 from hashlib import sha256
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -101,7 +101,7 @@ ENTRIES = {
             "Preparar seguimiento",
         ),
         Entry(servicedesk.ID, "ServiceDesk Plus Cloud", "Soporte", "servicedesk", "Portal autorizado",
-              "Consultar estado del ticket", "Crear ticket", auth="oauth"),
+              "Leer tickets", "Crear tickets", auth="oauth"),
         Entry(
             "zendesk",
             "Zendesk",
@@ -244,7 +244,8 @@ class Verify(Selection):
 
 
 class Assignment(Selection):
-    verification: str = Field(max_length=100)
+    verification: str = Field(default="", max_length=100)
+    newAgentName: str | None = Field(default=None, min_length=1, max_length=80)
     agent: str = Field(max_length=64)
     operations: set[str] = Field(max_length=4)
 
@@ -400,6 +401,79 @@ def operations(entry):
     return result
 
 
+DESK_AGENT = "servicedesk-agent"
+
+
+def desk_assignment(db, wid, agent):
+    if agent == wid:
+        row = db.get(Operation, local_key(wid, servicedesk.ID, ASSIGNMENT), populate_existing=True)
+        if row and (row.kind != ASSIGNMENT or row.workspace_id != wid):
+            raise HTTPException(403, servicedesk.HIDDEN)
+        return row
+    row = db.get(Operation, agent, populate_existing=True)
+    if not row or row.kind != DESK_AGENT or row.workspace_id != wid:
+        raise HTTPException(403, "Agente no disponible en este workspace.")
+    return row
+
+
+def desk_agents(db, w, resource):
+    primary = desk_assignment(db, w.id, w.id)
+    roster = [(w.id, json.loads(w.profile).get("assistant") or "Agente de este espacio", primary)]
+    rows = db.scalars(select(Operation).where(Operation.workspace_id == w.id, Operation.kind == DESK_AGENT)
+                      .order_by(Operation.id))
+    for row in rows:
+        roster.append((row.id, json.loads(row.data)["name"], row))
+    result = []
+    for agent, name, row in roster:
+        record = json.loads(row.data) if row else {}
+        selected = record.get("operations", []) if record.get("resource") == resource else []
+        result.append({"id": agent, "name": name, "selected": selected if row else None})
+    return result
+
+
+@router.get("/servicedesk/agents")
+def list_desk_agents(user=Depends(current_user), db: Session = Depends(get_db)):
+    return [{"id": agent["id"], "name": agent["name"]}
+            for agent in desk_agents(db, workspace_for(db, user), None)]
+
+
+def save_desk_assignment(db, user, body):
+    w = workspace_for(db, user)
+    if body.workspace != w.id:
+        raise HTTPException(409, "El recurso autorizado pertenece a otro workspace.")
+    if body.operations - servicedesk.TOOL_SCOPES.keys():
+        raise HTTPException(422, "Operación de ServiceDesk no válida.")
+    if body.operations or body.newAgentName is not None:
+        config = servicedesk.binding(w.id)
+        row = servicedesk.connection(db, w.id)
+        generation = servicedesk.grant(row, config)["generation"]
+        if generation != body.resource or not config.requesters.get(user.id):
+            raise HTTPException(403, servicedesk.HIDDEN)
+        servicedesk.require_scopes(row.scopes.split(),
+                                   [servicedesk.TOOL_SCOPES[op] for op in body.operations])
+    if body.newAgentName is not None:
+        name = body.newAgentName.strip()
+        if body.agent or not name:
+            raise HTTPException(422, "Indica el nombre del agente nuevo.")
+        agent = uuid5(NAMESPACE_URL, f"voz:{w.id}:{DESK_AGENT}:{name.casefold()}").hex
+        if db.get(Operation, agent):
+            raise HTTPException(409, "Este agente ya existe. Selecciónalo para cambiar sus permisos.")
+        row = Operation(id=agent, workspace_id=w.id, kind=DESK_AGENT)
+    else:
+        agent = body.agent
+        row = desk_assignment(db, w.id, agent)
+        name = json.loads(row.data).get("name") if row else None
+        if not row:
+            row = Operation(id=local_key(w.id, servicedesk.ID, ASSIGNMENT), workspace_id=w.id, kind=ASSIGNMENT)
+    row.status = "draft"
+    row.data = json.dumps({"agent": agent, "name": name, "resource": body.resource,
+                           "credential": active_credential_tag(""), "operations": sorted(body.operations),
+                           "sent": False, "executed": False})
+    db.add(row)
+    commit(db)
+    return {"saved": True, "agent": agent, "sent": False, "executed": False}
+
+
 @router.get("")
 def list_integrations(user=Depends(current_user), db: Session = Depends(get_db)):
     w = workspace_for(db, user)
@@ -424,7 +498,16 @@ def list_integrations(user=Depends(current_user), db: Session = Depends(get_db))
             )
         else:
             connect = legacy.get(entry.id, {}).get("connectUrl") if entry.id == "notion" else None
+        desk_details = {}
         if entry.id == servicedesk.ID:
+            grant = servicedesk.connection(db, w.id)
+            desk_details = {
+                "agents": desk_agents(db, w, next(iter(options), None)),
+                "availableScopes": sorted(grant.scopes.split()) if grant and options else [],
+                "health": servicedesk.health(db, w.id, options),
+                "hasGrant": bool(grant),
+            }
+            connected = connected and bool(bound.get("operations"))
             connect = None
             try:
                 servicedesk.binding(w.id)
@@ -444,7 +527,7 @@ def list_integrations(user=Depends(current_user), db: Session = Depends(get_db))
                 "connected": connected,
                 "selected": bound.get("operations", []) if connected else [],
                 "proof": entry.id == "shopify",
-                **({"health": servicedesk.health(db, w.id, options), "hasGrant": bool(servicedesk.connection(db, w.id))} if entry.id == servicedesk.ID else {}),
+                **desk_details,
                 "scope": ", ".join(sorted(servicedesk.SCOPES)) if entry.id == servicedesk.ID else google_lab.tool_scope(entry.tool)
                 if entry.tool
                 else "Solo lectura del recurso fijado",
@@ -602,6 +685,10 @@ async def verify(
 @router.put("/{id}/assignment")
 def assign(id: str, body: Assignment, user=Depends(current_user), db: Session = Depends(get_db)):
     entry = entry_for(id)
+    if id == servicedesk.ID:
+        return save_desk_assignment(db, user, body)
+    if body.newAgentName is not None:
+        raise HTTPException(422, "Selecciona un agente del workspace.")
     w, _ = require_selection(db, user, entry, body)
     receipt = db.get(Operation, body.verification)
     credential_tag = active_credential_tag(stored_credential(db, w.id, id))
