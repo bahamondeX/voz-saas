@@ -1,0 +1,131 @@
+# Imported pytest fixtures are also test parameters.
+# ruff: noqa: F811
+from urllib.parse import parse_qs, urlsplit
+
+import respx
+from sqlalchemy import select
+from test_platform import account, env, headers  # noqa: F401
+from test_studio import propose
+
+from voz.auth import GOOGLE_LAB_BASE_SCOPE
+from voz.db import Call, Connection, PreviewSession, WalletEntry
+from voz.security import unseal
+
+INTAKE = {
+    "goal": "Agendar mantenimientos de un taller de prueba.",
+    "tasks": "Preguntar por el servicio y el horario.",
+    "rules": "Atender de lunes a viernes.",
+    "escalation": "Derivar urgencias a recepción.",
+    "language": "es",
+    "reviewCalendar": True,
+}
+
+
+def test_guided_draft_recovery_stale_version_and_free_rehearsal(env):
+    client, other = account(), account("other@example.com")
+    original = client.get("/api/v1/state").json()
+    proposals = "/api/v1/studio/proposals"
+    simulate = "/api/v1/studio/onboarding/simulate"
+    with respx.mock(assert_all_called=False) as upstream:
+        log = upstream.route().respond(500)
+        proposal = propose(client, source="guided", intake=INTAKE)
+        assert "calendarRead" not in proposal["changes"]
+        assert "Derivar urgencias" in proposal["changes"]["instructions"]
+        assert client.get(proposals).json()["proposal"] == proposal
+        assert other.get(proposals).json()["proposal"] is None
+        saved = client.put("/api/v1/profile", headers=headers(client), json={
+            **original["profile"], "assistant": "Edición concurrente", "baseVersion": 0,
+        })
+        assert saved.json()["version"] == 1
+        path = proposals + "/" + proposal["id"]
+        assert client.post(path, headers=headers(client), json={"action": "apply"}).status_code == 409
+        assert client.post(path, headers=headers(client), json={"action": "cancel"}).is_success
+        proposal = propose(client, version=1, source="guided", intake=INTAKE)
+        path = proposals + "/" + proposal["id"]
+        greeting = "Hola, taller de prueba. ¿Qué mantenimiento necesitas?"
+        for _ in range(2):
+            result = client.post(path, headers=headers(client), json={
+                "action": "apply", "changes": {"greeting": greeting},
+            })
+            assert result.json()["version"] == 2
+        assert client.get("/api/v1/state").json()["profile"]["greeting"] == greeting
+        assert client.post(simulate, headers=headers(client), json={"baseVersion": 1}).status_code == 409
+        assert other.post(simulate, headers=headers(other), json={"baseVersion": 2}).status_code == 409
+        assert client.post(simulate, json={"baseVersion": 2}).status_code == 403
+        rehearsal = client.post(simulate, headers=headers(client), json={"baseVersion": 2}).json()
+        assert (rehearsal["version"], rehearsal["simulated"], rehearsal["chargeCents"]) == (2, True, 0)
+        assert [turn["speaker"] for turn in rehearsal["turns"]] == ["agent", "caller", "agent"]
+        assert rehearsal["turns"][0]["text"] == greeting
+        assert not log.called
+    final = client.get("/api/v1/state").json()
+    assert final["balancePenCents"] == original["balancePenCents"]
+    assert final["numbers"] == [] and not final["agentReady"]
+    with env() as db:
+        for table in (WalletEntry, Call, PreviewSession):
+            assert db.scalars(select(table)).all() == []
+
+
+def test_guided_calendar_oauth_denial_retry_and_tenant_binding(env):
+    a, b = account(), account("other@example.com")
+    card_url = "/api/v1/studio/onboarding/availability"
+    start_url = "/api/v1/oauth/calendar/availability/start"
+    assert a.get(card_url).json()["action"] == "read"
+    assert a.get(card_url).json()["state"] == "available"
+    assert a.post(start_url).status_code == 403
+
+    def start():
+        target = urlsplit(a.post(start_url, headers=headers(a)).json()["url"])
+        query = parse_qs(target.query)
+        assert (target.netloc, target.path) == ("accounts.google.com", "/o/oauth2/v2/auth")
+        assert query["scope"] == [GOOGLE_LAB_BASE_SCOPE]
+        assert query["include_granted_scopes"] == ["true"]
+        assert query["code_challenge_method"] == ["S256"]
+        assert query["redirect_uri"][0].endswith("/api/v1/oauth/calendar/callback")
+        return "/api/v1/oauth/calendar/callback?state=" + query["state"][0]
+
+    def callback(path, params, outcome):
+        response = a.get(path + params, follow_redirects=False)
+        assert response.status_code == 302
+        assert urlsplit(response.headers["location"]).query == "vista=asistente&studioOauth=" + outcome
+
+    path = start()
+    assert b.get(path + "&code=foreign").status_code == 400
+    callback(path, "&error=access_denied", "denied")
+    assert a.get(path + "&code=replayed").status_code == 400
+    callback(start(), "", "cancelled")
+    with respx.mock() as mock:
+        exchange = mock.post("https://oauth2.googleapis.com/token")
+        exchange.respond(502)
+        callback(start(), "&code=retry", "retry")
+        exchange.respond(200, json={
+            "access_token": "opaque", "expires_in": 3600,
+            "scope": GOOGLE_LAB_BASE_SCOPE + " https://www.googleapis.com/auth/calendar.events",
+        })
+        callback(start(), "&code=overbroad", "denied")
+        assert a.get(card_url).json()["state"] == "available"
+        exchange.respond(200, json={
+            "access_token": "opaque", "expires_in": 3600, "scope": GOOGLE_LAB_BASE_SCOPE,
+        })
+        callback(start(), "&code=fixture", "connected")
+        assert b"code_verifier=" in exchange.calls.last.request.content
+
+    assert a.get(card_url).json()["state"] == "connected"
+    assert b.get(card_url).json()["state"] == "available"
+    assert a.post(start_url, headers=headers(a)).status_code == 409
+    assert not a.get("/api/v1/state").json()["profile"]["calendarRead"]
+    proposal = propose(a, source="guided", intake=INTAKE)
+    assert proposal["changes"]["calendarRead"] is False
+    path = "/api/v1/studio/proposals/" + proposal["id"]
+    assert a.post(path, headers=headers(a), json={
+        "action": "apply", "changes": {"allowMeeting": True},
+    }).status_code == 422
+    with env() as db:
+        connection = db.scalars(select(Connection)).one()
+        assert connection.scopes == GOOGLE_LAB_BASE_SCOPE
+        assert "opaque" not in connection.tokens
+        assert unseal(connection.tokens)["access_token"] == "opaque"
+        db.delete(connection)
+        db.commit()
+    assert a.post(path, headers=headers(a), json={
+        "action": "apply", "changes": {"calendarRead": True},
+    }).status_code == 422

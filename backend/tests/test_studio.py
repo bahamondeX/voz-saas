@@ -19,8 +19,8 @@ from voz.db import Connection, Number, Operation, PreviewSession, ToolCredential
 from voz.security import digest, seal
 
 
-def propose(c, version=0, **extra):
-    payload = dict(requestId=str(uuid4()), source="reception", baseVersion=version, **extra)
+def propose(c, version=0, source="reception", **extra):
+    payload = dict(requestId=str(uuid4()), source=source, baseVersion=version, **extra)
     response = c.post("/api/v1/studio/proposals", headers=headers(c), json=payload)
     assert response.status_code == 200, response.text
     return next(

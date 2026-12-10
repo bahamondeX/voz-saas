@@ -2,17 +2,19 @@
 
 import json
 import time
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import preview
+from .app_catalog import APPLICATIONS
+from .auth import GOOGLE_LAB_BASE_SCOPE, studio_calendar_config
 from .config import settings
 from .db import Connection, Number, Operation, get_db
 from .security import current_user, throttle, workspace_for
@@ -48,12 +50,111 @@ class Changes(BaseModel):
         return value
 
 
+class Intake(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    goal: str = Field(min_length=1, max_length=400)
+    tasks: str = Field(min_length=1, max_length=400)
+    rules: str = Field(min_length=1, max_length=400)
+    escalation: str = Field(min_length=1, max_length=400)
+    language: Literal["es", "en", "pt"]
+    reviewCalendar: bool = Field(default=False, strict=True)
+
+
 class Idea(BaseModel):
     model_config = ConfigDict(extra="forbid")
     requestId: UUID
     baseVersion: int = Field(ge=0)
-    source: Literal["idea", "reception", "blank"]
+    source: Literal["idea", "reception", "blank", "guided"]
     idea: str = Field(default="", max_length=1600)
+    intake: Intake | None = None
+
+    @model_validator(mode="after")
+    def match_source(self) -> Self:
+        if (self.source == "guided") != (self.intake is not None):
+            raise ValueError("El recorrido guiado requiere las cuatro respuestas.")
+        return self
+
+
+class AvailabilityCard(BaseModel):
+    id: Literal["google-calendar"]
+    name: str
+    action: Literal["read"]
+    resource: Literal["primary"]
+    scope: str
+    state: Literal["connected", "review", "unavailable", "available"]
+    startUrl: str | None
+
+
+@router.get("/onboarding/availability", response_model=AvailabilityCard)
+def availability_card(user=Depends(current_user), db: Session = Depends(get_db)):
+    w = workspace_for(db, user)
+    app = next(item for item in APPLICATIONS if item.id == "google-calendar")
+    connection = db.scalar(select(Connection).where(
+        Connection.workspace_id == w.id, Connection.provider == app.connection,
+    ))
+    status = "available"
+    if connection:
+        status = "connected" if connection.expires > time.time() and preview.calendar_permitted(connection) else "review"
+    else:
+        try:
+            studio_calendar_config()
+        except HTTPException:
+            status = "unavailable"
+        if settings().acceptance_environment:
+            status = "unavailable"
+    return AvailabilityCard(
+        id=app.id, name=app.title, action="read", resource="primary", scope=GOOGLE_LAB_BASE_SCOPE,
+        state=status,
+        startUrl="oauth/calendar/availability/start" if status == "available" else None,
+    )
+
+
+GUIDED = {
+    "es": (
+        "Recepción", "Hola, soy el asistente virtual del negocio. ¿En qué puedo ayudarte?",
+        ("Objetivo", "Tareas", "Reglas", "Escalamiento"),
+        "Distingue una solicitud de una cita confirmada. Si no puedes resolverla, sigue el escalamiento indicado.",
+    ),
+    "en": (
+        "Front desk", "Hi, I'm the business's virtual assistant. How can I help?",
+        ("Goal", "Tasks", "Rules", "Escalation"),
+        "Distinguish a request from a confirmed appointment. If you cannot resolve it, follow the escalation instructions.",
+    ),
+    "pt": (
+        "Recepção", "Olá, sou o assistente virtual da empresa. Como posso ajudar?",
+        ("Objetivo", "Tarefas", "Regras", "Escalonamento"),
+        "Diferencie uma solicitação de um agendamento confirmado. Em caso de dúvida, siga a orientação de escalonamento.",
+    ),
+}
+
+
+REHEARSAL = {
+    "es": ("Quisiera agendar un mantenimiento.", "¿Qué servicio necesitas y qué horario prefieres?"),
+    "en": ("I'd like to schedule maintenance.", "What service do you need and what time works for you?"),
+    "pt": ("Gostaria de agendar uma manutenção.", "Qual serviço você precisa e qual horário prefere?"),
+}
+
+
+class Simulation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    baseVersion: int = Field(ge=0)
+
+
+@router.post("/onboarding/simulate")
+def simulate(body: Simulation, user=Depends(current_user), db: Session = Depends(get_db)):
+    w = workspace_for(db, user)
+    if draft_version(w) != body.baseVersion:
+        raise HTTPException(409, "Otra pestaña cambió el borrador. Revisa la versión guardada.")
+    profile = get_profile(w)
+    caller, agent = REHEARSAL.get(profile["language"], REHEARSAL["es"])
+    return {
+        "version": body.baseVersion, "simulated": True, "chargeCents": 0,
+        "turns": [
+            {"speaker": "agent", "text": profile["greeting"]},
+            {"speaker": "caller", "text": caller},
+            {"speaker": "agent", "text": agent},
+        ],
+    }
 
 
 def tool_permissions(db, workspace_id):
@@ -67,6 +168,14 @@ def tool_permissions(db, workspace_id):
 
 
 async def compose(body, current, db, workspace_id):
+    if body.intake:
+        brief = body.intake
+        name, greeting, labels, guard = GUIDED[brief.language]
+        details = zip(labels, (brief.goal, brief.tasks, brief.rules, brief.escalation), strict=True)
+        return Changes(
+            assistant=name, greeting=greeting, language=brief.language,
+            instructions="\n".join([*(f"{label}: {answer}" for label, answer in details), guard]),
+        )
     if body.source == "blank":
         default = Profile()
         return Changes(
@@ -167,7 +276,13 @@ async def propose(body: Idea, user=Depends(current_user), db: Session = Depends(
                 if not changes:
                     raise ValueError()
                 # Offer the whole snapshot for review, even when the model changed one field.
-                changes = {**{k: current[k] for k in Changes.model_fields}, **changes}
+                if body.intake:
+                    # Connection grants are independent. Review can only modify these listed draft fields.
+                    changes = {"business": current["business"], **changes}
+                    if body.intake.reviewCalendar and tool_permissions(db, w.id)["calendarRead"]:
+                        changes["calendarRead"] = current["calendarRead"]
+                else:
+                    changes = {**{k: current[k] for k in Changes.model_fields}, **changes}
                 w_locked = lock_draft(db, user)
                 existing = db.get(Operation, key)
                 if not existing:

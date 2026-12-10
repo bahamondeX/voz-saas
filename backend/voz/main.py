@@ -95,7 +95,7 @@ app.include_router(preview.router)
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if request.scope["path"] == servicedesk.CALLBACK:
+    if request.scope["path"] in (servicedesk.CALLBACK, auth.CALENDAR_CALLBACK):
         # Keep the short-lived OAuth code out of ASGI access logs, including rejected requests.
         request.scope["voz.oauth_query"] = request.query_params
         request.scope["query_string"] = b""
