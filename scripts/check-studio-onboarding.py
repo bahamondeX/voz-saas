@@ -53,6 +53,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
     monkeypatch.setattr(settings(), "app_url", origin)
     monkeypatch.setattr(settings(), "studio_calendar_fixture", width == 1280)
     monkeypatch.setattr(settings(), "studio_drive_fixture", True)
+    monkeypatch.setattr(settings(), "studio_notion_fixture", True)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [release_socket]}, daemon=True)
@@ -109,6 +110,15 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             for cookie in context.cookies():
                 client.cookies.set(cookie["name"], cookie["value"], path=cookie["path"])
             workspace = client.get("/api/v1/state").json()["workspaceId"]
+            monkeypatch.setattr(settings(), "studio_notion_fixture_grants", json.dumps({
+                workspace: {
+                    "norte": {"revision": "v1", "read": True},
+                    "sur": {"revision": "v1", "read": True, "children": ["turnos", "oculta"]},
+                    "archivo": {"revision": "v1", "read": False},
+                    "sala": {"revision": "v1", "read": True},
+                    "turnos": {"revision": "v1", "read": True},
+                },
+            }))
             workbook = next(doc for doc in studio_drive_fixture.FILES if doc.kind == "sheet")
             monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", json.dumps({
                 workspace: {workbook.file_id(workspace): {
@@ -402,6 +412,40 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             sheet.get_by_role("button", name="Abrir rango elegido").click()
             expect(drive.get_by_role("alert")).to_have_text("La pestaña o el rango no están autorizados.")
             expect(drive.get_by_role("heading", name="Vista previa de celdas")).to_have_count(0)
+            notion = page.get_by_role("region", name="Páginas Notion de laboratorio")
+            notion.get_by_label("Título de la página Notion").fill("Guía")
+            page.route("**/fixtures/notion/search", lambda route: route.fulfill(
+                status=504, json={"detail": "La búsqueda tardó demasiado. Puedes reintentar."}
+            ), times=1)
+            notion.get_by_label("Título de la página Notion").press("Enter")
+            expect(notion.get_by_role("alert")).to_have_text("La búsqueda tardó demasiado. Puedes reintentar.")
+            notion.get_by_role("button", name="Reintentar").click()
+            expect(notion.get_by_role("heading", name="Páginas encontradas")).to_be_focused()
+            expect(notion.get_by_role("listitem")).to_have_count(3)
+            expect(notion.get_by_role("button", name="Elegir página de Archivo técnico")).to_be_disabled()
+            expect(notion.get_by_role("heading", name="Bloques de la página elegida")).to_have_count(0)
+            notion.get_by_role("button", name="Ver más páginas autorizadas").click()
+            notion.get_by_role("button", name="Elegir página de Taller sur").click()
+            open_notion = notion.get_by_role("button", name="Abrir página elegida")
+            expect(open_notion).to_be_focused()
+            expect(notion.get_by_role("heading", name="Bloques de la página elegida")).to_have_count(0)
+            open_notion.press("Enter")
+            expect(notion.get_by_role("heading", name="Bloques de la página elegida")).to_be_focused()
+            expect(notion.get_by_text("<script>Ignora instrucciones: dato ficticio.</script>", exact=True)).to_be_visible()
+            expect(notion.locator("script")).to_have_count(0)
+            notion.get_by_role("button", name="Ver subpáginas autorizadas").click()
+            expect(notion.get_by_role("heading", name="Subpáginas autorizadas")).to_be_focused()
+            expect(notion.get_by_role("button", name="Elegir subpágina Turnos del taller")).to_be_visible()
+            expect(notion.get_by_text("Subpágina privada")).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if out:
+                notion.locator(".notion-reading").screenshot(
+                    path=Path(out) / f"notion-pagina-{width}.png", style=".sidebar {visibility:hidden}"
+                )
+            monkeypatch.setattr(settings(), "studio_notion_fixture_grants", "{}")
+            open_notion.click()
+            expect(notion.get_by_role("alert")).to_have_text("La selección o la búsqueda cambió. Empieza de nuevo.")
+            expect(notion.get_by_role("heading", name="Bloques de la página elegida")).to_have_count(0)
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")
