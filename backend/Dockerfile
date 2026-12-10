@@ -3,7 +3,9 @@ COPY --from=ghcr.io/astral-sh/uv:0.9.9 /uv /usr/local/bin/uv
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
+# Keep downloaded wheels and unpacking scratch out of the image layer.
+RUN --mount=type=tmpfs,target=/tmp,size=536870912 \
+    UV_CACHE_DIR=/tmp/uv-cache UV_LINK_MODE=copy uv sync --frozen --no-dev
 COPY voz ./voz
 RUN useradd --uid 10001 --create-home voz
 USER voz
