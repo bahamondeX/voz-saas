@@ -490,3 +490,24 @@ scripts/check-studio-postgres.sh --tb=short tests/test_studio_commerce_fixture.p
 ```
 
 El siguiente corte es revisar la candidata aislada con flags apagados. Para ampliar comercio, priorizar verificación de un metafield privado de app en Shopify o diseñar autorización de solo lectura de un pago de prueba de Mercado Pago, separado de la facturación de Voz. Falta verificar imagen y staging. Twilio sigue intacto.
+
+## Sprint de conectores · aceptación por superficie
+
+Base local `e13f27c` en `review/notion-connected-pagination`. El [reporte normalizado](VOZ-CONNECTOR-COVERAGE.md) deriva del inventario y de los tipos del código. Cuenta 120 funciones por conector antes de cruzarlas con superficie, 128 combinaciones funcionales, 43 asignaciones y 46 anuncios o listados en sus propios denominadores. Las fases HTTP de una revisión cuentan como una sola función. La prueba de snapshot detecta cambios en el registro, y la tabla conserva los orígenes y el nivel por fila.
+
+- **Composer.** 28 funciones en el alcance del inventario, con 26 fixtures y 2 operaciones ausentes de forma explícita. Hay 26 con evidencia PostgreSQL y 25 de navegador.
+- **Configuración.** 76 funciones registradas o de laboratorio, con 5 pruebas de contrato/PG atribuibles y 3 de navegador. Crear subpágina o editar título/bloque de Notion se atribuye a Composer; Ajustes conserva búsqueda, lectura y la ruta de nota existente.
+- **Voz.** 24 funciones incluyendo tres brechas deliberadas. Cuatro tienen contrato y PG, tres de ellas con un intercambio sintético de eventos. La sesión válida del relay consulta Calendar por la ruta de lectura; una cuenta ajena no puede redimir el ticket. Intentos de crear o reagendar una cita, crear subpágina de Notion o añadir una nota Zendesk se rechazan en el relay. Las banderas de Composer no habilitan esos comandos en voz, y la ruta legada rechaza nombres de proveedor fuera de su contrato. Notion solo muta la copia al recibir la confirmación exacta en el fixture activo. Zendesk exigió digest y confirmación explícita en la copia local. ServiceDesk y Gmail legado conservan los flujos con aprobación. La prueba de voz usa eventos sintéticos de texto y llamadas de herramienta, sin audio de personas ni llamadas reales.
+- **Release.** Solo cambian el reporte, su generador y pruebas. No hay cambios en las rutas de despacho, adaptadores, permisos, flags, migraciones ni telefonía. Staging y proveedor real no tienen evidencia atribuida en este reporte.
+
+Pruebas secuenciales en PostgreSQL desechable. Primera aceptación de reporte, runtime, Notion/Zendesk, Calendar, ServiceDesk y comercio: 72 aprobadas y 10 variantes omitidas. Pasada de contratos y navegador: 31 aprobadas, incluidos Composer móvil/escritorio y Notion conectado. Verificación final focalizada de runtime y snapshot: 57 aprobadas.
+
+```sh
+(cd backend && python -m voz.connector_coverage)
+scripts/check-studio-postgres.sh --tb=short tests/test_connector_inventory.py \
+  tests/test_preview_budget.py tests/test_studio_notion_mutations.py \
+  tests/test_studio_zendesk_fixture.py tests/test_servicedesk.py \
+  tests/test_platform.py::test_agent_only_drafts_owner_approves_email
+```
+
+El siguiente lote debe cubrir las operaciones registradas sin evidencia local antes de ampliar voz. Priorizar publicación de política y aprobación legada de Calendar, selección de destino y revocación en Microsoft, y prueba de nota Notion de Ajustes con transporte interceptado. Una futura propuesta de Notion o Zendesk iniciada desde voz requiere un despacho de laboratorio autorizado y una revisión explícita en Composer, con la ejecución ligada al actor y sin habilitación en producción.

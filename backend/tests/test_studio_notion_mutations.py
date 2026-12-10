@@ -61,6 +61,12 @@ def test_create_update_cancel_retry_and_isolate(pilot):
         assert request(a, f"/{operation}/confirm", {"confirm": 1, "digest": child["digest"]}).status_code == 422
         assert request(b, f"/{operation}").json() == request(b, f"/{uuid4()}").json()
         assert finish(b, child).status_code == 404
+        original_flag = settings().studio_notion_fixture_write
+        try:
+            settings().studio_notion_fixture_write = False
+            assert finish(a, child).status_code == 404
+        finally:
+            settings().studio_notion_fixture_write = original_flag
         receipt = finish(a, child).json()
         assert receipt["status"] == "confirmed"
         assert finish(a, child).status_code == 409

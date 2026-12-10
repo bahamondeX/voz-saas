@@ -210,10 +210,15 @@ def test_client_cannot_forward_tool_results_or_prompt_overrides():
         assert preview.client_message(json.dumps({"type":kind,"result":"external write"}), True) is None
 
 
-def test_audio_relay_binds_session_and_redemption_and_returns_calendar_tool(env, monkeypatch):
+@pytest.mark.parametrize("fixture_flags", [False, True])
+def test_audio_relay_binds_session_and_redemption_and_returns_calendar_tool(env, monkeypatch, fixture_flags):
     from starlette.websockets import WebSocketDisconnect
 
     client = account()
+    outsider = account("other-preview@example.com")
+    for flag in ("studio_notion_fixture", "studio_notion_fixture_write",
+                 "studio_zendesk_fixture", "studio_zendesk_fixture_note"):
+        monkeypatch.setattr(settings(), flag, fixture_flags)
     wid = activate(env)
     with env() as db:
         source = Connection(workspace_id=wid, provider="calendar",
@@ -222,6 +227,9 @@ def test_audio_relay_binds_session_and_redemption_and_returns_calendar_tool(env,
         db.add(source)
         db.commit()
         compiled = preview.compile_plan(db, wid, {"voiceId": "fixture"}, "archivo de prueba", True)
+        config = {"conversation_config": {"agent": {"prompt": {"prompt": "Fixture", "tools": []}}}}
+        preview.attach_calendar(config, compiled)
+        assert [tool["name"] for tool in config["conversation_config"]["agent"]["prompt"]["tools"]] == [preview.TOOL]
         row, ticket = preview.reserve(db, wid, compiled, 90)
         row.status, row.agent_id = "issued", "fixture-agent"
         db.commit()
@@ -251,6 +259,11 @@ def test_audio_relay_binds_session_and_redemption_and_returns_calendar_tool(env,
             yield json.dumps({"type":"client_tool_call", "client_tool_call":{
                 "tool_name":"crear_cita", "tool_call_id":"rejected-write", "parameters":params,
             }})
+            for name in ("notion_create_child", "zendesk_append_internal_note", "reagendar_cita"):
+                yield json.dumps({"type": "client_tool_call", "client_tool_call": {
+                    "tool_name": name, "tool_call_id": name,
+                    "parameters": {"target": "fixture", "confirm": True, "digest": "0" * 64},
+                }})
             yield json.dumps({"type":"agent_response", "agent_response_event":{"agent_response":"Calendario consultado"}})
 
     monkeypatch.setattr(preview, "connect", lambda *_a, **_kw: Provider())
@@ -268,6 +281,10 @@ def test_audio_relay_binds_session_and_redemption_and_returns_calendar_tool(env,
             path, subprotocols=protocols, headers={"Origin": "https://foreign.example"},
         ):
             pass
+        with pytest.raises(WebSocketDisconnect), outsider.websocket_connect(
+            path, subprotocols=protocols, headers={"Origin": origin},
+        ):
+            pass
         with client.websocket_connect(path, subprotocols=protocols, headers={"Origin":origin}) as socket:
             assert socket.accepted_subprotocol == "convai"
             socket.send_json({"type":"conversation_initiation_client_data"})
@@ -276,7 +293,9 @@ def test_audio_relay_binds_session_and_redemption_and_returns_calendar_tool(env,
         assert read.call_count == 1
         replies = {event["tool_call_id"]: event for event in transcript if event.get("type") == "client_tool_result"}
         assert replies["safe-read"]["is_error"] is False
-        assert replies["rejected-write"]["is_error"] is True
+        for call in ("rejected-write", "notion_create_child", "zendesk_append_internal_note", "reagendar_cita"):
+            assert replies[call]["is_error"] is True
+            assert json.loads(replies[call]["result"]) == {"detail": "Acción fuera de la política de la prueba."}
         with pytest.raises(WebSocketDisconnect), client.websocket_connect(
             path, subprotocols=protocols, headers={"Origin": origin},
         ):

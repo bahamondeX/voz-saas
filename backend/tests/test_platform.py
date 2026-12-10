@@ -346,6 +346,11 @@ def test_agent_only_drafts_owner_approves_email(env):
     }
     path = "/agent-tools/" + wid + "/request"
     assert a.post(path, json=message).status_code == 401
+    for provider, action in (("notion", "create-child"), ("zendesk", "append-internal-note")):
+        denied = a.post(path, json={"provider": provider, "action": action},
+                        headers={"X-VOZ-Tool-Key": "scoped-tool-token"})
+        assert denied.status_code == 422
+    assert not a.get("/api/v1/actions").json()["actions"]
     for _ in range(2):
         r = a.post(path, json=message, headers={"X-VOZ-Tool-Key": "scoped-tool-token"})
         assert r.status_code == 200, r.text
