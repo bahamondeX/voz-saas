@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 30 | 30 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 32 | 32 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 7 | 7 | 0 | 5 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -50,7 +50,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | docusign | configuration | prepare · Plantilla del caso · Preparar el sobre de revisión con la plantilla consultada. Destinatarios pendientes de aprobación | lab |  | Lab CRM · prepare |
 | docusign | configuration | read | lab |  | Lab CRM · read |
 | excel | configuration | create-lead-row | registered |  | Graph comercial · create-lead-row |
-| excel | configuration | list-tables-columns | registered |  | Graph comercial · list-tables-columns |
+| excel | configuration | list-tables-columns | registered | contract · test_commerce.py::test_settings_resource_pagination_preserves_collection y test_settings_excel_columns_reads_exact_header_only, postgres · test_commerce.py::test_settings_resource_pagination_preserves_collection y test_settings_excel_columns_reads_exact_header_only | Graph comercial · list-tables-columns |
 | freshdesk | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | freshdesk | composer-assignment | read | assignment |  | Asignación Composer · read |
 | freshdesk | configuration | prepare · Clasificación · Asignar la categoría Consulta de laboratorio | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
@@ -143,7 +143,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | notion | configuration | search | registered | contract · test_notion_pinned_contract.py, postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Notion web/fixture · search |
 | notion | voice | create-child | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
 | onedrive | configuration | create-file | registered |  | Graph comercial · create-file |
-| onedrive | configuration | list-items | registered |  | Graph comercial · list-items |
+| onedrive | configuration | list-items | registered | contract · test_commerce.py::test_settings_resource_pagination_preserves_collection, postgres · test_commerce.py::test_settings_resource_pagination_preserves_collection | Graph comercial · list-items |
 | outlook-calendar | configuration | list-calendars | registered | contract · test_commerce.py, postgres · test_commerce.py | Graph comercial · list-calendars |
 | pipedrive | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | pipedrive | composer-assignment | read | assignment |  | Asignación Composer · read |

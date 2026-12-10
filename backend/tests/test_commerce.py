@@ -906,3 +906,44 @@ def test_voice_read_from_published_recipe_with_revocation(dbfx, tool):
                 assert provider.call_count == 1
 
         asyncio.run(scenario())
+
+
+def test_settings_excel_columns_reads_exact_header_only(dbfx):
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    client, _, _, conn = setup(dbfx)
+    outsider = account("excel-settings-outsider@example.com")
+    selection = {"kind": "columns", "drive": "picked-drive", "item": "picked-book", "table": "picked-table"}
+    route = f"{API}/accounts/{conn}/resources"
+    endpoint = GRAPH + "/drives/picked-drive/items/picked-book/workbook/tables/picked-table"
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        header = upstream.get(endpoint + "/headerRowRange").respond(
+            json={"values": [["Referencia", "Estado"]], "address": "Inventario!A1:B1"}
+        )
+        full_table = upstream.get(endpoint + "/range").respond(
+            json={"values": [["Referencia", "Estado"], ["private row", "pending"]]}
+        )
+        assert outsider.get(route, params=selection).status_code == 404
+        assert client.get(route, params={**selection, "table": ""}).status_code == 422
+        assert not upstream.calls
+        response = client.get(route, params=selection)
+        assert response.json() == {"columns": ["Referencia", "Estado"]}
+        assert header.call_count == 1 and not full_table.called
+
+        for malformed in (
+            [["Referencia"], ["private row"]],
+            [["Duplicado", "Duplicado"]],
+            [[{}]],
+            [],
+            [["Columna" + str(index) for index in range(51)]],
+        ):
+            header.respond(json={"values": malformed})
+            invalid = client.get(route, params=selection)
+            assert invalid.status_code == 409 and "private row" not in invalid.text
+        assert not full_table.called
+        with factory() as db:
+            db.get(MicrosoftAccount, conn).scopes = "Calendars.ReadBasic"
+            db.commit()
+        assert client.get(route, params=selection).status_code == 409
+        assert header.call_count == 6 and not full_table.called

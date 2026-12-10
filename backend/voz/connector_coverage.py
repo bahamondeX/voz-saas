@@ -160,6 +160,11 @@ def witness(key, state):
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("google-calendar", "voice", "meeting"):
         found.update(contract="test_studio.py", postgres="test_studio.py")
+    if key in {("onedrive", "configuration", "list-items"), ("excel", "configuration", "list-tables-columns")}:
+        source = "test_commerce.py::test_settings_resource_pagination_preserves_collection"
+        if connector == "excel":
+            source += " y test_settings_excel_columns_reads_exact_header_only"
+        found.update(contract=source, postgres=source)
     if key == ("outlook-calendar", "configuration", "list-calendars"):
         found.update(contract="test_commerce.py", postgres="test_commerce.py")
     if key == ("gmail", "configuration", "verify-thread") or key == ("gmail", "configuration", "mail_reply"):

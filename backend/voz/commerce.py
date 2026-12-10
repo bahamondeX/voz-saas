@@ -178,7 +178,15 @@ async def resources(
             raise HTTPException(422, "Selecciona una tabla.")
         from types import SimpleNamespace
 
-        labels, _ = await service.excel(graph, SimpleNamespace(drive=drive, item=item, table=table), [])
+        resource = SimpleNamespace(drive=drive, item=item, table=table)
+        header = await graph.request("GET", service.table(resource) + "/headerRowRange", limit=64_000)
+        values = header.get("values") if isinstance(header, dict) else None
+        if not isinstance(values, list) or len(values) != 1 or not isinstance(values[0], list):
+            raise GraphError("columnas_invalidas")
+        labels = values[0]
+        if (not 1 <= len(labels) <= 50 or any(not isinstance(label, str) or not label.strip() for label in labels)
+                or len(set(labels)) != len(labels)):
+            raise GraphError("columnas_invalidas")
         return {"columns": labels}
     except GraphError as exc:
         raise failure(exc) from exc
