@@ -150,7 +150,7 @@ async def resources(
         permission = "Calendars.ReadBasic" if kind == "calendars" else "Files.ReadWrite"
         graph = Graph(await access_token(db, workspace.id, account.id, permission))
         if kind == "calendars":
-            rows = await graph.collection("/me/calendars", {"$select": "id,name,canEdit"})
+            rows = await graph.collection("/me/calendars", {"$select": "id,name,canEdit"}, pin_resource=True)
             writable = can(account, "Calendars.ReadWrite")
             return {"items": [{"id": r["id"], "name": r["name"],
                                "writable": writable and r.get("canEdit") is True} for r in rows]}
@@ -164,7 +164,7 @@ async def resources(
 
             path = item_path(drive, item) if item else f"/drives/{segment(drive)}/root"
             rows = await graph.collection(
-                path + "/children", {"$select": "id,name,folder,file"}, max_items=250
+                path + "/children", {"$select": "id,name,folder,file"}, max_items=250, pin_resource=True
             )
             return {"items": [{"id": r["id"], "name": r["name"], "folder": "folder" in r} for r in rows]}
         if account.tenant_id == PERSONAL:
@@ -172,7 +172,7 @@ async def resources(
         if not item:
             raise HTTPException(422, "Selecciona un libro.")
         if kind == "tables":
-            rows = await graph.collection(item_path(drive, item) + "/workbook/tables")
+            rows = await graph.collection(item_path(drive, item) + "/workbook/tables", pin_resource=True)
             return {"items": [{"id": r["id"], "name": r["name"]} for r in rows]}
         if not table:
             raise HTTPException(422, "Selecciona una tabla.")

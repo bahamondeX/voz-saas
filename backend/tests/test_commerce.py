@@ -721,3 +721,51 @@ def test_calendar_resource_refresh_does_not_expand_grant_and_revocation_wins(dbf
             row = db.get(MicrosoftAccount, conn)
             assert row.status == "disconnected" and not row.tokens and not row.scopes
         assert calendars.call_count == 1 and refresh.call_count == 3
+
+
+@pytest.mark.parametrize(
+    ("params", "collection", "other_resource", "select_fields"),
+    [
+        ({"kind": "calendars"}, "/me/calendars", "/me/messages", "id,name,canEdit"),
+        (
+            {"kind": "items", "drive": "drive", "item": "chosen"},
+            "/drives/drive/items/chosen/children",
+            "/drives/drive/items/other/children",
+            "id,name,folder,file",
+        ),
+        (
+            {"kind": "tables", "drive": "drive", "item": "chosen"},
+            "/drives/drive/items/chosen/workbook/tables",
+            "/drives/drive/items/other/workbook/tables",
+            None,
+        ),
+    ],
+)
+def test_settings_resource_pagination_preserves_collection(dbfx, params, collection, other_resource, select_fields):
+    client, _, _, conn = setup(dbfx)
+    endpoint = GRAPH + collection
+    foreign_endpoint = GRAPH + other_resource
+    cursor = endpoint + "?%24skiptoken=opaque%2Btoken"
+    url = f"{API}/accounts/{conn}/resources"
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        next_page = upstream.get(cursor).respond(
+            json={"value": [{"id": "selected", "name": "Available", "privateField": "omitted"}]}
+        )
+        first = upstream.get(endpoint, params={"$select": select_fields} if select_fields else {}).respond(
+            json={"value": [], "@odata.nextLink": cursor}
+        )
+        foreign = upstream.get(foreign_endpoint).respond(
+            json={"value": [{"id": "other", "name": "Unavailable"}]}
+        )
+        response = client.get(url, params=params)
+        assert response.status_code == 200, response.text
+        assert len(response.json()["items"]) == 1
+        assert response.json()["items"][0]["id"] == "selected"
+        assert "privateField" not in response.json()["items"][0]
+        assert next_page.call_count == 1
+
+        first.respond(json={"value": [], "@odata.nextLink": foreign_endpoint})
+        rejected = client.get(url, params=params)
+        assert rejected.status_code == 409
+        assert "paginaci" in rejected.json()["detail"].lower()
+        assert next_page.call_count == 1 and not foreign.called

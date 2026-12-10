@@ -294,7 +294,8 @@ class Graph:
                 raise GraphError("descarga_rechazada")
             return await bounded(response, limit)
 
-    async def collection(self, path, params=None, *, max_items=1000):
+    async def collection(self, path, params=None, *, max_items=1000, pin_resource=False):
+        resource_path = path.partition("?")[0]
         result = []
         for _ in range(20):
             page = await self.request("GET", path, params=params)
@@ -304,4 +305,6 @@ class Graph:
             if not page.get("@odata.nextLink"):
                 return result
             path, params = graph_path(page["@odata.nextLink"]), None
+            if pin_resource and path.partition("?")[0] != resource_path:
+                raise GraphError("paginacion_invalida")
         raise GraphError("coleccion_excede_limite")
