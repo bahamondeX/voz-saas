@@ -141,6 +141,7 @@ def enqueue(db, workspace_id, recipe, action, key, *, test=False, agent=None, ca
         documents = unseal(original.result)
         if (
             source.account_id != recipe.account_id
+            or (agent and (original.agent_id, original.call_id) != (agent, call))
             or original.kind != "quote"
             or unseal(original.input)["test"]
             or any(not documents.get("generated_" + ext) for ext in action.formats)

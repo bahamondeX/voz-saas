@@ -94,11 +94,11 @@ TOOLS.update(
     {
         "mail": (
             "voz_solicitar_envio_documentos",
-            "Prepara el envío de una cotización existente para aprobación del propietario. No confirma envío.",
+            "Propone enviar una cotización de esta conversación para revisión del propietario. No confirma envío.",
             {
                 **PARTY,
                 "document_job": property_(
-                    "Referencia UUID de una cotización de VOZ, obtenida de una herramienta; nunca la inventes."
+                    "UUID de la cotización obtenida en esta conversación. No uses referencias de otras conversaciones."
                 ),
                 "subject": property_("Asunto confirmado."),
                 "message": property_("Contenido del correo para revisar."),

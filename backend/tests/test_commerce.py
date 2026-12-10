@@ -1068,3 +1068,70 @@ def test_voice_crm_proposals_cancel_even_after_publication_revoked(dbfx, tool):
         assert decide(owner, operation, "approve").status_code == 409
         assert get(owner, operation)["status"] == "cancelled"
         assert not upstream.calls
+
+
+def test_voice_mail_requires_the_current_conversations_document_and_owner_review(dbfx):
+    from voz.db import CommerceDocument, CommerceRecipe
+
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    owner, workspace, recipe, _ = setup(dbfx)
+    foreign = account("outside-voice-mail@example.com")
+    make_published(factory, recipe, workspace)
+    with factory() as db:
+        row = db.get(CommerceRecipe, recipe)
+        row.config = json.dumps({**json.loads(row.config), "voice_tools": ["quote", "mail"]})
+        db.commit()
+
+    call = {"agent_id": "agent-one", "conversation_id": "conv_voice_mail"}
+    credentials = {"X-VOZ-Tool-Key": "voice-test"}
+    route = f"/agent-tools/{workspace}/commercial/"
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        quote_response = owner.post(route + "quote", headers=credentials, json={
+            **call, **{key: value for key, value in QUOTE.items() if key != "kind"},
+        })
+        assert quote_response.status_code == 202, quote_response.text
+        source = quote_response.json()["job_id"]
+        with factory() as db:
+            quote_job = db.get(CommerceJob, source)
+            quote_job.result = seal({"generated_pdf": True})
+            db.add(CommerceDocument(workspace_id=workspace, job_id=source, format="pdf", content=seal({"data": "YQ=="})))
+            db.commit()
+
+        payload = {**call, "document_job": source, "email": "voice-summary@example.com", "subject": "Resumen",
+                   "message": "Texto exacto para revisar", "formats": ["pdf"]}
+        other_call = {**payload, "conversation_id": "conv_wrong_source"}
+        assert owner.post(route + "mail", json=other_call, headers=credentials).status_code == 409
+        proposed = owner.post(route + "mail", json=payload, headers=credentials)
+        assert proposed.status_code == 202 and proposed.json()["status"] == "approval"
+        assert owner.post(route + "mail", json=payload, headers=credentials).json() == proposed.json()
+        job = proposed.json()["job_id"]
+        owner_review = f"{API}/jobs/{job}/mail-review"
+        approval = f"{API}/jobs/{job}/decision"
+        assert foreign.get(owner_review).status_code == 404
+        review = owner.get(owner_review).json()
+        assert review["recipient"] == payload["email"] and review["subject"].startswith("Resumen [VOZ-")
+        assert review["body"] == payload["message"] and review["attachments"][0]["name"] == f"VOZ-{source}.pdf"
+        assert owner.post(approval, json={"decision": "approve"}, headers=headers(owner)).status_code == 409
+        with factory() as db:
+            db.get(CommerceJob, source).call_id = "conv_moved_source"
+            db.commit()
+        assert owner.get(owner_review).status_code == 409
+        with factory() as db:
+            db.get(CommerceJob, source).call_id = call["conversation_id"]
+            db.commit()
+        with factory() as db:
+            document = db.get(CommerceDocument, (source, "pdf"))
+            document.content = seal({"data": "Yg=="})
+            db.commit()
+        stale = owner.post(approval, json={"decision": "approve", "mailProof": review["proof"]}, headers=headers(owner))
+        assert stale.status_code == 409
+        fresh = owner.get(owner_review).json()
+        assert fresh["attachments"][0]["sha256"] != review["attachments"][0]["sha256"]
+        assert decide(owner, job, "approve").json()["status"] == "queued"
+        assert decide(owner, job, "approve").status_code == 409
+        assert decide(owner, job, "reject").json()["status"] == "cancelled"
+        receipt = owner.post(route + "status", json={**call, "job_id": job}, headers=credentials)
+        assert receipt.json() == {"job_id": job, "status": "cancelled", "requires_owner_approval": False, "result": {}}
+        assert not upstream.calls

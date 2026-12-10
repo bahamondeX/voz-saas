@@ -9,7 +9,7 @@ from cryptography.fernet import InvalidToken
 from . import commerce_actions as action
 from .commerce_models import RecipeConfig
 from .commerce_queue import ACTIONS, now
-from .db import CommerceDocument, MicrosoftAccount, Operation
+from .db import CommerceDocument, CommerceJob, MicrosoftAccount, Operation
 from .microsoft import GraphError, can
 from .security import digest, seal, unseal
 
@@ -27,6 +27,12 @@ def reviewed_mail(db, job, recipe):
     cfg = RecipeConfig.model_validate_json(recipe.config)
     standalone = body.kind == "mail"
     source = str(body.document_job) if standalone else job.id
+    if standalone and job.agent_id:
+        original = db.get(CommerceJob, source, populate_existing=True)
+        if not original or (original.workspace_id, original.agent_id, original.call_id) != (
+            job.workspace_id, job.agent_id, job.call_id
+        ):
+            raise GraphError("adjuntos_no_autorizados")
     formats = body.formats if standalone else {"docx", "pdf"}
     subject = body.subject if standalone else cfg.mail_subject
     message = {
