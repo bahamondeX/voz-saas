@@ -6,6 +6,7 @@ from test_platform import account, env, headers  # noqa: F401
 
 from voz import studio_drive_fixture as fixture
 from voz.config import settings
+from voz.db import Operation, Workspace
 
 PATH = fixture.PREFIX
 QUERY = "Encuentra la guía de mantenimiento"
@@ -145,3 +146,84 @@ def test_document_diff_is_separately_granted_local_and_never_applied(env, monkey
     assert post(client, "/diffs", **edit).status_code == 403
     assert pick(client, "Taller norte").is_success
     assert post(client, "/diffs", **edit).status_code == 409
+
+
+def test_sheet_selects_exact_authorized_range_and_prepares_only_local_diff(env, monkeypatch):
+    import json
+
+    a, b = account(), account("other@example.com")
+    monkeypatch.setattr(settings(), "studio_drive_fixture", True)
+    for client in (a, b):
+        post(client, "/connect")
+        assert pick(client, "Taller sur").is_success
+    workspace = a.get("/api/v1/state").json()["workspaceId"]
+    book = post(a, "/search", query="inventario").json()["results"][0]
+    doc = post(a, "/search", query="guía mantenimiento").json()["results"][0]
+    assert (book["type"], doc["type"]) == ("sheet", "doc")
+    ticket = post(a, "/choose", ticket=book["ticket"]).json()["ticket"]
+    doc_ticket = post(a, "/choose", ticket=doc["ticket"]).json()["ticket"]
+    assert post(a, "/read", ticket=ticket).status_code == 422
+    assert post(a, "/sheets", ticket=doc_ticket).status_code == 422
+    assert post(a, "/sheets", ticket=ticket).json() == {"sheets": []}
+
+    def grants(read, draft):
+        monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", json.dumps({
+            workspace: {book["id"]: {
+                "repuestos": {"read": read, "draft": draft},
+                "turnos": {"draft": ["A1"]},
+                "oculta": {"read": ["A1"]},
+            }},
+        }))
+
+    def open_range(area, sheet="repuestos"):
+        return post(a, "/sheets/preview", ticket=ticket, sheet=sheet, range=area)
+
+    grants(["A1:B3", "C1:C3"], ["B2"])
+    assert post(a, "/sheets", ticket=ticket).json() == {
+        "sheets": [{"id": "repuestos", "name": "Repuestos", "ranges": ["A1:B3", "C1:C3"]}],
+    }
+    assert post(b, "/sheets", ticket=ticket).status_code == 409
+    for area in ("A:A", "1:3", "A1:Z99", "A1:A5", "A1,B2", "repuestos!A1", "B2:A1"):
+        assert open_range(area).status_code == 422
+    assert open_range("A1:C3").status_code == 403
+    assert open_range("A1", "oculta").status_code == 403
+    assert open_range("A1", "turnos").status_code == 403
+    formula = open_range("C2").json()["cells"][0]
+    assert formula == {"address": "C2", "kind": "formula", "value": "=SUM(B2:B3)", "canDraft": False}
+
+    view = open_range(" a1:b3 ").json()
+    assert len(view["cells"]) == 6 and view["range"] == "A1:B3"
+    assert [cell["address"] for cell in view["cells"] if cell["canDraft"]] == ["B2"]
+    edit = {"ticket": view["ticket"], "cell": "B2", "replacement": "=1+2"}
+    assert post(a, "/sheets/diffs", **{**edit, "cell": "C2"}).status_code == 422
+    assert post(a, "/sheets/diffs", **{**edit, "cell": "B3"}).status_code == 403
+    assert post(b, "/sheets/diffs", **edit).status_code == 409
+    diff = post(a, "/sheets/diffs", **edit).json()
+    assert diff["before"]["kind"] == "number" and diff["before"]["value"] == 3
+    assert diff["after"] == {"kind": "text", "value": "=1+2"}
+    assert diff["operation"] == "replace_with_literal_text" and not diff["applyAvailable"]
+    assert post(a, "/sheets/diffs", **edit).json()["digest"] == diff["digest"]
+    narrower = open_range("B2").json()
+    assert post(a, "/sheets/diffs", **{**edit, "ticket": narrower["ticket"]}).json()["digest"] != diff["digest"]
+    assert post(a, "/sheets/diffs", **edit).status_code == 409
+    assert post(a, "/sheets/diffs/apply", digest=diff["digest"]).status_code == 404
+    assert open_range("A1:B3").json()["cells"] == view["cells"]
+
+    live = open_range("A1:B3").json()["ticket"]
+    grants(["A1:B3"], [])
+    assert "permiso del rango" in post(a, "/sheets/diffs", **{**edit, "ticket": live}).json()["detail"]
+    grants(["A1:B3", "C1:C3"], ["B2"])
+    monkeypatch.setitem(fixture.SHEETS, "repuestos", replace(fixture.SHEETS["repuestos"], revision="s2"))
+    assert "revisión" in post(a, "/sheets/diffs", **{**edit, "ticket": live}).json()["detail"]
+    expiring = open_range("A1:B3").json()["ticket"]
+    with env() as db:
+        owner = db.get(Workspace, workspace)
+        db.get(Operation, fixture.sheet_view_key(owner)).expires = 0
+        db.commit()
+    assert post(a, "/sheets/diffs", **{**edit, "ticket": expiring}).status_code == 409
+    active = open_range("A1:B3").json()["ticket"]
+    post(a, "/choose", ticket=doc["ticket"])
+    assert post(a, "/sheets/diffs", **{**edit, "ticket": active}).status_code == 409
+    new_token = open_range("A1:B3").json()["ticket"]
+    assert pick(a, "Taller norte").is_success
+    assert post(a, "/sheets/diffs", **{**edit, "ticket": new_token}).status_code == 409

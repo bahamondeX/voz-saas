@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     studio_calendar_fixture: bool = False
     studio_drive_fixture: bool = False
     studio_drive_fixture_draft_grants: str = "{}"
+    studio_drive_fixture_sheet_grants: str = "{}"
     studio_calendar_fixture_grants: str = "{}"
     studio_workspace_lab: bool = False
     studio_crm_lab: bool = False
