@@ -65,6 +65,9 @@ class Grant(BaseModel):
     revision: str = Field(min_length=1, max_length=48)
     read: bool = False
     draftChild: bool = False
+    createChild: bool = False
+    editTitle: bool = False
+    editBlocks: list[str] = Field(default_factory=list, max_length=MAX_VISIBLE_BLOCKS)
     blocks: list[str] | None = Field(default=None, max_length=MAX_VISIBLE_BLOCKS)
     children: list[str] = Field(default_factory=list, max_length=8)
 
