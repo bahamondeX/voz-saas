@@ -5,7 +5,8 @@ type Tab = {id: string; name: string; ranges: string[]};
 type Value = {kind: 'text' | 'number' | 'formula'; value: string | number};
 type Cell = Value & {address: string; canDraft: boolean};
 type Preview = {sheet: string; range: string; revision: string; cells: Cell[]; ticket: string};
-type Diff = {before: Value; after: Value; cell: string; range: string; digest: string; applyAvailable: false};
+type Edit = {cell: string; replacement: string};
+type Diff = {changes: {before: Value; after: Value; cell: string}[]; range: string; digest: string; applyAvailable: false};
 
 const props = defineProps<{ticket: string}>();
 const emit = defineEmits<{invalidated: [message: string]}>();
@@ -15,8 +16,9 @@ const tabs = ref<Tab[]>([]);
 const selectedTab = ref('');
 const tab = computed(() => tabs.value.find(item => item.id === selectedTab.value));
 const range = ref('');
-const cell = ref('');
-const replacement = ref('');
+const edits = ref<Edit[]>([{cell: '', replacement: ''}]);
+const sheetForm = ref<HTMLFormElement>();
+const ready = computed(() => edits.value.every(edit => edit.cell && edit.replacement.trim()));
 const preview = ref<Preview>();
 const diff = ref<Diff>();
 const editable = computed(() => preview.value?.cells.filter(item => item.canDraft) ?? []);
@@ -30,14 +32,13 @@ const diffTitle = ref<HTMLElement>();
 function resetPreview() {
   preview.value = undefined;
   diff.value = undefined;
-  cell.value = '';
-  replacement.value = '';
+  edits.value = [{cell: '', replacement: ''}];
   retry.value = undefined;
 }
 
 watch(selectedTab, () => { range.value = ''; resetPreview(); });
 watch(range, resetPreview);
-watch([cell, replacement], () => { diff.value = undefined; retry.value = undefined; });
+watch(edits, () => { diff.value = undefined; retry.value = undefined; }, {deep: true});
 
 async function run(action: () => Promise<void>, focus?: () => void) {
   if (busy.value) return;
@@ -83,12 +84,21 @@ function openRange() {
   });
 }
 
+async function addEdit() {
+  edits.value.push({cell: '', replacement: ''});
+  await nextTick();
+  sheetForm.value?.querySelectorAll('select').item(edits.value.length - 1)?.focus();
+}
+
 function propose() {
   const ticket = preview.value?.ticket;
-  if (!ticket || !cell.value || !replacement.value.trim()) return;
+  if (!ticket || !ready.value) return;
   diff.value = undefined;
+  const changes = edits.value.map(edit => ({...edit}));
   return run(async () => {
-    diff.value = await api<Diff>(path + '/diffs', {body: {ticket, cell: cell.value, replacement: replacement.value}});
+    diff.value = await api<Diff>(path + '/diffs', {
+      body: changes.length === 1 ? {ticket, ...changes[0]} : {ticket, edits: changes},
+    });
     await nextTick();
     diffTitle.value?.focus();
   });
@@ -128,25 +138,41 @@ onMounted(loadTabs);
           <dt>{{ item.address }}</dt><dd>{{ item.value }}</dd>
         </template>
       </dl>
-      <form v-if="editable.length" @submit.prevent="propose">
-        <label class="field"><span>{{ t('Celda con permiso de borrador') }}</span>
-          <select v-model="cell" :disabled="busy" required>
-            <option value="">{{ t('Elige una celda') }}</option>
-            <option v-for="item in editable" :key="item.address" :value="item.address">{{ item.address }}</option>
-          </select>
-        </label>
-        <label class="field"><span>{{ t('Texto literal de reemplazo') }}</span>
-          <input v-model="replacement" :disabled="busy" maxlength="120" required/>
-        </label>
-        <button class="button outline small" :disabled="busy || !cell || !replacement.trim()">{{ t('Revisar cambio de celda') }}</button>
+      <form v-if="editable.length" ref="sheetForm" @submit.prevent="propose">
+        <fieldset v-for="(edit, index) in edits" :key="index" :disabled="busy" class="sheet-edit">
+          <legend>{{ t('Cambio {index}', {index: index + 1}) }}</legend>
+          <label class="field"><span>{{ t('Celda con permiso de borrador') }}</span>
+            <select v-model="edit.cell" required>
+              <option value="">{{ t('Elige una celda') }}</option>
+              <option v-for="item in editable" :key="item.address" :value="item.address"
+                :disabled="edits.some((other, position) => position !== index && other.cell === item.address)">
+                {{ item.address }}
+              </option>
+            </select>
+          </label>
+          <label class="field"><span>{{ t('Texto literal de reemplazo') }}</span>
+            <input v-model="edit.replacement" maxlength="120" required/>
+          </label>
+          <button v-if="edits.length > 1" type="button" class="button outline small" @click="edits.splice(index, 1)">
+            {{ t('Quitar cambio {index}', {index: index + 1}) }}
+          </button>
+        </fieldset>
+        <div class="sheet-actions">
+          <button v-if="edits.length < Math.min(4, editable.length)" type="button" class="button outline small"
+            :disabled="busy" @click="addEdit">{{ t('Añadir otra celda') }}</button>
+          <button class="button outline small" :disabled="busy || !ready">{{ t('Revisar cambios de celdas') }}</button>
+        </div>
       </form>
       <div v-if="diff" class="sheet-diff">
         <h5 ref="diffTitle" tabindex="-1">{{ t('Cambio propuesto · sin aplicar') }}</h5>
-        <p>{{ diff.range }} · {{ diff.cell }}</p>
-        <dl>
-          <dt>{{ t('Valor actual') }}</dt><dd><del>{{ diff.before.value }}</del></dd>
-          <dt>{{ t('Nuevo texto literal') }}</dt><dd><ins>{{ diff.after.value }}</ins></dd>
-        </dl>
+        <p>{{ diff.range }}</p>
+        <div v-for="change in diff.changes" :key="change.cell">
+          <h6>{{ change.cell }}</h6>
+          <dl>
+            <dt>{{ t('Valor actual') }}</dt><dd><del>{{ change.before.value }}</del></dd>
+            <dt>{{ t('Nuevo texto literal') }}</dt><dd><ins>{{ change.after.value }}</ins></dd>
+          </dl>
+        </div>
         <p class="micro">{{ t('La aplicación de cambios no está habilitada en el laboratorio.') }}</p>
         <button type="button" class="button outline small" disabled>{{ t('Aplicar cambio') }}</button>
       </div>
@@ -158,4 +184,6 @@ onMounted(loadTabs);
 .sheet-fixture{display:grid;gap:.65rem}
 .sheet-cells{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.25rem .5rem}.sheet-cells dd,.sheet-diff dd{margin:0;overflow-wrap:anywhere}
 .sheet-diff{margin-top:.65rem}
+.sheet-diff h6{font-size:.9rem;margin:.75rem 0 .25rem}.sheet-edit{min-width:0;border:1px solid var(--studio-line);margin:.5rem 0;padding:.5rem}
+.sheet-actions{display:flex;gap:.5rem;flex-wrap:wrap}
 </style>

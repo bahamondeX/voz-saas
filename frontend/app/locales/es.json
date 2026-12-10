@@ -688,5 +688,10 @@
   "Cambió la revisión o el permiso del rango. Abre la vista previa de nuevo.": "Cambió la revisión o el permiso del rango. Abre la vista previa de nuevo.",
   "El archivo elegido no admite esta acción.": "El archivo elegido no admite esta acción.",
   "No hay permiso para proponer cambios en esta celda.": "No hay permiso para proponer cambios en esta celda.",
-  "El rango activo cambió. Abre la vista previa de nuevo.": "El rango activo cambió. Abre la vista previa de nuevo."
+  "El rango activo cambió. Abre la vista previa de nuevo.": "El rango activo cambió. Abre la vista previa de nuevo.",
+  "Cambio {index}": "Cambio {index}",
+  "Quitar cambio {index}": "Quitar cambio {index}",
+  "Añadir otra celda": "Añadir otra celda",
+  "Revisar cambios de celdas": "Revisar cambios de celdas",
+  "Cada celda puede aparecer una sola vez.": "Cada celda puede aparecer una sola vez."
 }

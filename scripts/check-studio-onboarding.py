@@ -112,8 +112,9 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             workbook = next(doc for doc in studio_drive_fixture.FILES if doc.kind == "sheet")
             monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", json.dumps({
                 workspace: {workbook.file_id(workspace): {
-                    "repuestos": {"read": ["A1:C3", "A2:B3"], "draft": ["B2"] if width == 1280 else []},
+                    "repuestos": {"read": ["A1:C3", "A2:B3"], "draft": ["B2:C2"] if width == 1280 else []},
                     "oculta": {"read": ["A1"]},
+                    "turnos": {"read": ["A1:B2"]},
                 }},
             }))
             if width == 1280:
@@ -345,7 +346,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
                 expect(page.get_by_role("region", name="Test spreadsheet")).to_be_visible()
                 expect(page.get_by_label("Authorized sheet")).to_be_visible()
                 button("ES").click()
-            expect(tab_field.locator("option")).to_have_count(2)
+            expect(tab_field.locator("option")).to_have_count(3)
             expect(drive.get_by_role("button", name="Abrir fragmentos del archivo elegido")).to_have_count(0)
             tab_field.select_option("repuestos")
             range_field = sheet.get_by_label("Rango autorizado")
@@ -359,25 +360,37 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             expect(sheet.get_by_role("heading", name="Vista previa de celdas")).to_be_focused()
             expect(sheet.get_by_text("=SUM(B2:B3)", exact=True)).to_be_visible()
             if width == 1280:
-                expect(sheet.get_by_label("Celda con permiso de borrador").locator("option")).to_have_count(2)
-                sheet.get_by_label("Celda con permiso de borrador").select_option("B2")
-                replacement = sheet.get_by_label("Texto literal de reemplazo")
-                replacement.fill("Pendiente de recuento")
+                expect(sheet.get_by_label("Celda con permiso de borrador").locator("option")).to_have_count(3)
+                first_edit = sheet.get_by_role("group", name="Cambio 1")
+                first_edit.get_by_label("Celda con permiso de borrador").select_option("B2")
+                first_edit.get_by_label("Texto literal de reemplazo").fill("Pendiente de recuento")
+                sheet.get_by_role("button", name="Añadir otra celda").press("Enter")
+                second_edit = sheet.get_by_role("group", name="Cambio 2")
+                second_cell = second_edit.get_by_label("Celda con permiso de borrador")
+                expect(second_cell).to_be_focused()
+                expect(second_cell.locator('option[value="B2"]')).to_be_disabled()
+                second_cell.select_option("C2")
+                replacement = second_edit.get_by_label("Texto literal de reemplazo")
+                replacement.fill("=1+2")
                 with page.expect_response(lambda response: response.url.endswith("/sheets/diffs")) as plan:
                     replacement.press("Enter")
                 receipt = plan.value.json()
                 assert receipt["operation"] == "replace_with_literal_text" and receipt["applyAvailable"] is False
-                assert len(receipt["digest"]) == 64
+                assert len(receipt["digest"]) == 64 and len(receipt["changes"]) == 2
                 expect(sheet.get_by_role("heading", name="Cambio propuesto · sin aplicar")).to_be_focused()
                 expect(sheet.get_by_role("button", name="Aplicar cambio")).to_be_disabled()
-                expect(sheet.locator("del")).to_have_text("3")
+                expect(sheet.locator("del")).to_have_text(["3", "=SUM(B2:B3)"])
+                expect(sheet.locator("ins")).to_have_text(["Pendiente de recuento", "=1+2"])
                 if out:
-                    sheet.screenshot(path=Path(out) / "sheets-rango-y-diff.png")
-                    (Path(out) / "sheets-recibo-local.json").write_text(
+                    sheet.screenshot(path=Path(out) / "sheets-lote-local.png")
+                    (Path(out) / "sheets-recibo-lote.json").write_text(
                         json.dumps(receipt, indent=2, ensure_ascii=False) + "\n"
                     )
+                tab_field.select_option("turnos")
+                expect(sheet.get_by_role("heading", name="Cambio propuesto · sin aplicar")).to_have_count(0)
+                tab_field.select_option("repuestos")
             else:
-                expect(sheet.get_by_role("button", name="Revisar cambio de celda")).to_have_count(0)
+                expect(sheet.get_by_role("button", name="Revisar cambios de celdas")).to_have_count(0)
                 if out:
                     sheet.screenshot(path=Path(out) / "sheets-rango-movil.png", style=".sidebar {visibility:hidden}")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

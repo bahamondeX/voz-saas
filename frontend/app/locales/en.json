@@ -688,5 +688,10 @@
   "Cambió la revisión o el permiso del rango. Abre la vista previa de nuevo.": "The revision or range permission changed. Open the preview again.",
   "El archivo elegido no admite esta acción.": "This action is unavailable for the chosen file.",
   "No hay permiso para proponer cambios en esta celda.": "This cell does not allow change proposals.",
-  "El rango activo cambió. Abre la vista previa de nuevo.": "The active range changed. Open the preview again."
+  "El rango activo cambió. Abre la vista previa de nuevo.": "The active range changed. Open the preview again.",
+  "Cambio {index}": "Change {index}",
+  "Quitar cambio {index}": "Remove change {index}",
+  "Añadir otra celda": "Add another cell",
+  "Revisar cambios de celdas": "Review cell changes",
+  "Cada celda puede aparecer una sola vez.": "Each cell can appear only once."
 }

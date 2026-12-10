@@ -227,3 +227,91 @@ def test_sheet_selects_exact_authorized_range_and_prepares_only_local_diff(env, 
     new_token = open_range("A1:B3").json()["ticket"]
     assert pick(a, "Taller norte").is_success
     assert post(a, "/sheets/diffs", **{**edit, "ticket": new_token}).status_code == 409
+
+
+def batch_fixture(monkeypatch):
+    import json
+
+    a, b = account(), account("batch-other@example.com")
+    monkeypatch.setattr(settings(), "studio_drive_fixture", True)
+    for client in (a, b):
+        post(client, "/connect")
+        assert pick(client, "Taller sur").is_success
+    workspace = a.get("/api/v1/state").json()["workspaceId"]
+    book = post(a, "/search", query="inventario").json()["results"][0]
+    selection = post(a, "/choose", ticket=book["ticket"]).json()["ticket"]
+
+    def grant(cells):
+        monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", json.dumps({
+            workspace: {book["id"]: {
+                "repuestos": {"read": ["A1:C3"], "draft": cells},
+                "turnos": {"read": ["A1:B2"]},
+            }},
+        }))
+
+    grant(["B2:C2"])
+
+    def preview(sheet="repuestos", area="A1:C3"):
+        return post(a, "/sheets/preview", ticket=selection, sheet=sheet, range=area).json()
+
+    return a, b, grant, preview
+
+
+def test_sheet_batch_is_canonical_and_refuses_whole_unauthorized_proposals(env, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from voz.studio_sheet_fixture import Sheet
+
+    a, b, grant, preview = batch_fixture(monkeypatch)
+    opened = preview()
+    ticket = opened["ticket"]
+    changes = [{"cell": "C2", "replacement": "=1+2"}, {"cell": "B2", "replacement": "<b>sin ejecutar</b>"}]
+
+    def review(edits, client=a, active=ticket):
+        return post(client, "/sheets/diffs", ticket=active, edits=edits)
+
+    calls = []
+    original = Sheet.cell
+
+    def tracked(sheet, col, row):
+        calls.append((col, row))
+        return original(sheet, col, row)
+
+    monkeypatch.setattr(Sheet, "cell", tracked)
+    for edits, status in [
+        ([changes[0], {"cell": "c2", "replacement": "Duplicado"}], 422),
+        ([changes[0], {"cell": "A2", "replacement": "No permitido"}], 403),
+        ([changes[0], {"cell": "B4", "replacement": "Fuera del rango"}], 422),
+        ([changes[0], {"cell": "B2", "replacement": 4}], 422),
+        ([changes[0], {"cell": "B2", "replacement": "línea 1\nlínea 2"}], 422),
+        ([changes[0]], 422),
+        (changes * 3, 422),
+    ]:
+        response = review(edits)
+        assert response.status_code == status
+        assert set(response.json()) == {"detail"}
+    assert review(changes, b).status_code == 409
+    assert calls == []
+
+    if env.kw["bind"].dialect.name == "postgresql":
+        with ThreadPoolExecutor(2) as pool:
+            first, second = list(pool.map(review, [changes, list(reversed(changes))]))
+    else:
+        first, second = review(changes), review(list(reversed(changes)))
+    assert first.is_success and second.is_success
+    result = first.json()
+    assert result == second.json()
+    assert [change["cell"] for change in result["changes"]] == ["B2", "C2"]
+    assert result["changes"][0]["after"]["value"] == "<b>sin ejecutar</b>"
+    assert result["changes"][1]["before"]["kind"] == "formula"
+    assert result["changes"][1]["after"] == {"kind": "text", "value": "=1+2"}
+    assert result["applyAvailable"] is False
+    assert post(a, "/sheets/diffs/apply", digest=result["digest"]).status_code == 404
+
+    grant(["B2"])
+    assert review(changes).status_code == 409
+    grant(["B2:C2"])
+    newer = preview()
+    assert newer["cells"] == opened["cells"]
+    assert "ticket" in preview("turnos", "A1:B2")
+    assert review(changes, active=newer["ticket"]).status_code == 409

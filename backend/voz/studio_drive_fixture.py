@@ -293,9 +293,17 @@ class SheetRange(Ticket):
     range: str = Field(max_length=16)
 
 
-class SheetDiff(Ticket):
-    cell: str = Field(max_length=3)
+class SheetEdit(Input):
+    cell: str = Field(min_length=2, max_length=3)
     replacement: str = Field(min_length=1, max_length=120)
+
+
+class SheetDiff(Ticket, SheetEdit):
+    pass
+
+
+class SheetBatchDiff(Ticket):
+    edits: list[SheetEdit] = Field(min_length=2, max_length=4)
 
 
 def require_type(doc, expected):
@@ -374,11 +382,10 @@ def preview_sheet(body: SheetRange, user=Depends(current_user), db: Session = De
             "revision": sheet.revision, "cells": cells, "ticket": ticket}
 
 
-@router.post("/sheets/diffs")
-def prepare_sheet_diff(body: SheetDiff, user=Depends(current_user), db: Session = Depends(get_db)):
-    w, binding, doc = chosen(db, user, body.ticket, "sheet-range")
+def review_sheet_diff(db, user, ticket, edits):
+    w, binding, doc = chosen(db, user, ticket, "sheet-range")
     require_type(doc, "sheet")
-    prior = verify(body.ticket, "sheet-range", binding)
+    prior = verify(ticket, "sheet-range", binding)
     active = db.get(Operation, sheet_view_key(w))
     if not active or active.expires <= time.time() or json.loads(active.data)["nonce"] != prior.get("view"):
         raise HTTPException(409, "El rango activo cambió. Abre la vista previa de nuevo.")
@@ -386,21 +393,43 @@ def prepare_sheet_diff(body: SheetDiff, user=Depends(current_user), db: Session 
     sheet, draft_ranges, fingerprint = allowed_range(w, doc, prior["sheet"], area)
     if prior["sheetRevision"] != sheet.revision or prior["grant"] != fingerprint:
         raise HTTPException(409, "Cambió la revisión o el permiso del rango. Abre la vista previa de nuevo.")
-    target = user_range(body.cell)
-    replacement = body.replacement.strip()
-    if target.a1 != body.cell.upper() or not area.contains(target):
-        raise HTTPException(422, "Elige una celda del rango abierto.")
-    if not any(grant.contains(target) for grant in draft_ranges):
-        raise HTTPException(403, "No hay permiso para proponer cambios en esta celda.")
-    before = sheet.cell(target.col, target.row)
-    if not replacement or len(replacement.splitlines()) != 1 or (
-        before["kind"] == "text" and before["value"] == replacement
-    ):
-        raise HTTPException(422, "Indica un cambio de texto de una sola línea.")
+
+    # Authorize every coordinate before reading any of the proposed cells.
+    normalized = {}
+    for edit in edits:
+        target = user_range(edit.cell)
+        if target.a1 != edit.cell.upper() or not area.contains(target):
+            raise HTTPException(422, "Elige una celda del rango abierto.")
+        key = (target.row, target.col)
+        if key in normalized:
+            raise HTTPException(422, "Cada celda puede aparecer una sola vez.")
+        if not any(grant.contains(target) for grant in draft_ranges):
+            raise HTTPException(403, "No hay permiso para proponer cambios en esta celda.")
+        replacement = edit.replacement.strip()
+        if not replacement or len(replacement.splitlines()) != 1:
+            raise HTTPException(422, "Indica un cambio de texto de una sola línea.")
+        normalized[key] = (target.a1, replacement)
+
+    changes = []
+    for (row, col), (address, replacement) in sorted(normalized.items()):
+        before = sheet.cell(col, row)
+        if before["kind"] == "text" and before["value"] == replacement:
+            raise HTTPException(422, "Indica un cambio de texto de una sola línea.")
+        changes.append({"cell": address, "before": before, "after": {"kind": "text", "value": replacement}})
+
     change = {
         "file": metadata(doc, w.id), "fileRevision": doc.revision, "sheet": prior["sheet"],
-        "revision": sheet.revision, "range": area.a1, "cell": target.a1,
-        "operation": "replace_with_literal_text", "before": before, "after": {"kind": "text", "value": replacement},
+        "revision": sheet.revision, "range": area.a1, "operation": "replace_with_literal_text", "changes": changes,
     }
-    return {**change, "digest": digest(json.dumps({**binding, "grant": fingerprint, "view": prior["view"], **change}, sort_keys=True)),
-            "applyAvailable": False}
+    return {**change, "digest": digest(json.dumps(
+        {**binding, "grant": fingerprint, "view": prior["view"], **change}, sort_keys=True,
+    )), "applyAvailable": False}
+
+
+@router.post("/sheets/diffs")
+def prepare_sheet_diff(body: SheetDiff | SheetBatchDiff, user=Depends(current_user), db: Session = Depends(get_db)):
+    edits = body.edits if isinstance(body, SheetBatchDiff) else [SheetEdit(cell=body.cell, replacement=body.replacement)]
+    result = review_sheet_diff(db, user, body.ticket, edits)
+    if len(edits) == 1:
+        result.update(result["changes"][0])
+    return result
