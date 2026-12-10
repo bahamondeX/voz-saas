@@ -255,6 +255,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             button = lambda name: page.get_by_role("button", name=name, exact=True)
             button("Crear").focus()
             page.keyboard.press("Enter")
+            button("Usar editor manual o plantilla").click()
             button("Recepción y agenda").click()
             page.get_by_label("Nombre propuesto").fill("Alba")
             page.get_by_label("Tiempo de respuesta").select_option("patient")
@@ -509,6 +510,11 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                                 "role": "button",
                                 "name": "Crear",
                             },
+                        },
+                        {
+                            "step_id": "open-manual",
+                            "action": "click",
+                            "locator": {"kind": "role", "role": "button", "name": "Usar editor manual o plantilla"},
                         },
                         {
                             "step_id": "template",

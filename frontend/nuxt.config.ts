@@ -24,7 +24,8 @@ export default defineNuxtConfig({
         const html = document.documentElement;
         let theme, locale;
         try { theme = localStorage.getItem('voz:theme'); locale = localStorage.getItem('voz:locale'); } catch {}
-        html.classList.toggle('dark', theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches));
+        const isStudio = location.pathname === '/panel' || location.pathname.startsWith('/panel/');
+        html.classList.toggle('dark', theme === 'dark' || (theme !== 'light' && (isStudio || matchMedia('(prefers-color-scheme: dark)').matches)));
         html.lang = locale === 'en' && !['/guia', '/guia/', '/acceder', '/acceder/'].includes(location.pathname) ? 'en' : 'es';
       })();`,
     }],

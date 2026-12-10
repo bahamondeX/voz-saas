@@ -1,0 +1,196 @@
+"""Exercise the compiled wizard on loopback with synthetic OAuth and data only.
+
+Run after frontend generate. VOZ_CAPTURE_DIR is optional. Use the local Chromium
+binary via VOZ_BROWSER_EXECUTABLE to avoid downloading a separate browser.
+"""
+
+import os
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+import respx
+import uvicorn
+from fastapi.testclient import TestClient
+from playwright.sync_api import expect, sync_playwright
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from starlette.staticfiles import StaticFiles
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests")]
+from test_platform import env, headers  # noqa: E402, F401
+
+from voz.auth import GOOGLE_LAB_BASE_SCOPE  # noqa: E402
+from voz.config import settings  # noqa: E402
+from voz.db import Base, get_db  # noqa: E402
+from voz.main import app  # noqa: E402
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
+    # Separate connections keep simultaneous panel requests isolated.
+    engine = create_engine("sqlite:///" + str(tmp_path / "onboarding.sqlite"))
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine, expire_on_commit=False)
+
+    def dependency():
+        with sessions() as db:
+            yield db
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, dependency)
+    client = TestClient(app)
+    release_socket = socket.socket()
+    release_socket.bind(("127.0.0.1", 0))
+    origin = f"http://127.0.0.1:{release_socket.getsockname()[1]}"
+    monkeypatch.setattr(settings(), "app_url", origin)
+    app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
+    server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [release_socket]}, daemon=True)
+    thread.start()
+    out = os.getenv("VOZ_CAPTURE_DIR")
+    if out:
+        Path(out).mkdir(parents=True, exist_ok=True)
+    try:
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.02)
+        assert server.started
+        with sync_playwright() as pw, respx.mock(assert_all_called=False) as mock:
+            exchange = mock.post("https://oauth2.googleapis.com/token").respond(200, json={
+                "access_token": "fixture-ephemeral", "expires_in": 3600, "scope": GOOGLE_LAB_BASE_SCOPE,
+            })
+            unexpected = mock.route().respond(502)
+            browser = pw.chromium.launch(executable_path=os.getenv("VOZ_BROWSER_EXECUTABLE"))
+            context = browser.new_context(viewport={"width": width, "height": 900}, reduced_motion="reduce")
+            attempts = []
+            connect = width == 1280
+
+            def route_request(route):
+                target = urlsplit(route.request.url)
+                if target.netloc == urlsplit(origin).netloc:
+                    route.continue_()
+                elif target.netloc == "accounts.google.com":
+                    values = parse_qs(target.query)
+                    attempts.append(values)
+                    outcome = "&code=fixture" if connect and len(attempts) == 2 else "&error=access_denied"
+                    location = origin + "/api/v1/oauth/calendar/callback?state=" + values["state"][0] + outcome
+                    route.fulfill(status=302, headers={"location": location})
+                else:
+                    route.abort()
+
+            context.route("**/*", route_request)
+            page = context.new_page()
+            errors = []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("response", lambda response: (
+                print("HTTP", response.status, urlsplit(response.url).path) if response.status >= 400 else None
+            ))
+            button = lambda label: page.get_by_role("button", name=label, exact=True)
+            page.goto(origin + "/acceder/")
+            button("¿Primera vez? Crea tu cuenta").click()
+            page.get_by_label("Tu nombre").fill("Taller de prueba")
+            page.get_by_label("Correo electrónico").fill("taller@example.com")
+            page.get_by_label("Contraseña").fill("fixture-password-only-0123")
+            button("Crear mi cuenta").click()
+            expect(page.get_by_label("¿Qué quieres que resuelva tu agente?")).to_be_visible()
+            for cookie in context.cookies():
+                client.cookies.set(cookie["name"], cookie["value"], path=cookie["path"])
+            if width == 1280:
+                button("EN").click()
+                expect(page.get_by_label("What should your agent help with?")).to_be_visible()
+                button("ES").click()
+            test_data = (
+                ("¿Qué quieres que resuelva tu agente?", "Agendar citas de mantenimiento de un taller de prueba."),
+                ("¿Qué debe hacer durante la llamada?", "Preguntar por el servicio y el horario."),
+                ("¿Qué reglas debe respetar?", "Atender de lunes a viernes."),
+                ("¿Cuándo debe pasar el caso a una persona?", "Derivar urgencias a recepción."),
+            )
+            for i, (label, answer) in enumerate(test_data):
+                page.get_by_label(label).fill(answer)
+                if i == 0:
+                    page.reload()
+                    expect(page.get_by_label(label)).to_have_value(answer)
+                button("Continuar").click()
+                if i == 0:
+                    page.reload()
+            details = button("Ver permiso y límites")
+            details.click()
+            expect(page.get_by_role("dialog")).to_be_visible()
+            expect(button("Cerrar")).to_be_focused()
+            if out:
+                page.get_by_role("dialog").screenshot(path=Path(out) / f"permiso-{width}.png")
+            page.keyboard.press("Escape")
+            expect(page.get_by_role("dialog")).not_to_be_visible()
+            expect(details).to_be_focused()
+            details.click()
+            button("Conectar con Google").click()
+            expect(page.get_by_text("Permiso denegado", exact=True)).to_be_visible()
+            assert not exchange.called
+            assert attempts[0]["scope"] == [GOOGLE_LAB_BASE_SCOPE]
+            expect(page.get_by_text(test_data[0][1])).to_be_visible()
+            if out:
+                page.locator(".calendar-card").screenshot(path=Path(out) / f"recorrido-{width}.png")
+            if connect:
+                details.click()
+                button("Reintentar conexión").click()
+                expect(page.get_by_text("Conexión disponible")).to_be_visible()
+                button("Continuar con la conexión").click()
+                assert exchange.call_count == 1
+            else:
+                button("Omitir Calendar").click()
+            button("Preparar borrador").click()
+            expect(page.get_by_role("heading", name="Revisar propuesta · versión 0")).to_be_visible()
+            page.reload()
+            expect(page.get_by_role("heading", name="Revisar propuesta · versión 0")).to_be_visible()
+            profile = client.get("/api/v1/state").json()["profile"]
+            concurrent = client.put("/api/v1/profile", headers={**headers(client), "Origin": origin}, json={
+                **profile, "assistant": "Otra pestaña", "baseVersion": 0,
+            })
+            assert concurrent.json().get("version") == 1, concurrent.text
+            with page.expect_response(lambda response: "/studio/proposals/" in response.url) as stale:
+                button("Aplicar al borrador").click()
+            assert stale.value.status == 409
+            page.reload()
+            expect(button("Aplicar al borrador")).to_be_disabled()
+            button("Descartar").click()
+            button("Preparar borrador").click()
+            greeting = "Hola, taller de prueba. ¿Qué mantenimiento necesitas?"
+            page.locator(".studio-review textarea").nth(2).fill(greeting)
+            expect(page.locator(".studio-review blockquote")).to_have_text(greeting)
+            page.reload()
+            expect(page.locator(".studio-review blockquote")).to_have_text(greeting)
+            if out:
+                page.locator(".studio-review").screenshot(path=Path(out) / f"borrador-{width}.png")
+            button("Aplicar al borrador").click()
+            expect(page.get_by_text("Cambios guardados en el borrador.")).to_be_visible()
+            page.reload()
+            button("Simular llamada").click()
+            region = page.get_by_role("region", name="Llamada simulada · Borrador v2")
+            expect(region.get_by_text(greeting)).to_be_visible()
+            expect(region.get_by_text("Cargo: S/ 0.00")).to_be_visible()
+            expect(region.get_by_role("heading")).to_be_focused()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if out:
+                region.screenshot(path=Path(out) / f"ensayo-{width}.png")
+            button("Pruebas").click()
+            expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
+            button("Uso").click()
+            expect(page.get_by_text("Estimación de consumo no disponible para este espacio.")).to_be_visible()
+            final = client.get("/api/v1/state").json()
+            assert final["balancePenCents"] == 0 and final["numbers"] == [] and not final["agentReady"]
+            assert final["profile"]["calendarRead"] is False
+            assert not unexpected.called
+            assert not errors
+            browser.close()
+    finally:
+        server.should_exit = True
+        thread.join(8)
+        release_socket.close()
+        app.router.routes.pop()
+        engine.dispose()

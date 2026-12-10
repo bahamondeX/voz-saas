@@ -17,11 +17,12 @@ test('Studio locale catalogs have matching keys and interpolation arguments', ()
   }
 });
 
-test('all 22 catalog descriptions have a local themed SVG and bilingual copy', () => {
+test('catalog branding covers the entries that use local themed SVGs', () => {
   const ids = Object.keys(es)
-    .filter((key) => key.startsWith('integration.') && key.endsWith('.description'))
+    .filter((key) => key.startsWith('integration.') && key.endsWith('.description') && key !== 'integration.servicedesk.description')
     .map((key) => key.split('.')[1]).sort();
-  assert.equal(ids.length, 22);
+  assert.ok(es['integration.servicedesk.description'] && en['integration.servicedesk.description']);
+  assert.equal(brandAccent('servicedesk'), undefined);
   const assets = readdirSync(new URL('../public/brands/', import.meta.url))
     .filter((file) => file.endsWith('.svg')).map((file) => file.slice(0, -4)).sort();
   const upcoming = Object.keys(es).filter(key => key.startsWith('upcoming.') && key.endsWith('.description'))
@@ -44,10 +45,13 @@ test('Studio text, controls and focus colors meet AA in both themes', () => {
     });
     return .2126 * r + .7152 * g + .0722 * b;
   };
-  for (const selector of [':root', ':root.dark']) {
-    const body = css.split(selector + ' {')[1].split('}')[0];
-    const colors = Object.fromEntries([...body.matchAll(/--studio-([\w-]+): (#[\da-f]+);/g)]
+  const variables = (selector) => {
+    const body = css.split('\n' + selector + ' {')[1]?.split('}')[0] ?? css.split(selector + ' {')[1].split('}')[0];
+    return Object.fromEntries([...body.matchAll(/--studio-([\w-]+): (#[\da-f]+);/g)]
       .map((match) => [match[1], match[2] === '#fff' ? '#ffffff' : match[2]]));
+  };
+  for (const [root, selector] of [[':root', '.app-shell'], [':root.dark', '.dark .app-shell']]) {
+    const colors = {...variables(root), ...variables(selector)};
     const pairs = [
       ['text', 'canvas', 4.5], ['text', 'card', 4.5], ['muted', 'card', 4.5], ['muted', 'canvas', 4.5],
       ['muted', 'raised', 4.5], ['on-accent', 'accent', 4.5], ['accent', 'soft', 4.5],
