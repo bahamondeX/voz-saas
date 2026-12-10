@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from platform_postgres import disposable_url
 
-from voz import connector_inventory
+from voz import connector_coverage, connector_inventory
 from voz.actions import Action
 
 
@@ -27,3 +27,19 @@ def test_connector_inventory_matches_registered_surfaces():
 def test_acceptance_rejects_unsafe_dsn(dsn):
     with pytest.raises(ValueError, match="voz_platform_test"):
         disposable_url(dsn)
+
+
+
+def test_normalized_coverage_excludes_lifecycle_and_catalog_claims():
+    path = Path(__file__).resolve().parents[2] / "docs/VOZ-CONNECTOR-COVERAGE.md"
+    assert path.read_text() == connector_coverage.markdown()
+    rows = connector_coverage.report()
+    keyed = {row[:3]: row[3:] for row in rows}
+    assert len(keyed) == len(rows)
+    assert ("notion", "configuration", "create-child") not in keyed
+    state, evidence, _ = keyed["notion", "voice", "create-child"]
+    assert state == "missing" and set(evidence) == {"reject-contract"}
+    state, evidence, sources = keyed["google-drive", "composer", "rename-file"]
+    assert state == "fixture" and "contract" in evidence and len(sources) == 4
+    assert not any({"staging", "real"} & row[4].keys() for row in rows)
+    assert not any("/" in row[2] for row in rows if row[1] == "composer")

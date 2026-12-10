@@ -1,0 +1,194 @@
+# Cobertura de conectores por superficie
+
+Cada fila cuenta una función del usuario por conector y superficie. Una secuencia de revisión, confirmación, cancelación y recibo cuenta como una función. Asignaciones de Composer y anuncios se contabilizan aparte del denominador funcional. Los niveles requieren evidencia atribuida. Las brechas declaradas cuentan en el denominador funcional.
+
+| Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| composer | 28 | 0 | 0 | 26 | 2 | 5 | 26 | 25 | 0 | 0 | 0 |
+| configuration | 76 | 9 | 67 | 0 | 0 | 5 | 5 | 3 | 0 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 4 | 4 | 0 | 3 | 0 | 0 |
+
+Funciones distintas por conector, antes de contar superficies: 120.
+Asignaciones configurables: 43. Filas de anuncio o listado: 46.
+
+## Diferencias entre superficies
+
+- Crear subpáginas, actualizar títulos y actualizar bloques de Notion pertenecen al fixture de Composer. Ajustes ofrece búsqueda, lectura y la operación existente de añadir notas.
+- Las asignaciones del catálogo guardan una política de borrador. No registran herramientas nuevas en el agente ni prueban la operación anunciada.
+- Las herramientas sintéticas confirman despacho o rechazo local. No certifican audio de un cliente ni tráfico del proveedor. Las pruebas negativas se muestran aparte de la cobertura funcional.
+
+## Funciones y evidencia
+
+| Conector | Superficie | Función | Estado | Evidencia | Origen |
+| --- | --- | --- | --- | --- | --- |
+| airtable | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| airtable | composer-assignment | read | assignment |  | Asignación Composer · read |
+| airtable | configuration | prepare · Solicitud consultada · Actualizar su estado a En revisión tras aprobación | lab |  | Lab CRM · prepare |
+| airtable | configuration | prepare · Tabla de solicitudes del caso · Proponer un nuevo registro de revisión del inventario | lab |  | Lab CRM · prepare |
+| airtable | configuration | read | lab |  | Lab CRM · read |
+| asana | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| asana | composer-assignment | read | assignment |  | Asignación Composer · read |
+| asana | configuration | prepare · Proyecto del caso · Crear la tarea Revisar solicitud. Responsable propuesto: Operador de laboratorio. Fecha propuesta: 2026-12-02 | lab |  | Lab CRM · prepare |
+| asana | configuration | read | lab |  | Lab CRM · read |
+| calendly | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| calendly | composer-assignment | read | assignment |  | Asignación Composer · read |
+| calendly | configuration | prepare · Cita del caso · Ofrecer la reprogramación como alternativa a la reserva | lab |  | Lab CRM · prepare |
+| calendly | configuration | prepare · Horario del tipo de evento consultado · Proponer una reserva en el horario disponible | lab |  | Lab CRM · prepare |
+| calendly | configuration | read | lab |  | Lab CRM · read |
+| commerce | voice | availability | registered |  | Voz comercial · availability |
+| commerce | voice | contact_create | registered |  | Voz comercial · contact_create |
+| commerce | voice | contact_find | registered |  | Voz comercial · contact_find |
+| commerce | voice | lead | registered |  | Voz comercial · lead |
+| commerce | voice | mail | registered |  | Voz comercial · mail |
+| commerce | voice | meeting_cancel | registered |  | Voz comercial · meeting_cancel |
+| commerce | voice | meeting_create | registered |  | Voz comercial · meeting_create |
+| commerce | voice | meeting_update | registered |  | Voz comercial · meeting_update |
+| commerce | voice | price | registered |  | Voz comercial · price |
+| commerce | voice | quote | registered |  | Voz comercial · quote |
+| commerce | voice | status | registered |  | Voz comercial · status |
+| commerce | voice | stock | registered |  | Voz comercial · stock |
+| docusign | configuration | prepare · Plantilla del caso · Preparar el sobre de revisión con la plantilla consultada. Destinatarios pendientes de aprobación | lab |  | Lab CRM · prepare |
+| docusign | configuration | read | lab |  | Lab CRM · read |
+| excel | configuration | create-lead-row | registered |  | Graph comercial · create-lead-row |
+| excel | configuration | list-tables-columns | registered |  | Graph comercial · list-tables-columns |
+| freshdesk | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| freshdesk | composer-assignment | read | assignment |  | Asignación Composer · read |
+| freshdesk | configuration | prepare · Clasificación · Asignar la categoría Consulta de laboratorio | lab |  | Lab CRM · prepare |
+| freshdesk | configuration | prepare · Equipo · Proponer la asignación al equipo de soporte de laboratorio | lab |  | Lab CRM · prepare |
+| freshdesk | configuration | prepare · Nuevo ticket · Proponer un ticket de seguimiento del caso | lab |  | Lab CRM · prepare |
+| freshdesk | configuration | read | lab |  | Lab CRM · read |
+| gmail | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/reviews/{operation}; Fixture Composer · POST /gmail/reviews; Fixture Composer · POST /gmail/reviews/{operation}/cancel; Fixture Composer · POST /gmail/reviews/{operation}/confirm |
+| gmail | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/recipients |
+| gmail | composer | send | missing |  | Fixture Composer · send |
+| gmail | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| gmail | composer-assignment | read | assignment |  | Asignación Composer · read |
+| gmail | configuration | draft | lab |  | Lab Google · draft |
+| gmail | configuration | followup | lab |  | Lab Google · followup |
+| gmail | configuration | mail_reply | lab |  | Lab Google · mail_reply |
+| gmail | configuration | mail_thread | lab |  | Lab Google · mail_thread |
+| gmail | voice | email | registered | contract · test_platform.py::test_agent_only_drafts_owner_approves_email, postgres · test_platform.py::test_agent_only_drafts_owner_approves_email | Voz /request · email |
+| google-calendar | composer | availability | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /calendar/availability; Fixture Composer · GET /calendar/calendars; Fixture Composer · GET /calendar/proposals/{proposal_id}; Fixture Composer · POST /calendar/proposals; Fixture Composer · POST /calendar/proposals/{proposal_id}/cancel; Fixture Composer · POST /calendar/proposals/{proposal_id}/confirm |
+| google-calendar | composer | reschedule-event | fixture | contract · Prueba de solicitud HTTP interceptada, postgres · Suite PG de fixtures | Contrato fixture Google · reschedule-event |
+| google-calendar | composer-assignment | book | assignment |  | Asignación Composer · book |
+| google-calendar | composer-assignment | cleanup | assignment |  | Asignación Composer · cleanup |
+| google-calendar | composer-assignment | read | assignment |  | Asignación Composer · read |
+| google-calendar | composer-assignment | reschedule | assignment |  | Asignación Composer · reschedule |
+| google-calendar | configuration | availability | lab |  | Lab Google · availability |
+| google-calendar | configuration | cleanup | lab |  | Lab Google · cleanup |
+| google-calendar | configuration | create-event | lab |  | Lab Google · book |
+| google-calendar | configuration | reschedule-event | lab | contract · test_google_lab_calendar.py, postgres · test_google_lab_calendar.py, browser · scripts/check-studio-onboarding.py | Lab Google · reschedule |
+| google-calendar | voice | availability | registered | contract · test_preview_budget.py, postgres · test_preview_budget.py, synthetic-voice · test_preview_budget.py | Voz /request · availability; Voz en Preview · consultar_disponibilidad |
+| google-calendar | voice | meeting | registered |  | Voz /request · meeting |
+| google-calendar | voice | reschedule-event | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
+| google-docs | composer | replace-line | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · replace-line; Fixture Composer · GET /drive/file-writes/reviews/{operation}; Fixture Composer · POST /drive/diffs; Fixture Composer · POST /drive/file-writes/confirm; Fixture Composer · POST /drive/file-writes/reviews |
+| google-docs | composer-assignment | read | assignment |  | Asignación Composer · read |
+| google-docs | configuration | note | lab |  | Lab Google · note |
+| google-docs | configuration | read-doc | lab |  | Lab Google · read-doc |
+| google-drive | composer | read | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /drive/read |
+| google-drive | composer | rename-file | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · rename-file; Fixture Composer · GET /drive/file-writes/reviews/{operation}; Fixture Composer · POST /drive/file-writes/confirm; Fixture Composer · POST /drive/file-writes/reviews |
+| google-drive | composer | search | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /drive/choose; Fixture Composer · POST /drive/search |
+| google-drive | composer | select-files | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /drive/picker; Fixture Composer · GET /drive/state; Fixture Composer · POST /drive/connect; Fixture Composer · PUT /drive/selection |
+| google-drive | composer-assignment | read | assignment |  | Asignación Composer · read |
+| google-drive | configuration | create | lab |  | Lab Google · create |
+| google-drive | configuration | find | lab |  | Lab Google · find |
+| google-meet | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| google-meet | configuration | meet-create | lab |  | Lab Google · meet-create |
+| google-sheets | composer | edit-range | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · edit-range; Fixture Composer · GET /drive/sheets/fixture-receipts/{operation}; Fixture Composer · POST /drive/sheets/diffs; Fixture Composer · POST /drive/sheets/fixture-confirm |
+| google-sheets | composer | read-range | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /drive/sheets; Fixture Composer · POST /drive/sheets/preview |
+| google-sheets | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| google-sheets | composer-assignment | read | assignment |  | Asignación Composer · read |
+| google-sheets | configuration | read-row | lab |  | Lab Google · read-row |
+| google-sheets | configuration | row | lab |  | Lab Google · row |
+| google-slides | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| google-slides | configuration | slide | lab |  | Lab Google · slide |
+| google-tasks | composer-assignment | read | assignment |  | Asignación Composer · read |
+| google-tasks | configuration | tasks-read | lab |  | Lab Google · tasks-read |
+| hubspot | composer | create-contact-note | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /hubspot/reviews/{operation}; Fixture Composer · POST /hubspot/review; Fixture Composer · POST /hubspot/reviews/{operation}/cancel; Fixture Composer · POST /hubspot/reviews/{operation}/confirm |
+| hubspot | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /hubspot/choose; Fixture Composer · POST /hubspot/search |
+| hubspot | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| hubspot | composer-assignment | read | assignment |  | Asignación Composer · read |
+| hubspot | configuration | prepare | lab |  | Lab B2B · prepare |
+| hubspot | configuration | read | lab |  | Lab B2B · read |
+| hubspot | voice | contact | registered |  | Voz /request · contact |
+| intercom | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| intercom | composer-assignment | read | assignment |  | Asignación Composer · read |
+| intercom | configuration | prepare · Derivación · Proponer la transferencia de la conversación a soporte de segundo nivel | lab |  | Lab CRM · prepare |
+| intercom | configuration | prepare · Nota interna · Resumir el caso para el equipo de soporte | lab |  | Lab CRM · prepare |
+| intercom | configuration | read | lab |  | Lab CRM · read |
+| linear | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| linear | composer-assignment | read | assignment |  | Asignación Composer · read |
+| linear | configuration | prepare · Equipo del caso · Revisar las coincidencias y escalar la incidencia existente | lab |  | Lab CRM · prepare |
+| linear | configuration | read | lab |  | Lab CRM · read |
+| microsoft | voice | availability | registered |  | Voz /request · availability |
+| microsoft | voice | email | registered |  | Voz /request · email |
+| microsoft | voice | meeting | registered |  | Voz /request · meeting |
+| notion | composer | create-child | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/child-proposal; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
+| notion | composer | read | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /notion/children; Fixture Composer · POST /notion/read |
+| notion | composer | search | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /notion/choose; Fixture Composer · POST /notion/search |
+| notion | composer | update-block | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
+| notion | composer | update-title | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
+| notion | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| notion | composer-assignment | read | assignment |  | Asignación Composer · read |
+| notion | configuration | append-note | registered |  | Notion web/fixture · append-note |
+| notion | configuration | prepare · Página seleccionada · Añadir una nota de llamada sobre la revisión de inventario | lab |  | Lab CRM · prepare |
+| notion | configuration | prepare · Registro del caso · Proponer la actualización del estado a seguimiento pendiente | lab |  | Lab CRM · prepare |
+| notion | configuration | read | registered | contract · test_notion_pinned_contract.py, postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Lab CRM · read; Notion web/fixture · read |
+| notion | configuration | search | registered | contract · test_notion_pinned_contract.py, postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Notion web/fixture · search |
+| notion | voice | create-child | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
+| onedrive | configuration | create-file | registered |  | Graph comercial · create-file |
+| onedrive | configuration | list-items | registered |  | Graph comercial · list-items |
+| outlook-calendar | configuration | list-calendars | registered |  | Graph comercial · list-calendars |
+| pipedrive | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| pipedrive | composer-assignment | read | assignment |  | Asignación Composer · read |
+| pipedrive | configuration | prepare · Negocio relacionado · Proponer el movimiento a cualificación tras verificar su vinculación | lab |  | Lab CRM · prepare |
+| pipedrive | configuration | prepare · Nuevo prospecto · Proponer el alta de un prospecto de seguimiento, sujeto a comprobación de duplicados | lab |  | Lab CRM · prepare |
+| pipedrive | configuration | prepare · Siguiente actividad · Programar una revisión comercial del prospecto | lab |  | Lab CRM · prepare |
+| pipedrive | configuration | read | lab |  | Lab CRM · read |
+| quickbooks-online | configuration | prepare · Factura del caso · Preparar el seguimiento del saldo consultado para revisión por cobranza | lab |  | Lab CRM · prepare |
+| quickbooks-online | configuration | read | lab |  | Lab CRM · read |
+| salesforce | configuration | prepare · Nota interna · Registrar la revisión comercial del caso | lab |  | Lab CRM · prepare |
+| salesforce | configuration | prepare · Oportunidad · Proponer la etapa de cualificación | lab |  | Lab CRM · prepare |
+| salesforce | configuration | prepare · Tarea de cuenta · Revisar requisitos con el cliente | lab |  | Lab CRM · prepare |
+| salesforce | configuration | read | lab |  | Lab CRM · read |
+| servicedesk | composer-assignment | create_ticket | assignment |  | Asignación Composer · create_ticket |
+| servicedesk | composer-assignment | get_ticket_status | assignment |  | Asignación Composer · get_ticket_status |
+| servicedesk | voice | create_ticket | registered | contract · test_servicedesk.py, postgres · test_servicedesk.py, synthetic-voice · test_servicedesk.py | Voz en Preview · create_ticket |
+| servicedesk | voice | get_ticket_status | registered | contract · test_servicedesk.py, postgres · test_servicedesk.py, synthetic-voice · test_servicedesk.py | Voz en Preview · get_ticket_status |
+| shopify | composer | save-internal-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /shopify/reviews/{operation}; Fixture Composer · POST /shopify/review; Fixture Composer · POST /shopify/reviews/{operation}/cancel; Fixture Composer · POST /shopify/reviews/{operation}/confirm |
+| shopify | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /shopify/choose; Fixture Composer · POST /shopify/search |
+| shopify | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| shopify | composer-assignment | read | assignment |  | Asignación Composer · read |
+| shopify | configuration | prepare | lab |  | Lab retail · prepare |
+| shopify | configuration | read | lab |  | Lab retail · read |
+| slack | composer | publish | missing |  | Fixture Composer · publish |
+| slack | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /slack/reviews/{operation}; Fixture Composer · POST /slack/reviews; Fixture Composer · POST /slack/reviews/{operation}/cancel; Fixture Composer · POST /slack/reviews/{operation}/confirm |
+| slack | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /slack/channels; Fixture Composer · POST /slack/channels/choose |
+| slack | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| slack | composer-assignment | read | assignment |  | Asignación Composer · read |
+| slack | configuration | approve | lab |  | Lab B2B · approve |
+| slack | configuration | prepare | lab |  | Lab B2B · prepare |
+| slack | configuration | read | lab |  | Lab B2B · read |
+| stripe | configuration | prepare | lab | contract · test_retail_lab.py, postgres · test_retail_lab.py | Lab retail · prepare |
+| stripe | configuration | read | lab | contract · test_retail_lab.py, postgres · test_retail_lab.py | Lab retail · read |
+| telegram | configuration | prepare · Chat de prueba del caso · Preparar la notificación de solicitud recibida y próxima revisión | lab |  | Lab CRM · prepare |
+| telegram | configuration | read | lab |  | Lab CRM · read |
+| whatsapp | configuration | prepare | lab |  | Lab retail · prepare |
+| whatsapp | configuration | read | lab |  | Lab retail · read |
+| woocommerce | composer | append-internal-note | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Fixture Composer · GET /woocommerce/reviews/{operation}; Fixture Composer · POST /woocommerce/review; Fixture Composer · POST /woocommerce/reviews/{operation}/cancel; Fixture Composer · POST /woocommerce/reviews/{operation}/confirm |
+| woocommerce | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /woocommerce/choose; Fixture Composer · POST /woocommerce/search |
+| woocommerce | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| woocommerce | composer-assignment | read | assignment |  | Asignación Composer · read |
+| woocommerce | configuration | prepare · Pedido y SKU del caso · Proponer una incidencia y revisión para cambio o devolución | lab |  | Lab CRM · prepare |
+| woocommerce | configuration | read | lab |  | Lab CRM · read |
+| word | configuration | generate-docx | registered |  | Graph comercial · generate-docx |
+| zendesk | composer | append-internal-note | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /zendesk/reviews/{operation}; Fixture Composer · POST /zendesk/review; Fixture Composer · POST /zendesk/reviews/{operation}/cancel; Fixture Composer · POST /zendesk/reviews/{operation}/confirm |
+| zendesk | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /zendesk/choose; Fixture Composer · POST /zendesk/search |
+| zendesk | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| zendesk | composer-assignment | read | assignment |  | Asignación Composer · read |
+| zendesk | configuration | prepare | lab |  | Lab B2B · prepare |
+| zendesk | configuration | read | lab |  | Lab B2B · read |
+| zendesk | voice | append-internal-note | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
+| zoom | composer-assignment | approval | assignment |  | Asignación Composer · approval |
+| zoom | composer-assignment | read | assignment |  | Asignación Composer · read |
+| zoom | configuration | prepare · Reunión del caso · Proponer una reunión de seguimiento de 15 minutos y solicitar su enlace al aprobar | lab |  | Lab CRM · prepare |
+| zoom | configuration | read | lab |  | Lab CRM · read |
