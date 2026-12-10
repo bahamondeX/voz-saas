@@ -48,6 +48,8 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
     monkeypatch.setattr(settings(), "studio_zendesk_fixture_note", True)
     monkeypatch.setattr(settings(), "studio_hubspot_fixture", True)
     monkeypatch.setattr(settings(), "studio_hubspot_fixture_note", True)
+    monkeypatch.setattr(settings(), "studio_gmail_draft_fixture", True)
+    monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_save", width == 1280)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [release_socket]}, daemon=True)
@@ -121,6 +123,11 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             monkeypatch.setattr(settings(), "studio_hubspot_fixture_grants", json.dumps({
                 workspace: {"account": "taller", "role": "agent", "revision": "g1",
                             "expiresAt": int(time.time()) + 3600, "read": [301, 302], "note": [301]},
+            }))
+            gmail_address = "resumen-taller@example.test"
+            monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_grants", json.dumps({
+                workspace: {"revision": "g1", "expiresAt": int(time.time()) + 3600,
+                            "preview": [gmail_address], "save": [gmail_address]},
             }))
             workbook = next(doc for doc in studio_drive_fixture.FILES if doc.kind == "sheet")
             monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", json.dumps({
@@ -666,6 +673,55 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             expect(zendesk.get_by_role("heading", name="Nota interna ficticia confirmada")).to_be_focused()
             expect(zendesk.get_by_text("Recibo de prueba", exact=False)).to_contain_text(calls[0])
             assert len(calls) == 1
+            gmail = page.get_by_role("region", name="Borrador Gmail de laboratorio")
+            recipient = gmail.get_by_label("Destinatario de laboratorio")
+            expect(recipient).to_have_value("")
+            recipient.select_option(gmail_address)
+            subject = gmail.get_by_label("Asunto del borrador")
+            subject.fill("Resumen del taller")
+            revision = gmail.get_by_role("heading", name="Revisión del borrador local")
+            gmail.get_by_label("Cuerpo en texto simple").fill("Revisión terminada. <i>Literal.</i>")
+            gmail.get_by_role("button", name="Revisar borrador local").press("Enter")
+            expect(revision).to_be_focused()
+            expect(gmail.get_by_text(gmail_address, exact=True)).to_be_visible()
+            expect(gmail.get_by_text("Revisión terminada. <i>Literal.</i>", exact=True)).to_be_visible()
+            expect(gmail.get_by_role("button", name="Enviar", exact=True)).to_have_count(0)
+            save = gmail.get_by_role("button", name="Confirmar guardado local")
+            if width == 1280:
+                gmail.get_by_role("button", name="Cancelar revisión y editar").press("Enter")
+                expect(subject).to_be_focused()
+                subject.fill("Resumen del taller corregido")
+                gmail.get_by_role("button", name="Revisar borrador local").press("Enter")
+                expect(revision).to_be_focused()
+                expect(gmail.get_by_text("Resumen del taller corregido", exact=True)).to_be_visible()
+                save_confirmations = []
+
+                def lose_gmail_reply(route):
+                    assert not save_confirmations
+                    assert set(route.request.post_data_json) == {"confirm", "digest"}
+                    response = route.fetch()
+                    assert response.ok
+                    operation = response.json()["operationId"]
+                    save_confirmations.append(operation)
+                    page.route("**/fixtures/gmail/reviews/" + operation, lambda get: get.fulfill(
+                        status=504, json={"detail": "Fixture: recibo temporalmente inaccesible"}
+                    ), times=1)
+                    route.fulfill(status=504, json={"detail": "Fixture: se perdió la respuesta"})
+
+                page.route("**/fixtures/gmail/reviews/*/confirm", lose_gmail_reply)
+                save.press("Enter")
+                expect(gmail.get_by_role("heading", name="Resultado incierto.", exact=False)).to_be_focused()
+                expect(save).to_have_count(0)
+                gmail.get_by_role("button", name="Consultar recibo del borrador").press("Enter")
+                expect(gmail.get_by_role("heading", name="Borrador Gmail guardado localmente")).to_be_focused()
+                expect(gmail.get_by_text("Recibo de prueba", exact=False)).to_contain_text(save_confirmations[0])
+                assert len(save_confirmations) == 1
+                missing = client.post("/api/v1/studio/fixtures/gmail/send",
+                                      headers={**headers(client), "Origin": origin}, json={})
+                assert missing.status_code in (404, 405)  # Static mount can reject the unmatched POST.
+            else:
+                expect(gmail.get_by_text("Permiso limitado a vista previa")).to_be_visible()
+                expect(save).to_have_count(0)
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")

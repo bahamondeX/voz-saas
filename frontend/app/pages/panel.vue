@@ -28,7 +28,7 @@ type Billing = {
 };
 type State = {
   obAuth: boolean; user: { name: string; email: string; googleLinked: boolean; emailVerified: boolean };
-  canPublish?:boolean; calendarFixture?:boolean; driveFixture?:boolean; notionFixture?:boolean; zendeskFixture?:boolean; hubspotFixture?:boolean; workspaceLab?:boolean; b2bLab?:boolean; retailLab?:boolean; crmLab?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
+  canPublish?:boolean; calendarFixture?:boolean; driveFixture?:boolean; notionFixture?:boolean; zendeskFixture?:boolean; hubspotFixture?:boolean; gmailDraftFixture?:boolean; workspaceLab?:boolean; b2bLab?:boolean; retailLab?:boolean; crmLab?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
   telephonyActive: boolean; activated: boolean; balancePenCents: number; rates: Rates;
   previewBudget?: { available: boolean; maxSeconds: number; reason?:string };
   promotion?: { status: string; remainingCents: number; remainingSeconds: number; expires: number } | null;
@@ -636,7 +636,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
           <GoogleWorkspaceLab ref="googleLab" v-if="state.workspaceLab && [2,5,6].includes(step)" :key="state.workspaceId" :step="step" @navigate="step=$event"/>
           <div v-if="step===2 || step===5" :class="step===2?'studio-columns':'studio-test'">
           <div v-if="step===2" class="studio-editor">
-          <StudioComposer @reception="googleLab?.editProposal()" ref="composer" :drive-fixture="state.driveFixture" :notion-fixture="state.notionFixture" :zendesk-fixture="state.zendeskFixture" :hubspot-fixture="state.hubspotFixture" :key="state.workspaceId" :workspace="state.workspaceId" :models="state.studioModels || []" :numbers="state.numbers.filter(n=>n.status==='active').map(n=>n.number)" :tools="capabilities" :simulation="state.studioSimulation" :voice="selectedVoice" @catalog="reviewingVoice=true;openCatalog('voices')" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied" @connections="step=4"/>
+          <StudioComposer @reception="googleLab?.editProposal()" ref="composer" :drive-fixture="state.driveFixture" :notion-fixture="state.notionFixture" :zendesk-fixture="state.zendeskFixture" :hubspot-fixture="state.hubspotFixture" :gmail-draft-fixture="state.gmailDraftFixture" :key="state.workspaceId" :workspace="state.workspaceId" :models="state.studioModels || []" :numbers="state.numbers.filter(n=>n.status==='active').map(n=>n.number)" :tools="capabilities" :simulation="state.studioSimulation" :voice="selectedVoice" @catalog="reviewingVoice=true;openCatalog('voices')" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied" @connections="step=4"/>
           <fieldset :disabled="locked" class="card form-card">
             <div class="card-heading"><h2>{{ t('Editor manual') }}</h2><span role="status" class="micro">{{ t(draftStatus) }}</span></div>
             <div class="field-grid">

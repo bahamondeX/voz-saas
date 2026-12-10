@@ -15,6 +15,7 @@ from . import (
     studio_calendar_fixture,
     studio_crm_note_fixture,
     studio_drive_fixture,
+    studio_gmail_draft_fixture,
     studio_notion_fixture,
     studio_notion_mutations,
 )
@@ -128,6 +129,7 @@ def rows():
         ("notion", studio_notion_mutations.router),
         ("zendesk", studio_crm_note_fixture.router),
         ("hubspot", studio_crm_note_fixture.router),
+        ("gmail", studio_gmail_draft_fixture.router),
     ):
         for route in router.routes:
             suffix = route.path.removeprefix(router.prefix)
@@ -139,6 +141,8 @@ def rows():
             path = route.path.removeprefix("/api/v1/studio/fixtures").replace("{provider}", connector)
             items.append((target, "Fixture Composer", f"{','.join(sorted(route.methods))} {path}",
                           "Recurso sintético vinculado al espacio", "Solo fixture; flags OFF por defecto"))
+    items.append(("gmail", "Fixture Composer", "send", "Fuera del alcance del borrador",
+                  "Sin ruta ni transporte de envío en el fixture"))
     return sorted(items)
 
 
@@ -173,6 +177,12 @@ def gate(row):
         if operation.endswith(("/review", "/confirm")):
             return f"{flag} + {flag}_NOTE y permiso"
         return f"{flag} y permiso del actor"
+    if connector == "gmail":
+        if operation == "send":
+            return "Capacidad ausente"
+        if operation.endswith("/confirm"):
+            return "STUDIO_GMAIL_DRAFT_FIXTURE + STUDIO_GMAIL_DRAFT_FIXTURE_SAVE y permiso de destinatario"
+        return "STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado"
     if connector == "google-calendar":
         return "STUDIO_CALENDAR_FIXTURE"
     if "fixture-confirm" in operation or "fixture-receipts" in operation:
@@ -186,6 +196,10 @@ def evidence(row):
         if operation.endswith("/cancel"):
             return "API PostgreSQL desechable; cancelación sin efecto"
         return "API PostgreSQL; Composer Chromium"
+    if connector == "gmail" and surface == "Fixture Composer":
+        if operation == "send":
+            return "POST de prueba devuelve 404; no hay transporte"
+        return "API PostgreSQL y Composer Chromium"
     if connector != "notion":
         return "Consultar suites y recibos del conector"
     if surface == "Fixture Composer":

@@ -2,7 +2,7 @@
 
 Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. Cada fila representa un registro, un despacho o un hueco identificado. Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.
 
-Entradas por superficie (232 en total): Apps (40), Asignación Composer (43), Catálogo (6), Fixture Composer (41), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
+Entradas por superficie (238 en total): Apps (40), Asignación Composer (43), Catálogo (6), Fixture Composer (47), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
 
 ## Inventario reproducible
 
@@ -56,6 +56,12 @@ Entradas por superficie (232 en total): Apps (40), Asignación Composer (43), Ca
 | gmail | Apps | listing | Enviar seguimiento tras tu aprobación. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | gmail | Asignación Composer | approval | Hilo sintético autorizado | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | gmail | Asignación Composer | read | Hilo sintético autorizado | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| gmail | Fixture Composer | GET /gmail/recipients | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
+| gmail | Fixture Composer | GET /gmail/reviews/{operation} | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
+| gmail | Fixture Composer | POST /gmail/reviews | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
+| gmail | Fixture Composer | POST /gmail/reviews/{operation}/cancel | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
+| gmail | Fixture Composer | POST /gmail/reviews/{operation}/confirm | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE + STUDIO_GMAIL_DRAFT_FIXTURE_SAVE y permiso de destinatario | API PostgreSQL y Composer Chromium |
+| gmail | Fixture Composer | send | Fuera del alcance del borrador | Sin ruta ni transporte de envío en el fixture | Capacidad ausente | POST de prueba devuelve 404; no hay transporte |
 | gmail | Lab Google | draft | recipient: Preparar borrador | Revisión antes de ejecutar; scope gmail.compose | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
 | gmail | Lab Google | followup | recipient: Consultar seguimiento | Consulta; scope gmail.compose | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
 | gmail | Lab Google | mail_reply | recipient: Preparar respuesta sin enviar | Revisión antes de ejecutar; scope gmail.compose | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
