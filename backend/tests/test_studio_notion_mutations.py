@@ -181,3 +181,28 @@ def test_same_confirmation_on_distinct_postgres_connections_has_one_receipt(pilo
     for client in (first, second):
         assert request(client, f"/{plan['operationId']}").json() == receipt
     assert request(first, "/copy/view", {"ticket": ticket}).json()["createdChildIds"] == [plan["operationId"]]
+
+
+def test_support_block_preview_cancelled_from_new_owner_session(pilot):
+    owner, foreign, _, ticket = pilot
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        prior = request(owner, "/copy/view", {"ticket": ticket}).json()
+        plan = request(owner, "/review", {
+            "ticket": ticket, "revision": prior["revision"], "action": "update-block",
+            "blockId": "sur-1", "value": "Nota privada de seguimiento",
+        }).json()
+        operation = plan["operationId"]
+        assert plan["parent"]["id"] == "sur" and plan["blockId"] == "sur-1"
+        assert plan["before"] == prior["blocks"][0]["text"]
+        assert plan["after"] == "Nota privada de seguimiento"
+        assert request(foreign, f"/{operation}/cancel", {}).status_code == 404
+        reopened = TestClient(app)
+        assert reopened.post("/api/v1/auth/login", headers={"Origin": ORIGIN},
+                             json={"email": "one@example.com", "password": PASSWORD}).is_success
+        assert request(reopened, f"/{operation}").json()["status"] == "pending"
+        cancelled = request(reopened, f"/{operation}/cancel", {}).json()
+        assert cancelled["status"] == "cancelled"
+        assert request(owner, f"/{operation}").json()["status"] == "cancelled"
+        assert finish(owner, plan).status_code == 409
+        assert request(owner, "/copy/view", {"ticket": ticket}).json() == prior
+        assert not upstream.calls

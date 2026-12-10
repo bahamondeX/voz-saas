@@ -7,13 +7,15 @@ from uuid import uuid4
 
 import pytest
 import respx
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_platform import account, env, headers  # noqa: F401
+from test_platform import ORIGIN, PASSWORD, account, env, headers  # noqa: F401
 
 from voz import studio_gmail_draft_fixture as fixture
 from voz.config import settings
 from voz.db import Operation
+from voz.main import app
 from voz.security import unseal
 
 TO = "resumen-taller@example.test"
@@ -214,3 +216,26 @@ def test_attachment_file_actor_destination_and_revision(pilot, env, monkeypatch)
         assert set(receipt) == {"fixture", "status", "operationId", "digest", "recordedAt"}
         assert post(a, "/send", attachmentId=file_id).status_code == 404
         assert not remote.called
+
+
+def test_support_attachment_preview_cancelled_without_sending(pilot, env, monkeypatch):
+    owner, other, workspace, grants = pilot
+    actor = owner.get("/api/v1/auth/me").json()["user"]["id"]
+    file_id = "resumen-fixture"
+    grants[workspace]["attach"] = {actor: {TO: [file_id]}}
+    monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_grants", json.dumps(grants))
+    monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_attach", True)
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        plan = previews(owner, attachmentId=file_id).json()
+        assert plan["draft"]["attachment"] == fixture.attachment(file_id)
+        assert not saved(env)
+        endpoint = f"/reviews/{plan['operationId']}"
+        assert post(other, endpoint + "/cancel").status_code == 404
+        reopened = TestClient(app)
+        assert reopened.post("/api/v1/auth/login", headers={"Origin": ORIGIN},
+                             json={"email": "one@example.com", "password": PASSWORD}).is_success
+        assert post(reopened, endpoint + "/cancel").json()["status"] == "cancelled"
+        receipt = get(owner, endpoint).json()
+        assert receipt["status"] == "cancelled" and "attachment" not in receipt
+        assert confirm(owner, plan).status_code == 409
+        assert not saved(env) and not upstream.calls

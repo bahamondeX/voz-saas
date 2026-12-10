@@ -273,6 +273,8 @@ def evidence(row):
         return "PostgreSQL y Graph interceptado; colección exacta y solo cabecera para Excel"
     if (connector, surface, operation) == ("outlook-calendar", "Graph comercial", "list-calendars"):
         return "PostgreSQL; respuesta de Graph y renovación de Entra interceptadas"
+    if connector == "commerce" and surface == "Voz comercial" and operation in {"contact_create", "lead"}:
+        return "PostgreSQL y voz sintética; aprobación pendiente, revocación y cancelación sin tráfico"
     if connector == "commerce" and surface == "Voz comercial" and operation in {"availability", "contact_find", "price"}:
         return "PostgreSQL y voz sintética; receta publicada, lectura exacta y revocación sin tráfico"
     if connector == "calendar" and surface == "Voz /request":

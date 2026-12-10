@@ -995,3 +995,53 @@ def test_settings_calendar_read_grant_does_not_publish_voice_tools(dbfx):
         assert calendars.call_count == 1 and len(upstream.calls) == 1
         with factory() as db:
             assert db.query(CommerceJob).filter_by(call_id=payload["conversation_id"]).count() == 0
+
+
+@pytest.mark.parametrize("tool", ["contact_create", "lead"])
+def test_voice_crm_proposals_cancel_even_after_publication_revoked(dbfx, tool):
+    from voz.db import CommerceRecipe
+
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    owner, workspace, recipe, conn = setup(dbfx)
+    make_published(factory, recipe, workspace)
+    other = account("other-proposal-owner@example.com")
+
+    def publish_tools(tools):
+        with factory() as db:
+            row = db.get(CommerceRecipe, recipe)
+            config = json.loads(row.config)
+            config["voice_tools"] = tools
+            row.config = json.dumps(config)
+            db.commit()
+
+    publish_tools([tool])
+    identity = {"agent_id": "agent-one", "conversation_id": "conv_pending_crm"}
+    data = {"email": "fixture@example.com", "name": "Nombre sintético"}
+    if tool == "lead":
+        data["reason"] = "Revisar disponibilidad"
+    route = f"/agent-tools/{workspace}/commercial/"
+    credential = {"X-VOZ-Tool-Key": "voice-test"}
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        denied = owner.post(route + "contacts/" + tool,
+                            json={**identity, **data, "account_id": conn}, headers=credential)
+        assert denied.status_code == 422
+        sent = owner.post(route + "contacts/" + tool, json={**identity, **data}, headers=credential)
+        assert sent.status_code == 202
+        operation = sent.json()["job_id"]
+        assert sent.json() == {"job_id": operation, "status": "approval"}
+        lookup = {**identity, "job_id": operation}
+        state = owner.post(route + "status", json=lookup, headers=credential)
+        assert state.json() == {"job_id": operation, "status": "approval", "requires_owner_approval": True, "result": {}}
+        assert owner.post(route + "status", json={**lookup, "conversation_id": "conv_other"},
+                          headers=credential).status_code == 404
+        assert decide(other, operation, "approve").status_code == 404
+
+        publish_tools([])
+        assert owner.post(route + "contacts/" + tool,
+                          json={**identity, **data, "conversation_id": "conv_revoked"}, headers=credential).status_code == 403
+        assert decide(owner, operation, "reject").json()["status"] == "cancelled"
+        assert decide(owner, operation, "approve").status_code == 409
+        assert get(owner, operation)["status"] == "cancelled"
+        assert not upstream.calls

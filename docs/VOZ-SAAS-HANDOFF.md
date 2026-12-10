@@ -673,3 +673,24 @@ Se consolidó [el manifiesto verificable de b61dc84](VOZ-RELEASE-MANIFEST-b61dc8
 PostgreSQL y transportes falsos confirman Zendesk y HubSpot de Ajustes: lectura del recurso exacto y borrador local reutilizable solo con el mismo destino y permiso. Los recibos de sandbox antiguos sin huella deben volver a consultar antes de preparar esos borradores. Freshdesk e Intercom respetan la denegación del rol del proveedor aun con scope declarado. HubSpot Composer verificó baja a visor, revisión obsoleta, rechazo de campos para cambiar dueño o enviar, nueva confirmación local y recibo único. El agente sintético HubSpot exige publicación separada y scope de creación para proponer un contacto, y solo el propietario revisa o descarta. No se ejecutó esa escritura.
 
 Cuatro filas nuevas de Configuración y una de voz: 39/83 y 9/24 en PostgreSQL, siete recorridos de voz sintética. No hay incremento de navegador, staging ni proveedor. La candidata `b61dc84` y su manifiesto se conservan por separado. [Checklist de beta limitada](VOZ-CONNECTOR-RELEASE.md).
+
+## Aceptación conjunta de CRM, soporte y voz
+
+La candidata empaquetada `b61dc84` y el manifiesto de rollback se conservan. Este corte agrega pruebas y atribución de evidencia. No activa acciones ni modifica las rutas de ejecución.
+
+| Familia | Resultado para revisión del cliente | Alcance pendiente |
+| --- | --- | --- |
+| Ajustes CRM | Seis escenarios de Salesforce y Pipedrive. El GET simulado valida organización, cuenta y oportunidad de Salesforce o tenant, referencia e ID de prospecto de Pipedrive. Preparar conserva la propuesta de cualificación del recurso verificado. Un recibo expirado o scope modificado pide consultar de nuevo. Enviar campos de dueño, otro registro o correo durante la preparación no cambia la propuesta. No hay ruta de confirmar, ejecutar o cancelar esos borradores. | Portal y registro sintéticos con el rol efectivo mínimo. Salesforce requiere Developer Edition y permisos por objeto. El caso Pipedrive necesita el prospecto seleccionado y una comprobación independiente de vínculo antes de proponer un negocio real. |
+| Soporte y seguimiento interno | Notion selecciona el bloque exacto, muestra antes/después y deja que otra sesión del titular cancele la revisión. Gmail selecciona un adjunto sintético permitido, lo muestra en el borrador y permite cancelar en una sesión nueva. Otros usuarios no cancelan el borrador ajeno y un borrador cancelado no se confirma. Ni la copia del bloque ni el almacén de borradores cambian y no hay notificación. | Identidad y navegador en destino aislado, sin habilitar transporte Gmail ni edición de Notion. La revisión estática no acredita el clic emparejado con la imagen. |
+| Voz comercial | Receta publicada con propuesta de contacto o seguimiento, validación del payload sin override de cuenta, resultado mínimo vinculado a la conversación y aprobación propietaria separada. Revocar la herramienta bloquea otra invocación. El titular puede descartar la solicitud pendiente y ya no se admite aprobación. No se invocó el worker de escritura. | Agente y conversación sintéticos en staging. Verificar políticas de publicación, scope y recurso de receta antes de exponer herramienta. No se probó audio ni telefonía. |
+
+Aceptación local: pasaron diez casos con PostgreSQL descartable, sin egress. Configuración conserva 39/83 y Composer 27/29 con evidencia PG. Voz pasa de 9/24 a 11/24 por `contact_create` y `lead`; nueve tienen evidencia de invocación sintética. Sin nuevas cifras de staging o proveedor.
+
+Comando focalizado, con URL verificada de PostgreSQL y `TEST_COMMERCE_DATABASE_URL` apuntando a la misma base:
+
+```sh
+scripts/check-studio-postgres.sh -x tests/test_crm_lab.py tests/test_studio_notion_mutations.py tests/test_studio_gmail_draft_fixture.py tests/test_commerce.py \
+  -k '((Salesforce or Pipedrive) and (expired-read or changed-scope or account-fields)) or test_support_block_preview_cancelled_from_new_owner_session or test_support_attachment_preview_cancelled_without_sending or (postgres and test_voice_crm_proposals_cancel_even_after_publication_revoked)'
+```
+
+Orden de beta: identificar staging y digests compatibles, configurar dos identidades de rol distinto y dos espacios aislados, probar login y clic con flags de fixture apagados, validar una lectura por recurso, y solo después probar propuesta, revocación y descarte. No activar escrituras, notificaciones ni telefonía para la primera medición. Conservar recibos y aplicar el [rollback de release](VOZ-RELEASE-READINESS-LOCAL.md) si cambian permisos o estado. La autenticación de infraestructura sigue pendiente del titular autorizado.

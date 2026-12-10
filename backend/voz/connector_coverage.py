@@ -164,6 +164,13 @@ def witness(key, state):
     if key[:2] == ("commerce", "voice") and operation in {"availability", "contact_find", "price"}:
         source = "test_commerce.py::test_voice_read_from_published_recipe_with_revocation"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
+    if key[:2] == ("commerce", "voice") and operation in {"contact_create", "lead"}:
+        source = "test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
+    if key == ("notion", "composer", "update-block"):
+        found["postgres"] = "test_studio_notion_mutations.py · selección, diff y cancelación"
+    if key == ("gmail", "composer", "attach-fixture"):
+        found["postgres"] = "test_studio_gmail_draft_fixture.py · revisión y cancelación de adjunto local"
     if key == ("google-calendar", "voice", "meeting"):
         found.update(contract="test_studio.py", postgres="test_studio.py")
     if key in {("onedrive", "configuration", "list-items"), ("excel", "configuration", "list-tables-columns")}:

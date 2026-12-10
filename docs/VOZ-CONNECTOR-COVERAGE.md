@@ -6,7 +6,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
 | configuration | 83 | 16 | 67 | 0 | 0 | 39 | 39 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 9 | 9 | 0 | 7 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 11 | 11 | 0 | 9 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -36,9 +36,9 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | calendly | configuration | prepare · Horario del tipo de evento consultado · Proponer una reserva en el horario disponible | lab |  | Lab CRM · prepare |
 | calendly | configuration | read | lab |  | Lab CRM · read |
 | commerce | voice | availability | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · availability |
-| commerce | voice | contact_create | registered |  | Voz comercial · contact_create |
+| commerce | voice | contact_create | registered | contract · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, postgres · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, synthetic-voice · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked | Voz comercial · contact_create |
 | commerce | voice | contact_find | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · contact_find |
-| commerce | voice | lead | registered |  | Voz comercial · lead |
+| commerce | voice | lead | registered | contract · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, postgres · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, synthetic-voice · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked | Voz comercial · lead |
 | commerce | voice | mail | registered |  | Voz comercial · mail |
 | commerce | voice | meeting_cancel | registered |  | Voz comercial · meeting_cancel |
 | commerce | voice | meeting_create | registered |  | Voz comercial · meeting_create |
@@ -57,7 +57,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | freshdesk | configuration | prepare · Equipo · Proponer la asignación al equipo de soporte de laboratorio | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
 | freshdesk | configuration | prepare · Nuevo ticket · Proponer un ticket de seguimiento del caso | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
 | freshdesk | configuration | read | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · read |
-| gmail | composer | attach-fixture | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · attach-fixture |
+| gmail | composer | attach-fixture | fixture | postgres · test_studio_gmail_draft_fixture.py · revisión y cancelación de adjunto local, browser · scripts/check-studio-onboarding.py | Fixture Composer · attach-fixture |
 | gmail | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/reviews/{operation}; Fixture Composer · POST /gmail/reviews; Fixture Composer · POST /gmail/reviews/{operation}/cancel; Fixture Composer · POST /gmail/reviews/{operation}/confirm |
 | gmail | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/recipients |
 | gmail | composer | send | missing |  | Fixture Composer · send |
@@ -132,7 +132,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | notion | composer | create-child | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/child-proposal; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
 | notion | composer | read | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /notion/children; Fixture Composer · POST /notion/read |
 | notion | composer | search | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /notion/choose; Fixture Composer · POST /notion/search |
-| notion | composer | update-block | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
+| notion | composer | update-block | fixture | postgres · test_studio_notion_mutations.py · selección, diff y cancelación, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
 | notion | composer | update-title | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
 | notion | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | notion | composer-assignment | read | assignment |  | Asignación Composer · read |

@@ -88,7 +88,9 @@ def test_authenticated_drafts_and_second_workspace(env, provider):
     for provider in ("Salesforce", "Pipedrive", "Intercom", "Freshdesk")
     for scenario in ("ready", "wrong-resource", "revoked", "changed-destination", "rotated")
 ] + [("Pipedrive", "partial-page"), ("Pipedrive", "ambiguous"),
-     ("Freshdesk", "role-denied"), ("Intercom", "role-denied")])
+     ("Freshdesk", "role-denied"), ("Intercom", "role-denied"),
+     *[(connector, mode) for connector in ("Salesforce", "Pipedrive")
+       for mode in ("expired-read", "changed-scope", "account-fields")]])
 def test_scoped_provider_contract(env, provider, scenario):
     with env() as db:
         if db.get_bind().dialect.name != "postgresql":
@@ -143,7 +145,14 @@ def test_scoped_provider_contract(env, provider, scenario):
         if scenario in {"wrong-resource", "partial-page", "ambiguous", "role-denied"}:
             assert prepare(owner, result["id"]).status_code == 409
         else:
-            draft = prepare(owner, result["id"])
+            draft = (
+                owner.post(
+                    BASE + "/" + result["id"] + "/prepare",
+                    headers=headers(owner),
+                    json={"owner": "foreign-owner", "sendEmail": True, "record": "foreign-record"},
+                )
+                if scenario == "account-fields" else prepare(owner, result["id"])
+            )
             assert draft.status_code == 201
             body = draft.json()
             assert body["origin"] == "Borrador local" and body["sent"] is body["executed"] is False
@@ -160,7 +169,24 @@ def test_scoped_provider_contract(env, provider, scenario):
                 config[provider.lower()][field] = value
             elif scenario == "rotated":
                 config[provider.lower()]["token"] = "replacement-synthetic-grant"
-            if scenario != "ready":
+            elif scenario == "expired-read":
+                with env() as db:
+                    db.get(Operation, result["id"]).expires = int(time.time()) - 1
+                    db.commit()
+            elif scenario == "changed-scope":
+                config[provider.lower()]["scopes"].append("fixture-extra-scope")
+            elif scenario == "account-fields":
+                expected = {
+                    "Salesforce": ("Oportunidad", "Proponer la etapa de cualificación"),
+                    "Pipedrive": ("Negocio relacionado", "Proponer el movimiento a cualificación tras verificar su vinculación"),
+                }
+                target, proposal = expected[provider]
+                assert {"target": target, "proposal": proposal} in body["changes"]
+                for action in ("approve", "cancel", "execute"):
+                    assert owner.post(BASE + "/" + body["id"] + "/" + action,
+                                      headers=headers(owner)).status_code in {404, 405}
+                assert "foreign-owner" not in draft.text and "foreign-record" not in draft.text
+            if scenario not in {"ready", "account-fields"}:
                 settings().acceptance_crm_json = SecretStr(json.dumps(config))
                 assert prepare(owner, result["id"]).status_code == 409
         assert len(mock.calls) == count
