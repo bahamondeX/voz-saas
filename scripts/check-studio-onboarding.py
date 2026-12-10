@@ -23,7 +23,8 @@ from starlette.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests")]
-from test_platform import env, headers  # noqa: E402, F401
+from test_agent_catalogs import US_LOCAL, US_PRICE, stock  # noqa: E402
+from test_platform import PRICE, env, headers  # noqa: E402, F401
 
 from voz.auth import GOOGLE_LAB_BASE_SCOPE  # noqa: E402
 from voz.config import settings  # noqa: E402
@@ -65,6 +66,8 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             exchange = mock.post("https://oauth2.googleapis.com/token").respond(200, json={
                 "access_token": "fixture-ephemeral", "expires_in": 3600, "scope": GOOGLE_LAB_BASE_SCOPE,
             })
+            inventory = mock.get(US_LOCAL).respond(200, json={"available_phone_numbers": stock(1)})
+            tariff = mock.get(US_PRICE).respond(200, json=PRICE)
             unexpected = mock.route().respond(502)
             browser = pw.chromium.launch(executable_path=os.getenv("VOZ_BROWSER_EXECUTABLE"))
             context = browser.new_context(viewport={"width": width, "height": 900}, reduced_motion="reduce")
@@ -156,6 +159,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             with page.expect_response(lambda response: "/studio/proposals/" in response.url) as stale:
                 button("Aplicar al borrador").click()
             assert stale.value.status == 409
+            expect(button("Aplicar al borrador")).to_be_disabled()
             page.reload()
             expect(button("Aplicar al borrador")).to_be_disabled()
             button("Descartar").click()
@@ -182,6 +186,18 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             button("Uso").click()
             expect(page.get_by_text("Estimación de consumo no disponible para este espacio.")).to_be_visible()
+            expect(page.get_by_text("Consumo telefónico registrado")).to_be_visible()
+            button("Agentes").click()
+            button("Elegir número").click()
+            page.get_by_role("button", name="Elegir número +1", exact=False).click()
+            quote = page.get_by_role("dialog", name="Cotización del número")
+            expect(quote.get_by_text("Consultar la cotización no genera cargos.", exact=False)).to_be_visible()
+            expect(quote.get_by_role("button", name="Confirmar adquisición")).to_be_disabled()
+            if out:
+                quote.screenshot(path=Path(out) / f"cotizacion-{width}.png")
+            page.keyboard.press("Escape")
+            expect(quote).not_to_be_visible()
+            assert inventory.call_count == tariff.call_count == 1
             final = client.get("/api/v1/state").json()
             assert final["balancePenCents"] == 0 and final["numbers"] == [] and not final["agentReady"]
             assert final["profile"]["calendarRead"] is False

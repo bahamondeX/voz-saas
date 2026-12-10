@@ -587,5 +587,8 @@
   "Estimación de consumo no disponible para este espacio.": "Usage estimate is unavailable for this workspace.",
   "Cobro por segundos; cargo mínimo y redondeo en incrementos de S/ 0.04 por llamada.": "Per-second billing with a minimum charge and rounding in S/ 0.04 increments per call.",
   "Cotización del número": "Number quote",
-  "Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima).": "Viewing the quote is free. Valid until {date} (Lima time)."
+  "Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima).": "Viewing the quote is free. Valid until {date} (Lima time).",
+  "Consumo telefónico registrado": "Recorded phone usage",
+  "{seconds} s · {amount}": "{seconds} s · {amount}",
+  "Movimientos no disponibles": "Transactions unavailable"
 }

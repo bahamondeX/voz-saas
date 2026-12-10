@@ -93,14 +93,15 @@ def availability_card(user=Depends(current_user), db: Session = Depends(get_db))
         Connection.workspace_id == w.id, Connection.provider == app.connection,
     ))
     status = "available"
-    if connection:
-        status = "connected" if connection.expires > time.time() and preview.calendar_permitted(connection) else "review"
+    if settings().restricted_calendar:
+        status = "unavailable"
+    elif connection:
+        active = connection.expires > time.time() and preview.calendar_permitted(connection)
+        status = "connected" if active else "review"
     else:
         try:
             studio_calendar_config()
         except HTTPException:
-            status = "unavailable"
-        if settings().acceptance_environment:
             status = "unavailable"
     return AvailabilityCard(
         id=app.id, name=app.title, action="read", resource="primary", scope=GOOGLE_LAB_BASE_SCOPE,

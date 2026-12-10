@@ -12,7 +12,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
@@ -103,6 +103,11 @@ def overview(request: Request, user=Depends(current_user), db: DB = Depends(get_
         .order_by(BillingOrder.created.desc())
         .limit(25)
     )
+    seconds, usage_delta = db.execute(
+        select(func.coalesce(func.sum(WalletEntry.seconds), 0),
+               func.coalesce(func.sum(WalletEntry.amount_cents), 0))
+        .where(WalletEntry.workspace_id == w.id, WalletEntry.kind == "usage")
+    ).one()
     return {
         "available": ready,
         "reason": ("promotion_available" if promotion_ready else "email_verification" if not verified
@@ -111,6 +116,7 @@ def overview(request: Request, user=Depends(current_user), db: DB = Depends(get_
         "maximumSoles": 5000,
         "rates": customer_rates(),
         "balanceCents": customer_cents(w.balance_cents),
+        "recordedUsage": {"seconds": seconds, "chargedCents": customer_cents(-usage_delta)},
         "entries": [{"id": e.id, "kind": e.kind, "description": e.description,
                      "amountCents": customer_cents(e.amount_cents), "created": e.created}
                     for e in db.scalars(select(WalletEntry).where(WalletEntry.workspace_id == w.id)

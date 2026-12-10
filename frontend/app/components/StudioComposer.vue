@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ApiError } from '~/composables/useApi';
 import type { CatalogVoice } from '~/utils/voiceText';
 type Intake = Record<'goal' | 'tasks' | 'rules' | 'escalation', string> & {
   language: 'es' | 'en' | 'pt'; reviewCalendar: boolean;
@@ -29,6 +30,8 @@ const route = useRoute();
 const idea = ref(''), message = ref(''), busy = ref(false), creating = ref(false), manual = ref(false);
 const guided = computed(() => !manual.value && (creating.value || props.version === 0 || !!route.query.studioOauth));
 const proposal = ref<Proposal>(), edits = ref<Changes>({});
+const responseConflict = ref(false);
+const obsolete = computed(() => !!proposal.value && (props.version !== proposal.value.baseVersion || responseConflict.value));
 const reviewKey = 'voz.studio.review.' + props.workspace;
 watch(edits, value => {
   if (!proposal.value) return;
@@ -39,6 +42,7 @@ watch(edits, value => {
 let attempt: {key:string;id:string} | undefined;
 const abort=shallowRef<AbortController>();
 function show(value?:Proposal) {
+  responseConflict.value = false;
   if(value?.status==='pending'){
     const fields = value.changes;
     const booleans = ['calendarRead','allowMeeting','allowMail','ignoreAcknowledgements'];
@@ -131,7 +135,10 @@ async function decide(action:'apply'|'cancel') {
     }
     show(); attempt=undefined;
     message.value = action==='apply'?'Cambios guardados en el borrador.':'Propuesta descartada.';
-  } catch(e) { message.value = (e as Error).message; }
+  } catch(e) {
+    responseConflict.value = action === 'apply' && e instanceof ApiError && e.status === 409;
+    message.value = (e as Error).message;
+  }
   finally { busy.value = false; emit('locking',false); }
 }
 onMounted(() => {
@@ -191,8 +198,8 @@ const { t } = useStudioPreferences();
       <label class="field"><span>{{ t('Número de referencia para revisar la activación') }}</span><select v-model="edits.reviewNumber"><option value="">{{ t(numbers.length ? 'Sin seleccionar' : 'Sin números activos en este espacio') }}</option><option v-for="number in numbers" :key="number">{{number}}</option></select></label>
       <small>{{ t('Esta selección se guarda en el borrador. Las llamadas conservan su ruta actual.') }}</small>
     </fieldset>
-    <p v-if="version!==proposal.baseVersion" role="status">{{ t('El borrador cambió. Descarta esta propuesta y prepara otra.') }}</p>
-    <button class="button primary small" :disabled="busy || version!==proposal.baseVersion" @click="decide('apply')">{{ t('Aplicar al borrador') }}</button>
+    <p v-if="obsolete" role="status">{{ t('El borrador cambió. Descarta esta propuesta y prepara otra.') }}</p>
+    <button class="button primary small" :disabled="busy || obsolete" @click="decide('apply')">{{ t('Aplicar al borrador') }}</button>
     <button class="button outline small" :disabled="busy" @click="decide('cancel')">{{ t('Descartar') }}</button>
   </div>
   <StudioRehearsal v-if="!proposal && version > 0" :version="version" :flush="flush" :disabled="busy"/>

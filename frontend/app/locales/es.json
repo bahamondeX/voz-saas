@@ -587,5 +587,8 @@
   "Estimación de consumo no disponible para este espacio.": "Estimación de consumo no disponible para este espacio.",
   "Cobro por segundos; cargo mínimo y redondeo en incrementos de S/ 0.04 por llamada.": "Cobro por segundos; cargo mínimo y redondeo en incrementos de S/ 0.04 por llamada.",
   "Cotización del número": "Cotización del número",
-  "Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima).": "Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima)."
+  "Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima).": "Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima).",
+  "Consumo telefónico registrado": "Consumo telefónico registrado",
+  "{seconds} s · {amount}": "{seconds} s · {amount}",
+  "Movimientos no disponibles": "Movimientos no disponibles"
 }

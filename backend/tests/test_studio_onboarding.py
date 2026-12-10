@@ -90,6 +90,10 @@ def test_guided_calendar_oauth_denial_retry_and_tenant_binding(env):
 
     path = start()
     assert b.get(path + "&code=foreign").status_code == 400
+    b.cookies.set("voz_oauth", a.cookies["voz_oauth"], path="/api/v1/oauth/")
+    assert b.get(path + "&code=foreign").status_code == 403
+    assert a.get(path + "&code=used").status_code == 400
+    path = start()
     callback(path, "&error=access_denied", "denied")
     assert a.get(path + "&code=replayed").status_code == 400
     callback(start(), "", "cancelled")
@@ -106,6 +110,21 @@ def test_guided_calendar_oauth_denial_retry_and_tenant_binding(env):
         exchange.respond(200, json={
             "access_token": "opaque", "expires_in": 3600, "scope": GOOGLE_LAB_BASE_SCOPE,
         })
+        path = start()
+        workspace = a.get("/api/v1/state").json()["workspaceId"]
+        with env() as db:
+            db.add(Connection(
+                workspace_id=workspace, provider="calendar",
+                scopes="https://www.googleapis.com/auth/calendar.events",
+                tokens="existing-connection", expires=0,
+            ))
+            db.commit()
+        callback(path, "&code=parallel", "retry")
+        with env() as db:
+            row = db.scalars(select(Connection)).one()
+            assert row.tokens == "existing-connection"
+            db.delete(row)
+            db.commit()
         callback(start(), "&code=fixture", "connected")
         assert b"code_verifier=" in exchange.calls.last.request.content
 
@@ -149,5 +168,20 @@ def test_usage_estimate_uses_configured_tariff_without_wallet_entries(env, monke
     assert estimate["minutes"] == [150, 300]
     assert estimate["amountCents"] == [1200, 2400]
     assert state["balancePenCents"] == 0
+    billing = "/api/v1/billing"
+    assert client.get(billing).json()["recordedUsage"] == {"seconds": 0, "chargedCents": 0}
+    other = account("other@example.com")
+    foreign = other.get(endpoint).json()["workspaceId"]
+    workspace = state["workspaceId"]
     with env() as db:
         assert db.scalars(select(WalletEntry)).all() == []
+        db.add_all([
+            WalletEntry(id="usage-a", workspace_id=workspace, kind="usage",
+                        description="Fixture", amount_cents=-10, seconds=300),
+            WalletEntry(id="rental-a", workspace_id=workspace, kind="rental",
+                        description="Fixture", amount_cents=-50),
+            WalletEntry(id="usage-b", workspace_id=foreign, kind="usage",
+                        description="Fixture", amount_cents=-20, seconds=600),
+        ])
+        db.commit()
+    assert client.get(billing).json()["recordedUsage"] == {"seconds": 300, "chargedCents": 40}

@@ -348,7 +348,7 @@ def studio_calendar_config():
 @router.post("/oauth/calendar/availability/start")
 def studio_calendar_start(request: Request, user=Depends(current_user), db: DB = Depends(get_db)):
     workspace = workspace_for(db, user)
-    if settings().acceptance_environment:
+    if settings().restricted_calendar:
         raise HTTPException(409, "Usa el flujo de autorización del laboratorio.")
     if db.scalar(select(Connection.id).where(
         Connection.workspace_id == workspace.id, Connection.provider == "calendar",

@@ -22,6 +22,7 @@ type Estimate = {
 type Rates = { minutePen: string; meteringEnabled: boolean; billingRule: string; estimate?: Estimate | null };
 type Billing = {
   available: boolean; live: boolean; reason?: string;
+  recordedUsage?: { seconds: number; chargedCents: number };
   orders: { id: string; title: string; priceCents: number; status: string; created: number; checkoutUrl: string | null }[];
   entries: { id: string; kind: string; description: string; amountCents: number; created: number }[];
 };
@@ -584,7 +585,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
             <button class="journey-history" type="button" @click="tab='actividad'">{{ t('Historial') }}</button>
           </div>
           <div id="studio-journey-content" role="tabpanel" :aria-labelledby="'studio-journey-' + journeyTab">
-          <div v-if="journeyTab===2 && (revision > 0 || state.agentReady || activeNumber)" class="agent-decisions">
+          <div v-if="journeyTab===2" class="agent-decisions">
             <section class="card decision">
               <div><Volume2 :size="19" aria-hidden="true"/><h2>{{ t('Voz') }}</h2></div>
               <p>{{ selectedVoice?.name || (profile.voiceId ? t('Voz guardada') : t('Todavía sin voz')) }}</p>
@@ -853,6 +854,11 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
               <p v-if="service?.state==='releasing'">{{ t('La liberación del número está en confirmación.') }}</p>
               <p v-if="state.numbers.some(n=>n.status==='trial-released') && !activeNumber">{{ t('Twilio confirmó la liberación de tu número anterior.') }}</p>
               <div class="cost-row"><b>{{ t('Prueba web') }}</b><span>{{ state.previewBudget?.available ? t('Hasta {seconds} s', { seconds: state.previewBudget.maxSeconds }) : t('Cuota no disponible') }}</span></div>
+              <div class="cost-row"><b>{{ t('Consumo telefónico registrado') }}</b>
+                <span>{{ billing?.recordedUsage ? t('{seconds} s · {amount}', {
+                  seconds: billing.recordedUsage.seconds, amount: soles(billing.recordedUsage.chargedCents),
+                }) : t('No disponible') }}</span>
+              </div>
               <div class="cost-row"><b>{{ t('Tarifa configurada por minuto') }}</b><span>{{ state.rates.estimate ? minute(state.rates.minutePen) : t('No disponible') }}</span></div>
               <template v-if="state.rates.estimate">
                 <div class="cost-row"><b>{{ t('Estimado mensual de conversación') }}</b>
@@ -887,7 +893,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
           </div>
           <section class="card form-card">
             <h2>{{ t('Recargas y movimientos') }}</h2>
-            <p v-if="!visibleBillingOrders.length && !billing?.entries.length">{{ t('Todavía no hay movimientos.') }}</p>
+            <p v-if="!billing">{{ t('Movimientos no disponibles') }}</p>
+            <p v-else-if="!visibleBillingOrders.length && !billing.entries.length">{{ t('Todavía no hay movimientos.') }}</p>
             <article v-for="order in visibleBillingOrders" :key="order.id" class="number-row">
               <b>{{order.title}} · {{soles(order.priceCents)}}</b><span class="status">{{ t(paymentStatus(order.status)) }}</span>
               <a v-if="order.checkoutUrl" class="button outline small" :href="order.checkoutUrl">{{ t('Continuar pago') }}</a>
