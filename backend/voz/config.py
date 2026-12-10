@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     api_url: str = "http://localhost:8000"
     encryption_key: str = ""  # Fernet key; required when tokens or subaccounts are persisted.
     session_hours: int = 24
+    legacy_action_dispatch_paused: bool = False
     acceptance_environment: bool = False
     acceptance_calendar_id: str = ""
     acceptance_availability_only: bool = False

@@ -34,6 +34,7 @@ GOOGLE_CALENDAR_READ = {
 GOOGLE_CALENDAR_WRITE = {"https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events"}
 GOOGLE_GMAIL_SEND = {"https://www.googleapis.com/auth/gmail.send"}
 MICROSOFT_MAIL_SEND = {"Mail.Send", "https://graph.microsoft.com/Mail.Send"}
+HUBSPOT_CONTACT_WRITE = {"crm.objects.contacts.write"}
 
 
 
@@ -167,7 +168,8 @@ def calendar_target(action):
 
 
 def action_write_scope(provider):
-    return {"calendar": GOOGLE_CALENDAR_WRITE, "gmail": GOOGLE_GMAIL_SEND}.get(provider)
+    return {"calendar": GOOGLE_CALENDAR_WRITE, "gmail": GOOGLE_GMAIL_SEND,
+            "hubspot": HUBSPOT_CONTACT_WRITE}.get(provider)
 
 
 async def availability(db, w, a):
@@ -401,11 +403,28 @@ def invited(body, op, user, action, target, kind):
     raise HTTPException(409, INVITATION_REVIEW_REQUIRED)
 
 
+def require_legacy_dispatch_open():
+    if settings().legacy_action_dispatch_paused:
+        raise HTTPException(503, "El despacho está en pausa. Puedes consultar el estado de la solicitud.")
+
+
+@router.get("/api/v1/actions/{action_id}/status")
+def action_status(action_id: str, user=Depends(current_user), db: DB = Depends(get_db)):
+    return dispatch_status(action_id, user, db)
+
+
 @router.get("/api/v1/actions/{action_id}/mail-status")
 def mail_status(action_id: str, user=Depends(current_user), db: DB = Depends(get_db)):
+    return dispatch_status(action_id, user, db, mail_only=True)
+
+
+def dispatch_status(action_id, user, db, *, mail_only=False):
     w = workspace_for(db, user)
     op = db.get(Operation, action_id)
-    if not op or op.workspace_id != w.id or op.kind != "action" or json.loads(op.data).get("action") != "email":
+    if not op or op.workspace_id != w.id or op.kind != "action":
+        raise HTTPException(404, "Solicitud no encontrada.")
+    action = json.loads(op.data).get("action")
+    if action not in ({"email"} if mail_only else {"email", "contact"}):
         raise HTTPException(404, "Solicitud no encontrada.")
     status = {"approval": "pending", "executing": "uncertain", "done": "accepted", "rejected": "cancelled"}
     return {"id": action_id, "status": status.get(op.status, "uncertain")}
@@ -448,10 +467,30 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
     send_invitation = invited(body, op, user, a, target, kind)
     if a.action == "email":
         require_mail_approval(db, body, op, user, a)
-    token = await connection_token(db, w.id, a.provider,
-                                   any_scope=mail_scope(a.provider) if a.action == "email" else action_write_scope(a.provider))
-    if a.action == "email":
-        require_mail_approval(db, body, op, user, a)
+    legacy_dispatch = kind == "action" and a.action in {"email", "contact"}
+    if legacy_dispatch:
+        require_legacy_dispatch_open()
+    required_scope = mail_scope(a.provider) if a.action == "email" else action_write_scope(a.provider)
+    token = await connection_token(db, w.id, a.provider, any_scope=required_scope)
+    if legacy_dispatch:
+        # Refresh can commit and release the connection lock. Reacquire it before
+        # claiming the operation, and reject a disconnect or change in the grant.
+        grant = db.scalar(
+            select(Connection)
+            .where(Connection.workspace_id == w.id, Connection.provider == a.provider)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if not grant:
+            raise HTTPException(403, "La conexión fue retirada.")
+        tokens = unseal(grant.tokens)
+        require_any_scope(grant.scopes, required_scope)
+        require_any_scope(tokens.get("scope", grant.scopes), required_scope)
+        if tokens.get("access_token") != token:
+            raise HTTPException(409, "La conexión cambió. Revisa la solicitud.")
+        if a.action == "email":
+            require_mail_approval(db, body, op, user, a)
+        require_legacy_dispatch_open()
     if a.action == "meeting" and not (await availability(db, w, a))["available"]:
         raise HTTPException(409, "El horario ya está ocupado. No se creó la cita.")
     if a.action == "meeting":

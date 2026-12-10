@@ -52,12 +52,14 @@ def sign_in(client, email):
 
 def main():
     version = os.getenv("RELEASE_PROBE_VERSION", "calendar")
-    assert version in {"baseline", "candidate", "fallback", "calendar"}
+    assert version in {"baseline", "candidate", "fallback", "calendar", "paused"}
     receipt = Path(os.environ["RELEASE_PROBE_RECEIPT"]) if version in {"candidate", "fallback"} else None
     verify_cluster(engine, os.environ["TEST_VOZ_DISPOSABLE_PGDATA"])
     Base.metadata.create_all(engine)
     config = settings()
     assert config.secure and not config.ob_auth_enabled and not config.registration_enabled
+    if version == "paused":
+        assert config.legacy_action_dispatch_paused
     fixture_flags = [name for name, field in Settings.model_fields.items()
                      if field.annotation is bool and name.startswith("studio_") and "fixture" in name]
     assert (version == "baseline" or fixture_flags) and all(not getattr(config, flag) for flag in fixture_flags)
@@ -108,6 +110,13 @@ def main():
                                      "action": "email", "provider": provider, "title": "Correo de prueba local",
                                      "email": "synthetic@example.com", "message": "Recibo de laboratorio",
                                  })))
+        if version == "paused":
+            contact_id = str(uuid4())
+            db.add(Operation(id=contact_id, workspace_id=workspace.id, kind="action", status="approval",
+                             expires=int(time.time()) + 300, data=json.dumps({
+                                 "action": "contact", "provider": "hubspot",
+                                 "email": "synthetic@example.com", "name": "Fixture",
+                             })))
         db.commit()
 
     calls = []
@@ -201,6 +210,20 @@ def main():
                 with SessionLocal() as db:
                     held = db.get(Operation, mail_ids["microsoft"])
                     receipt.write_text(json.dumps({"id": held.id, "status": held.status, "digest": digest(held.data)}))
+            elif version == "paused":
+                revisions = {row["id"]: row["revision"] for row in client.get("/api/v1/actions").json()["actions"]}
+                for identifier in (*mail_ids.values(), contact_id):
+                    endpoint = "/api/v1/actions/" + identifier
+                    body = {"confirm": True}
+                    if identifier != contact_id:
+                        ticket = client.post(endpoint + "/mail-approval", json={**body, "revision": revisions[identifier]})
+                        assert ticket.is_success
+                        body["mailApprovalProof"] = ticket.json()["proof"]
+                    assert client.post(endpoint + "/execute", json=body).status_code == 503
+                    assert client.get(endpoint + "/status").json() == {"id": identifier, "status": "pending"}
+                assert client.delete(endpoint).is_success
+                assert client.get(endpoint + "/status").json()["status"] == "cancelled"
+                assert len(calls) == before_mail
             elif version in {"baseline", "fallback"}:
                 for identifier in mail_ids.values():
                     endpoint = "/api/v1/actions/" + identifier

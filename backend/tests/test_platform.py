@@ -1067,3 +1067,101 @@ def test_metering_cross_checks_twilio_and_deduplicates_provider_sid(env):
         assert verified.call_count == 1
         assert db.get(CallCorrelation, cid).billed_seconds == 60
     assert a.get("/api/v1/state").json()["balanceCents"] == 987
+
+
+@pytest.mark.parametrize(("provider", "scope", "target", "result"), [
+    ("gmail", "https://www.googleapis.com/auth/gmail.send", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {"id": "fixture-message"}),
+    ("microsoft", "Mail.Send", "https://graph.microsoft.com/v1.0/me/sendMail", {}),
+    ("hubspot", "crm.objects.contacts.write", "https://api.hubapi.com/crm/v3/objects/contacts", {"id": "fixture-contact"}),
+])
+def test_legacy_dispatch_pause_transition_and_revocation(env, monkeypatch, provider, scope, target, result):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from uuid import uuid4
+
+    from sqlalchemy import text
+
+    from voz import actions
+    from voz.config import Settings
+    from voz.db import Operation
+    from voz.security import seal
+
+    owner, foreign = account(), account("foreign@example.com")
+    standby = TestClient(app)
+    assert standby.post("/api/v1/auth/login", headers={"Origin": ORIGIN},
+                        json={"email": "one@example.com", "password": PASSWORD}).is_success
+    workspace = activate(env)
+    kind = "contact" if provider == "hubspot" else "email"
+    operation, cancelled, uncertain = (str(uuid4()) for _ in range(3))
+    data = json.dumps({"action": kind, "provider": provider, "email": "fixture@example.com",
+                       "name": "Fixture", "title": "Fixture", "message": "Fixture"})
+    expiry = int(time.time()) + 3600
+
+    def attach_grant(db):
+        db.add(Connection(workspace_id=workspace, provider=provider, scopes=scope,
+                          expires=expiry, tokens=seal({"access_token": "fixture"})))
+
+    with env() as db:
+        attach_grant(db)
+        for identifier, status in ((operation, "approval"), (cancelled, "approval"), (uncertain, "executing")):
+            db.add(Operation(id=identifier, workspace_id=workspace, kind="action",
+                             status=status, expires=expiry, data=data))
+        db.commit()
+    path = "/api/v1/actions/"
+    endpoint = path + operation + "/execute"
+    approved = mail_approval(owner, operation) if kind == "email" else {"confirm": True}
+    reached, proceed = Event(), Event()
+    original = actions.connection_token
+
+    async def handoff(db, *args, **kwargs):
+        token = await original(db, *args, **kwargs)
+        db.commit()  # Reproduce the lock release after a credential refresh.
+        assert db.scalar(text("select pg_backend_pid()"))
+        reached.set()
+        assert proceed.wait(8)
+        return token
+
+    monkeypatch.setenv("LEGACY_ACTION_DISPATCH_PAUSED", "true")
+    assert Settings(_env_file=None).legacy_action_dispatch_paused
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        dispatch = upstream.post(target).respond(200, json=result)
+        with monkeypatch.context() as patch, ThreadPoolExecutor() as pool:
+            patch.setattr(actions, "connection_token", handoff)
+            pending = pool.submit(owner.post, endpoint, json=approved, headers=headers(owner))
+            try:
+                assert reached.wait(8)
+                patch.setattr(settings(), "legacy_action_dispatch_paused", True)
+                assert standby.get("/health").is_success
+                assert standby.post(endpoint, json=approved, headers=headers(standby)).status_code == 503
+                assert standby.get(path + operation + "/status").json()["status"] == "pending"
+                assert standby.get(path + uncertain + "/status").json()["status"] == "uncertain"
+                assert foreign.get(path + uncertain + "/status").status_code == 404
+                assert standby.post(path + uncertain + "/execute", json={"confirm": True},
+                                    headers=headers(standby)).status_code == 409
+                assert standby.delete(path + cancelled, headers=headers(standby)).is_success
+                assert standby.get(path + cancelled + "/status").json()["status"] == "cancelled"
+            finally:
+                proceed.set()
+            assert pending.result().status_code == 503
+        assert not dispatch.called
+
+        reached.clear()
+        proceed.clear()
+        with monkeypatch.context() as patch, ThreadPoolExecutor() as pool:
+            patch.setattr(actions, "connection_token", handoff)
+            pending = pool.submit(owner.post, endpoint, json=approved, headers=headers(owner))
+            try:
+                assert reached.wait(8)
+                assert standby.delete(f"/api/v1/connections/{provider}", headers=headers(standby)).is_success
+            finally:
+                proceed.set()
+            assert pending.result().status_code == 403
+        assert not dispatch.called
+        with env() as db:
+            attach_grant(db)
+            db.commit()
+        approved = mail_approval(owner, operation) if kind == "email" else {"confirm": True}
+        assert owner.post(endpoint, json=approved, headers=headers(owner)).is_success
+        assert standby.get(path + operation + "/status").json()["status"] == "accepted"
+        assert standby.post(endpoint, json=approved, headers=headers(standby)).is_success
+        assert dispatch.call_count == 1
