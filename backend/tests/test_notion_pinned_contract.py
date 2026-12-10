@@ -273,3 +273,36 @@ def test_existing_schema_and_legacy_notion_rows_survive_idempotent_initializatio
         assert client.post(f"{API}/pages/{page_id}/notes", headers=headers(client),
                            json={"text": note, "confirm": True, "requestId": request_id}).json() == {"ok": True}
         assert blocks.call_count == 1
+
+
+@pytest.mark.parametrize("changed", ["page", "grant"])
+def test_append_note_rechecks_selection_and_connection_before_claim(installation, env, monkeypatch, changed):
+    owner, workspace = installation
+    foreign = account("other-notion-space@example.com")
+    page_id, operation = (str(uuid4()) for _ in range(2))
+    path = f"{API}/pages/{page_id}/notes"
+    payload = {"text": "Nota ficticia de revisión", "confirm": True, "requestId": operation}
+    with respx.mock(base_url=notion.ORIGIN, assert_all_mocked=True, assert_all_called=False) as mocked:
+        mocked.get(f"pages/{page_id}").respond(json=page(page_id, "Caso de prueba"))
+        assert owner.post(path, headers=headers(owner), json=payload).status_code == 404
+        assert select_page(owner, page_id).is_success
+        assert foreign.post(path, headers=headers(foreign), json=payload).status_code == 404
+        assert owner.post(path, headers=headers(owner), json={**payload, "confirm": "true"}).status_code == 422
+        read = notion.active_tokens
+
+        async def grant_has_changed(db, workspace_id):
+            tokens = await read(db, workspace_id)
+            with env() as concurrent:
+                if changed == "page":
+                    concurrent.delete(concurrent.get(AppResource, (workspace, "notion", page_id)))
+                else:
+                    connection = notion.connection(concurrent, workspace)
+                    notion.write_tokens(connection, {"access_token": "replaced-fixture"})
+                concurrent.commit()
+            return tokens
+
+        monkeypatch.setattr(notion, "active_tokens", grant_has_changed)
+        assert owner.post(path, headers=headers(owner), json=payload).status_code == 409
+        assert [call.request.method for call in mocked.calls] == ["GET"]
+        with env() as db:
+            assert db.get(Operation, f"{workspace}:notion:{operation}") is None

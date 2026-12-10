@@ -9,7 +9,7 @@ import httpx
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
@@ -31,7 +31,7 @@ def configured():
 
 def connection(db, wid, lock=False):
     q = select(Connection).where(Connection.workspace_id == wid, Connection.provider == "notion")
-    return db.scalar(q.with_for_update() if lock else q)
+    return db.scalar(q.with_for_update().execution_options(populate_existing=True) if lock else q)
 
 
 async def request_notion(method, endpoint, *, tokens=None, payload=None, params=None):
@@ -281,7 +281,7 @@ async def read_page(page_id: UUID, cursor: str = Query("", max_length=8192),
 class AppendNote(BaseModel):
     requestId: UUID
     text: str = Field(min_length=1, max_length=1800)
-    confirm: bool
+    confirm: StrictBool
 
 
 @router.post("/pages/{page_id}/notes")
@@ -299,6 +299,15 @@ async def append_note(page_id: UUID, body: AppendNote, user=Depends(current_user
         raise HTTPException(409, "La nota ya se procesó o requiere conciliación en Notion.")
     throttle(db, "notion-write:" + w.id, 10, 300)
     tokens = await active_tokens(db, w.id)
+    installed = connection(db, w.id, lock=True)
+    if (not installed or installed.id != tokens["connection_id"]
+            or unseal(installed.tokens)["access_token"] != tokens["access_token"]):
+        raise HTTPException(409, "La conexión de Notion cambió antes de confirmar.")
+    picked = db.scalar(select(AppResource).where(
+        AppResource.workspace_id == w.id, AppResource.app == "notion", AppResource.resource_id == str(page_id),
+    ).with_for_update())
+    if picked is None:
+        raise HTTPException(409, "La selección de Notion cambió antes de confirmar.")
     op = Operation(id=key, workspace_id=w.id, kind="notion-note", data=data)
     db.add(op)
     try:
