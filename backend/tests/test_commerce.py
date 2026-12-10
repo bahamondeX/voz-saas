@@ -820,3 +820,89 @@ def test_settings_resource_pagination_preserves_collection(dbfx, params, collect
         first.respond(json={"value": [], "@odata.nextLink": alternate})
         assert client.get(url, params=params).status_code == 409
         assert not expanded_page.called and next_page.call_count == 1
+
+
+@pytest.mark.parametrize("tool", ["availability", "contact_find"])
+def test_voice_read_from_published_recipe_with_revocation(dbfx, tool):
+    from voz.db import CommerceRecipe
+
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    client, workspace, recipe, conn = setup(dbfx)
+    make_published(factory, recipe, workspace)
+    other = account("other-voice@example.com")
+    target = activate(factory, "other-voice@example.com")
+    dates = datetime.now(LIMA) + timedelta(days=1)
+    if tool == "availability":
+        subpath = tool
+        body = {"start": dates.isoformat(), "end": (dates + timedelta(minutes=30)).isoformat()}
+        endpoint = "/me/calendars/calendar/calendarView"
+        payload = {"value": [{"id": "internal", "showAs": "busy", "subject": "private"}]}
+        expected = {"availability": {"available": False}}
+        allowed_scope = "Calendars.ReadBasic"
+    else:
+        subpath = "contacts/" + tool
+        body = {"email": "selected@example.com"}
+        endpoint = "/me/contacts"
+        payload = {"value": [{"id": "fixture-contact", "displayName": "Fixture",
+                              "emailAddresses": [{"address": "selected@example.com"}], "notes": "private"}]}
+        expected = {"contacts": [{"id": "fixture-contact", "name": "Fixture"}]}
+        allowed_scope = "Contacts.Read"
+    with factory() as db:
+        row = db.get(CommerceRecipe, recipe)
+        config = json.loads(row.config)
+        config["voice_tools"] = [tool]
+        row.config = json.dumps(config)
+        db.get(MicrosoftAccount, conn).scopes = allowed_scope
+        db.commit()
+    identity = {"agent_id": "agent-one", "conversation_id": "conv_read_exact"}
+    credential = {"X-VOZ-Tool-Key": "voice-test"}
+    route = f"/agent-tools/{workspace}/commercial/"
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        provider = upstream.get(GRAPH + endpoint).respond(json=payload)
+        assert other.post(f"/agent-tools/{target}/commercial/{subpath}", json={**identity, **body},
+                          headers=credential).status_code == 401
+        assert client.post(route + subpath, json={**identity, **body, "calendar": "foreign"},
+                           headers=credential).status_code == 422
+        assert not upstream.calls
+
+        async def read_then_tick(saver, conversation, *, revoked=False):
+            request = asyncio.create_task(asyncio.to_thread(
+                client.post, route + subpath,
+                json={**identity, **body, "conversation_id": conversation}, headers=credential,
+            ))
+            try:
+                async with asyncio.timeout(2):
+                    while True:
+                        with factory() as db:
+                            row = db.query(CommerceJob).filter_by(call_id=conversation).one_or_none()
+                        if row:
+                            break
+                        await asyncio.sleep(0.02)
+                if revoked:
+                    with factory() as db:
+                        db.get(MicrosoftAccount, conn).scopes = ""
+                        db.commit()
+                assert await tick(saver, factory)
+            finally:
+                response = await request
+            assert response.status_code == 200, response.text
+            return response.json(), row.id
+
+        async def scenario():
+            async with saver_for(dbfx) as saver:
+                result, job = await read_then_tick(saver, identity["conversation_id"])
+                assert result == {"job_id": job, "status": "done", **expected}
+                assert provider.call_count == 1
+                if tool == "contact_find":
+                    assert provider.calls.last.request.url.params["$filter"] == (
+                        "emailAddresses/any(a:a/address eq 'selected@example.com')"
+                    )
+                wrong_call = {**identity, "conversation_id": "conv_other", "job_id": job}
+                assert client.post(route + "status", json=wrong_call, headers=credential).status_code == 404
+                revoked, rejected = await read_then_tick(saver, "conv_revoked_access", revoked=True)
+                assert revoked == {"job_id": rejected, "status": "failed"}
+                assert provider.call_count == 1
+
+        asyncio.run(scenario())

@@ -5,8 +5,8 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 15 | 15 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 5 | 5 | 0 | 3 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 30 | 30 | 4 | 0 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 7 | 7 | 0 | 5 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -35,9 +35,9 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | calendly | configuration | prepare · Cita del caso · Ofrecer la reprogramación como alternativa a la reserva | lab |  | Lab CRM · prepare |
 | calendly | configuration | prepare · Horario del tipo de evento consultado · Proponer una reserva en el horario disponible | lab |  | Lab CRM · prepare |
 | calendly | configuration | read | lab |  | Lab CRM · read |
-| commerce | voice | availability | registered |  | Voz comercial · availability |
+| commerce | voice | availability | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · availability |
 | commerce | voice | contact_create | registered |  | Voz comercial · contact_create |
-| commerce | voice | contact_find | registered |  | Voz comercial · contact_find |
+| commerce | voice | contact_find | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · contact_find |
 | commerce | voice | lead | registered |  | Voz comercial · lead |
 | commerce | voice | mail | registered |  | Voz comercial · mail |
 | commerce | voice | meeting_cancel | registered |  | Voz comercial · meeting_cancel |
@@ -53,10 +53,10 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | excel | configuration | list-tables-columns | registered |  | Graph comercial · list-tables-columns |
 | freshdesk | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | freshdesk | composer-assignment | read | assignment |  | Asignación Composer · read |
-| freshdesk | configuration | prepare · Clasificación · Asignar la categoría Consulta de laboratorio | lab |  | Lab CRM · prepare |
-| freshdesk | configuration | prepare · Equipo · Proponer la asignación al equipo de soporte de laboratorio | lab |  | Lab CRM · prepare |
-| freshdesk | configuration | prepare · Nuevo ticket · Proponer un ticket de seguimiento del caso | lab |  | Lab CRM · prepare |
-| freshdesk | configuration | read | lab |  | Lab CRM · read |
+| freshdesk | configuration | prepare · Clasificación · Asignar la categoría Consulta de laboratorio | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| freshdesk | configuration | prepare · Equipo · Proponer la asignación al equipo de soporte de laboratorio | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| freshdesk | configuration | prepare · Nuevo ticket · Proponer un ticket de seguimiento del caso | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| freshdesk | configuration | read | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · read |
 | gmail | composer | attach-fixture | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · attach-fixture |
 | gmail | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/reviews/{operation}; Fixture Composer · POST /gmail/reviews; Fixture Composer · POST /gmail/reviews/{operation}/cancel; Fixture Composer · POST /gmail/reviews/{operation}/confirm |
 | gmail | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/recipients |
@@ -117,9 +117,9 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | hubspot | voice | contact | registered |  | Voz /request · contact |
 | intercom | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | intercom | composer-assignment | read | assignment |  | Asignación Composer · read |
-| intercom | configuration | prepare · Derivación · Proponer la transferencia de la conversación a soporte de segundo nivel | lab |  | Lab CRM · prepare |
-| intercom | configuration | prepare · Nota interna · Resumir el caso para el equipo de soporte | lab |  | Lab CRM · prepare |
-| intercom | configuration | read | lab |  | Lab CRM · read |
+| intercom | configuration | prepare · Derivación · Proponer la transferencia de la conversación a soporte de segundo nivel | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| intercom | configuration | prepare · Nota interna · Resumir el caso para el equipo de soporte | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| intercom | configuration | read | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · read |
 | linear | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | linear | composer-assignment | read | assignment |  | Asignación Composer · read |
 | linear | configuration | prepare · Equipo del caso · Revisar las coincidencias y escalar la incidencia existente | lab |  | Lab CRM · prepare |
@@ -147,16 +147,16 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | outlook-calendar | configuration | list-calendars | registered | contract · test_commerce.py, postgres · test_commerce.py | Graph comercial · list-calendars |
 | pipedrive | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | pipedrive | composer-assignment | read | assignment |  | Asignación Composer · read |
-| pipedrive | configuration | prepare · Negocio relacionado · Proponer el movimiento a cualificación tras verificar su vinculación | lab |  | Lab CRM · prepare |
-| pipedrive | configuration | prepare · Nuevo prospecto · Proponer el alta de un prospecto de seguimiento, sujeto a comprobación de duplicados | lab |  | Lab CRM · prepare |
-| pipedrive | configuration | prepare · Siguiente actividad · Programar una revisión comercial del prospecto | lab |  | Lab CRM · prepare |
-| pipedrive | configuration | read | lab |  | Lab CRM · read |
+| pipedrive | configuration | prepare · Negocio relacionado · Proponer el movimiento a cualificación tras verificar su vinculación | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| pipedrive | configuration | prepare · Nuevo prospecto · Proponer el alta de un prospecto de seguimiento, sujeto a comprobación de duplicados | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| pipedrive | configuration | prepare · Siguiente actividad · Programar una revisión comercial del prospecto | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| pipedrive | configuration | read | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · read |
 | quickbooks-online | configuration | prepare · Factura del caso · Preparar el seguimiento del saldo consultado para revisión por cobranza | lab |  | Lab CRM · prepare |
 | quickbooks-online | configuration | read | lab |  | Lab CRM · read |
-| salesforce | configuration | prepare · Nota interna · Registrar la revisión comercial del caso | lab |  | Lab CRM · prepare |
-| salesforce | configuration | prepare · Oportunidad · Proponer la etapa de cualificación | lab |  | Lab CRM · prepare |
-| salesforce | configuration | prepare · Tarea de cuenta · Revisar requisitos con el cliente | lab |  | Lab CRM · prepare |
-| salesforce | configuration | read | lab |  | Lab CRM · read |
+| salesforce | configuration | prepare · Nota interna · Registrar la revisión comercial del caso | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| salesforce | configuration | prepare · Oportunidad · Proponer la etapa de cualificación | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| salesforce | configuration | prepare · Tarea de cuenta · Revisar requisitos con el cliente | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
+| salesforce | configuration | read | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · read |
 | servicedesk | composer-assignment | create_ticket | assignment |  | Asignación Composer · create_ticket |
 | servicedesk | composer-assignment | get_ticket_status | assignment |  | Asignación Composer · get_ticket_status |
 | servicedesk | voice | create_ticket | registered | contract · test_servicedesk.py, postgres · test_servicedesk.py, synthetic-voice · test_servicedesk.py | Voz en Preview · create_ticket |

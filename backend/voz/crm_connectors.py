@@ -121,6 +121,8 @@ async def pipedrive(client, g: Pipedrive, ref):
         params={"term": ref, "fields": "title", "exact_match": "true", "limit": 2},
     )
     require(data.get("success") is True)
+    pagination = data.get("additional_data") or {}
+    require(not pagination.get("next_cursor"))
     items = data["data"]["items"]
     require(isinstance(items, list) and len(items) == 1)
     item = items[0]["item"]

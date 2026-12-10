@@ -83,11 +83,18 @@ def test_authenticated_drafts_and_second_workspace(env, provider):
         assert send.call_count == 0
 
 
-@pytest.mark.parametrize("provider", ("Salesforce", "Pipedrive", "Intercom", "Freshdesk"))
-@pytest.mark.parametrize("valid", [True, False])
-def test_scoped_provider_contract(env, provider, valid):
-    owner = account()
-    setup_lab(owner, provider)
+@pytest.mark.parametrize(("provider", "scenario"), [
+    (provider, scenario)
+    for provider in ("Salesforce", "Pipedrive", "Intercom", "Freshdesk")
+    for scenario in ("ready", "wrong-resource", "revoked", "changed-destination", "rotated")
+] + [("Pipedrive", "partial-page"), ("Pipedrive", "ambiguous")])
+def test_scoped_provider_contract(env, provider, scenario):
+    with env() as db:
+        if db.get_bind().dialect.name != "postgresql":
+            pytest.skip("Requires disposable PostgreSQL.")
+    owner, foreign = account(), account("outside-config@example.com")
+    config = setup_lab(owner, provider)
+    valid = scenario != "wrong-resource"
     with respx.mock(assert_all_called=True) as mock:
         if provider == "Salesforce":
             mock.get(SF + "Organization/" + ORG).respond(
@@ -98,11 +105,12 @@ def test_scoped_provider_contract(env, provider, valid):
                 json={"Id": OPP, "AccountId": ACCOUNT if valid else "foreign", "Name": REF, "IsClosed": False}
             )
         elif provider == "Pipedrive":
-            item = {"item": {"id": LEAD, "type": "lead", "title": REF}}
+            item = {"item": {"id": LEAD if valid else str(UUID(int=2)), "type": "lead", "title": REF}}
             mock.get(
                 "https://voz-lab.pipedrive.com/api/v2/leads/search",
                 params={"term": REF, "fields": "title", "exact_match": "true", "limit": 2},
-            ).respond(json={"success": True, "data": {"items": [item] if valid else [item, item]}})
+            ).respond(json={"success": True, "data": {"items": [item, item] if scenario == "ambiguous" else [item]},
+                            "additional_data": {"next_cursor": "do-not-follow"} if scenario == "partial-page" else {}})
         elif provider == "Intercom":
             mock.get("https://api.intercom.io/contacts/" + CONTACT).respond(
                 json={"type": "contact", "id": CONTACT, "external_id": REF, "workspace_id": "vozlab123"}
@@ -119,10 +127,40 @@ def test_scoped_provider_contract(env, provider, valid):
             mock.get("https://voz-lab.freshdesk.com/api/v2/tickets/47").respond(
                 json={"id": 47, "subject": REF, "status": 2 if valid else 5, "description": "private content"}
             )
+        assert read(foreign, provider, "sandbox").status_code == 409
+        assert not mock.calls
         r = read(owner, provider, "sandbox")
-        assert (r.json()["status"] == "done") == valid
-        assert "private content" not in r.text and "lab-fixture" not in r.text
+        result = r.json()
+        assert (result["status"] == "done") == (valid and scenario not in {"partial-page", "ambiguous"})
+        assert set(result) == {"id", "status", "provider", "mode", "case", "origin", "outcome"}
+        assert all(secret not in r.text for secret in ("private content", "lab-fixture", "do-not-follow", CONTACT, LEAD))
         assert all(call.request.method == "GET" for call in mock.calls)
+        count = len(mock.calls)
+        assert prepare(foreign, result["id"]).status_code == 409
+        if scenario in {"wrong-resource", "partial-page", "ambiguous"}:
+            assert prepare(owner, result["id"]).status_code == 409
+        else:
+            draft = prepare(owner, result["id"])
+            assert draft.status_code == 201
+            body = draft.json()
+            assert body["origin"] == "Borrador local" and body["sent"] is body["executed"] is False
+            assert body["read_outcome"] == result["outcome"] and len(body["changes"]) == len(CHANGES[provider])
+            assert prepare(owner, result["id"]).json() == body
+            assert owner.post(BASE + "/" + body["id"] + "/execute", headers=headers(owner)).status_code in {404, 405}
+            if scenario == "revoked":
+                del config[provider.lower()]
+            elif scenario == "changed-destination":
+                field, value = {
+                    "Salesforce": ("account", "001000000000002"), "Pipedrive": ("lead", str(UUID(int=2))),
+                    "Intercom": ("conversation", "46"), "Freshdesk": ("ticket", 48),
+                }[provider]
+                config[provider.lower()][field] = value
+            elif scenario == "rotated":
+                config[provider.lower()]["token"] = "replacement-synthetic-grant"
+            if scenario != "ready":
+                settings().acceptance_crm_json = SecretStr(json.dumps(config))
+                assert prepare(owner, result["id"]).status_code == 409
+        assert len(mock.calls) == count
 
 
 def test_rejects_destination_changes_input_and_expiry(env):

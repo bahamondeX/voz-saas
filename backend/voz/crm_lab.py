@@ -23,6 +23,7 @@ from .security import current_user, digest
 router = APIRouter(prefix="/api/v1/studio/crm-lab")
 READ = "voz-crm-read"
 DRAFT = "voz-crm-draft"
+BOUND_CRM = {"Salesforce", "Pipedrive", "Intercom", "Freshdesk"}
 CHANGES = {
     **{key: value for batch in CATALOG_BATCHES for key, value in batch.CHANGES.items()},
     "Salesforce": [
@@ -72,6 +73,7 @@ def scope(db: Session = Depends(get_db), user=Depends(current_user)):
 def public(row):
     data = json.loads(row.data)
     data.pop("notion_grant", None)
+    data.pop("resource_grant", None)
     return {"id": row.id, "status": row.status, **data}
 
 
@@ -80,6 +82,16 @@ def notion_grant(lab):
     if grant is None:
         return None
     return digest(f"{grant.parent}/{grant.page}/{sorted(grant.scopes)}/{grant.token.get_secret_value()}")
+
+
+def resource_grant(lab, provider):
+    grant = getattr(lab, provider.lower())
+    if grant is None:
+        return None
+    binding = grant.model_dump(mode="json", exclude={"token", "scopes"})
+    binding["scopes"] = sorted(grant.scopes)
+    binding["credential"] = digest(grant.token.get_secret_value())
+    return digest(json.dumps(binding, sort_keys=True))
 
 
 @router.post("/read", status_code=201)
@@ -120,6 +132,8 @@ async def read(body: Query, lab=Depends(scope), db: Session = Depends(get_db)):
                 "case": lab.reference,
                 "origin": origin,
                 "outcome": outcome,
+                **({"resource_grant": resource_grant(lab, body.provider)}
+                   if body.mode == "sandbox" and body.provider in BOUND_CRM else {}),
                 **({"notion_grant": notion_grant(lab)} if body.provider == "Notion" and body.mode == "sandbox" else {}),
             }
         ),
@@ -145,6 +159,10 @@ def prepare(source_id: str, lab=Depends(scope), db: Session = Depends(get_db)):
         current = notion_grant(lab)
         if not current or current != data.get("notion_grant"):
             raise HTTPException(409, "La página o el permiso de Notion cambió. Vuelve a consultar el caso.")
+    if data["mode"] == "sandbox" and data["provider"] in BOUND_CRM:
+        current = resource_grant(lab, data["provider"])
+        if not current or current != data.get("resource_grant"):
+            raise HTTPException(409, "Cambió el recurso o su permiso. Vuelve a consultar el caso.")
     key = row.id + ":draft"
     if draft := db.get(Operation, key):
         return public(draft)

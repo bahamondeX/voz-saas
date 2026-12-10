@@ -133,6 +133,10 @@ def witness(key, state):
         found.update(postgres="Suite PG de fixtures", browser="scripts/check-studio-onboarding.py")
     if surface == "composer" and (connector, operation) in WIRE:
         found.update(contract="Prueba de solicitud HTTP interceptada", postgres="Suite PG de fixtures")
+    if (surface == "configuration" and connector in {"salesforce", "pipedrive", "intercom", "freshdesk"}
+            and (operation == "read" or operation.startswith("prepare · "))):
+        source = "test_crm_lab.py::test_scoped_provider_contract"
+        found.update(contract=source, postgres=source)
     if key == ("notion", "configuration", "append-note"):
         found.update(contract="test_notion_pinned_contract.py", postgres="test_notion_pinned_contract.py")
     if key[:2] == ("notion", "configuration") and operation in {"search", "read"}:
@@ -151,6 +155,9 @@ def witness(key, state):
         found.update(contract="test_studio.py", postgres="test_studio.py")
         if operation == "approve-event":
             found["browser"] = "scripts/check-studio-onboarding.py"
+    if key[:2] == ("commerce", "voice") and operation in {"availability", "contact_find"}:
+        source = "test_commerce.py::test_voice_read_from_published_recipe_with_revocation"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("google-calendar", "voice", "meeting"):
         found.update(contract="test_studio.py", postgres="test_studio.py")
     if key == ("outlook-calendar", "configuration", "list-calendars"):

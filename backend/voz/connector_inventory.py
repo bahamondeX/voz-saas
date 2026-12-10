@@ -260,10 +260,15 @@ def evidence(row):
         if operation == "approve-event":
             return "PostgreSQL y Chromium; compatibilidad antigua y comprobante nuevo sin egress"
         return "PostgreSQL y contrato interceptado de Calendar"
+    if (surface == "Lab CRM" and connector in {"salesforce", "pipedrive", "intercom", "freshdesk"}
+            and operation in {"read", "prepare"}):
+        return "PostgreSQL y HTTP interceptado; recurso fijado, grant vigente, borrador local"
     if (connector, surface, operation) == ("notion", "Lab CRM", "read"):
         return "PostgreSQL; HTTP 2026-03-11 interceptado, hasta cuatro lotes directos y cita ligada al grant"
     if (connector, surface, operation) == ("outlook-calendar", "Graph comercial", "list-calendars"):
         return "PostgreSQL; respuesta de Graph y renovación de Entra interceptadas"
+    if connector == "commerce" and surface == "Voz comercial" and operation in {"availability", "contact_find"}:
+        return "PostgreSQL y voz sintética; receta publicada, lectura exacta y revocación sin tráfico"
     if connector == "calendar" and surface == "Voz /request":
         return "PostgreSQL; política publicada, FreeBusy y solicitud de aprobación probados"
     if surface == "Contrato fixture Google":
