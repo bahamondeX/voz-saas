@@ -17,6 +17,7 @@ from langsmith import tracing_context
 from sqlalchemy import text
 
 from . import commerce_actions as action
+from .commerce_mail import approved_message
 from .commerce_models import RecipeConfig
 from .commerce_queue import (
     ACTIONS,
@@ -191,24 +192,22 @@ class Runner:
             interrupt({"type": "owner_approval"})
         return {}
 
-    @property
-    def subject(self):
-        subject = self.body.subject if self.body.kind == "mail" else self.cfg.mail_subject
-        return f"{subject} [VOZ-{self.id}]"
-
-    async def reconcile_mail(self, graph):
+    async def reconcile_mail(self, graph, message):
         rows = await graph.collection(
             "/me/mailFolders/sentitems/messages",
             {
-                "$filter": f"subject eq '{action.literal(self.subject)}'",
-                "$select": "id,internetMessageHeaders,toRecipients,subject",
+                "$filter": f"subject eq '{action.literal(message['subject'])}'",
+                "$select": "id,internetMessageHeaders,toRecipients,ccRecipients,bccRecipients,subject",
                 "$top": 10,
             },
         )
+        expected = [item["emailAddress"]["address"].casefold() for item in message["toRecipients"]]
         for row in rows:
             headers = {h["name"].lower(): h["value"] for h in row.get("internetMessageHeaders", [])}
-            recipients = [r["emailAddress"]["address"].lower() for r in row.get("toRecipients", [])]
-            if headers.get("x-voz-action") == self.id and recipients == [str(self.body.email).lower()]:
+            recipients = [r["emailAddress"]["address"].casefold() for r in row.get("toRecipients", [])]
+            if (headers.get("x-voz-action") == self.id and recipients == expected
+                    and row.get("subject") == message["subject"]
+                    and not row.get("ccRecipients") and not row.get("bccRecipients")):
                 self.save(clear_effect=True, mail={"status": "confirmed", "reference": self.id})
                 return
         raise GraphError("envio_pendiente_verificacion", retry=15)
@@ -216,35 +215,15 @@ class Runner:
     async def send(self, _state):
         if "mail" in self.result:
             return {}
-        if not self.job().approved_by:
-            raise GraphError("aprobacion_requerida")
+        job = self.job()
+        pending = job.effect
+        approved_message(self.db, job, self.recipe)
         self.db.commit()
-        graph = await self.graph("Mail.Send", "Mail.Read")
-        pending = self.job().effect
+        graph = await self.graph(*(("Mail.Read",) if pending else ("Mail.Send", "Mail.Read")))
+        job = self.job()
+        message = approved_message(self.db, job, self.recipe)
         self.db.commit()
         if not pending:
-            standalone = self.body.kind == "mail"
-            original = str(self.body.document_job) if standalone else self.id
-            parts = self.body.formats if standalone else {"docx", "pdf"}
-            mime_types = {"docx": action.DOCX, "pdf": action.PDF}
-            message = {
-                "subject": self.subject,
-                "body": {
-                    "contentType": "Text",
-                    "content": self.body.message if standalone else self.cfg.mail_body,
-                },
-                "toRecipients": [{"emailAddress": {"address": str(self.body.email)}}],
-                "internetMessageHeaders": [{"name": "x-voz-action", "value": self.id}],
-                "attachments": [
-                    {
-                        "@odata.type": "#microsoft.graph.fileAttachment",
-                        "name": f"VOZ-{original}.{ext}",
-                        "contentType": mime_types[ext],
-                        "contentBytes": self.document_bytes(ext, original),
-                    }
-                    for ext in sorted(parts)
-                ],
-            }
             self.mark_effect("enviar_correo")
             try:
                 await graph.request("POST", "/me/sendMail", payload={"message": message}, write=True)
@@ -253,7 +232,7 @@ class Runner:
                     raise
         elif pending != "enviar_correo":
             raise GraphError("efecto_incierto", uncertain=True)
-        await self.reconcile_mail(graph)
+        await self.reconcile_mail(graph, message)
         return {}
 
     async def append_lead(self, name, email, reason, *, key=None):

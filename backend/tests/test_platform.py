@@ -312,6 +312,14 @@ def test_agent_provisioning_keeps_tool_credentials_server_side(env):
     assert "secret-scoped" not in a.get("/api/v1/state").text
 
 
+def mail_approval(client, action_id):
+    review = next(action for action in client.get("/api/v1/actions").json()["actions"] if action["id"] == action_id)
+    response = client.post(f"/api/v1/actions/{action_id}/mail-approval", headers=headers(client),
+                           json={"confirm": True, "revision": review["revision"]})
+    assert response.is_success, response.text
+    return {"confirm": True, "mailApprovalProof": response.json()["proof"]}
+
+
 @respx.mock
 def test_agent_only_drafts_owner_approves_email(env, monkeypatch):
     from voz.db import Connection, ToolCredential
@@ -360,16 +368,18 @@ def test_agent_only_drafts_owner_approves_email(env, monkeypatch):
     assert len(actions) == 1
     action_id = actions[0]["id"]
     endpoint = "/api/v1/actions/" + action_id + "/execute"
+    assert a.post(endpoint, json={"confirm": True}, headers=headers(a)).status_code == 409
+    approved = mail_approval(a, action_id)
     with monkeypatch.context() as readonly:
         readonly.setattr(settings(), "acceptance_gmail_readonly", True)
         assert a.post(path, json=message, headers={"X-VOZ-Tool-Key": "scoped-tool-token"}).status_code == 403
-        assert a.post(endpoint, json={"confirm": True}, headers=headers(a)).status_code == 403
+        assert a.post(endpoint, json=approved, headers=headers(a)).status_code == 403
         assert not respx.calls
     with env() as db:
         connection = db.query(Connection).filter_by(workspace_id=wid, provider="gmail").one()
         connection.tokens = seal({"access_token": "read-only-fixture", "scope": "https://www.googleapis.com/auth/gmail.readonly"})
         db.commit()
-    assert a.post(endpoint, json={"confirm": True}, headers=headers(a)).status_code == 403
+    assert a.post(endpoint, json=approved, headers=headers(a)).status_code == 403
     assert not respx.calls
     with env() as db:
         connection = db.query(Connection).filter_by(workspace_id=wid, provider="gmail").one()
@@ -379,9 +389,12 @@ def test_agent_only_drafts_owner_approves_email(env, monkeypatch):
     send = respx.post("https://gmail.googleapis.com/gmail/v1/users/me/messages/send").mock(
         return_value=httpx.Response(200, json={"id": "sent"})
     )
+    assert a.post(endpoint, json=approved, headers=headers(a)).status_code == 409
+    approved = mail_approval(a, action_id)
     for _ in range(2):
-        assert a.post(endpoint, json={"confirm": True}, headers=headers(a)).status_code == 200
+        assert a.post(endpoint, json=approved, headers=headers(a)).status_code == 200
     assert send.call_count == 1
+    assert a.get(endpoint.removesuffix("/execute") + "/mail-status").json()["status"] == "accepted"
     assert a.get("/api/v1/actions").json()["actions"] == []
 
 

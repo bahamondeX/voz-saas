@@ -29,6 +29,11 @@ type Job = {
   };
   has_docx: boolean; has_pdf: boolean; reconcilable: boolean;
 };
+type MailReview = {
+  recipient: string; subject: string; body: string; proof: string;
+  attachments: {name: string; mime: string; size: number; sha256: string}[];
+};
+const mailReview = ref<{job: string; review: MailReview}>();
 type State = { enabled: boolean; blocked_reason?: string; accounts: Account[]; recipes: Recipe[]; active_recipe?: string; agent_ready: boolean };
 
 const tools = [
@@ -299,9 +304,20 @@ async function createJob() {
   await refresh(); notice.value = 'Ejecución registrada.';
 }
 
+function reviewMail(job: Job) {
+  return run(async () => {
+    mailReview.value = undefined;
+    const review = await api<MailReview>('commerce/jobs/' + job.id + '/mail-review');
+    mailReview.value = {job: job.id, review};
+  });
+}
+
 function decide(job: Job, decision: string) {
   return run(async () => {
-    await api('commerce/jobs/' + job.id + '/decision', { body: { decision } });
+    const review = mailReview.value;
+    const proof = decision === 'approve' && review?.job === job.id ? review.review.proof : undefined;
+    await api('commerce/jobs/' + job.id + '/decision', { body: { decision, ...(proof ? {mailProof: proof} : {}) } });
+    if (review?.job === job.id) mailReview.value = undefined;
     await refresh();
   });
 }
@@ -630,11 +646,26 @@ onBeforeUnmount(() => clearInterval(polling.value));
             <a v-if="job.has_docx" class="button outline small" :href="'/api/v1/commerce/jobs/' + job.id + '/document?format=docx'">Descargar DOCX</a>
             <a v-if="job.has_pdf" class="button outline small" :href="'/api/v1/commerce/jobs/' + job.id + '/document?format=pdf'">Descargar PDF</a>
             <a v-if="job.result.pdf?.url" class="button outline small" :href="job.result.pdf.url" target="_blank" rel="noopener noreferrer">Abrir en OneDrive</a>
-            <button v-if="job.status === 'approval'" class="button primary small" :disabled="busy" @click="decide(job, 'approve')">Aprobar</button>
+            <button v-if="job.status === 'approval' && ['mail','quote'].includes(job.kind)"
+              class="button outline small" :disabled="busy" @click="reviewMail(job)">Revisar correo</button>
+            <button v-else-if="job.status === 'approval'" class="button primary small" :disabled="busy"
+              @click="decide(job, 'approve')">Aprobar</button>
             <button v-if="['approval','connection','queued'].includes(job.status)" class="button outline small" :disabled="busy" @click="decide(job, 'reject')">Descartar</button>
             <button v-if="job.status === 'connection'" class="button primary small" :disabled="busy" @click="decide(job, 'resume')">Reanudar</button>
             <button v-if="job.status === 'uncertain' && job.reconcilable" class="button outline small" :disabled="busy" @click="decide(job, 'reconcile')">Verificar efecto</button>
           </div>
+          <section v-if="job.status === 'approval' && mailReview?.job === job.id" aria-label="Revisión del correo">
+            <p><b>Para.</b> {{ mailReview.review.recipient }}</p>
+            <p><b>Asunto.</b> {{ mailReview.review.subject }}</p>
+            <p style="white-space:pre-wrap">{{ mailReview.review.body }}</p>
+            <ul>
+              <li v-for="file in mailReview.review.attachments" :key="file.name" style="overflow-wrap:anywhere">
+                {{ file.name }} · {{ file.mime }} · {{ file.size }} B · SHA-256 {{ file.sha256 }}
+              </li>
+            </ul>
+            <button type="button" class="button primary small" :disabled="busy" @click="decide(job, 'approve')">Confirmar envío revisado</button>
+            <button type="button" class="button outline small" :disabled="busy" @click="mailReview = undefined">Cerrar revisión</button>
+          </section>
         </article>
       </section>
     </template>

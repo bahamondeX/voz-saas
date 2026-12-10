@@ -40,7 +40,7 @@ from voz.db import (
     get_db,
 )
 from voz.main import app
-from voz.security import digest, pkce, seal
+from voz.security import digest, pkce, seal, unseal
 
 API = "/api/v1/commerce"
 GRAPH = microsoft.GRAPH
@@ -165,7 +165,12 @@ def get(client, job):
 
 
 def decide(client, job, decision):
-    return client.post(f"{API}/jobs/{job}/decision", json={"decision": decision}, headers=headers(client))
+    data = {"decision": decision}
+    if decision == "approve":
+        review = client.get(f"{API}/jobs/{job}/mail-review")
+        if review.is_success:
+            data["mailProof"] = review.json()["proof"]
+    return client.post(f"{API}/jobs/{job}/decision", json=data, headers=headers(client))
 
 
 def graph_files(router):
@@ -270,9 +275,52 @@ def test_durable_quote_approval_isolation_and_uncertain_send(dbfx):
                 assert upload.call_count == 2 and get_pdf.call_count == 1
                 assert "authorization" not in get_pdf.calls.last.request.headers
                 assert send.call_count == 0
+                review_path = f"{API}/jobs/{job_id}/mail-review"
+                assert other.get(review_path).status_code == 404
+                review = client.get(review_path).json()
+                assert review["recipient"] == "test@example.com" and len(review["attachments"]) == 2
+                assert all(len(file["sha256"]) == 64 and file["size"] > 0 for file in review["attachments"])
+                decision_path = f"{API}/jobs/{job_id}/decision"
+                with factory() as db:
+                    account_row = db.get(MicrosoftAccount, conn)
+                    original_scopes = account_row.scopes
+                    account_row.scopes = " ".join(word for word in original_scopes.split() if word != "Mail.Send")
+                    db.commit()
+                assert client.get(review_path).status_code == 409
+                assert client.post(decision_path, json={"decision": "approve", "mailProof": review["proof"]},
+                                   headers=headers(client)).status_code == 409
+                assert not send.called
+                with factory() as db:
+                    db.get(MicrosoftAccount, conn).scopes = original_scopes
+                    db.commit()
+                assert client.post(decision_path, json={"decision": "approve"}, headers=headers(client)).status_code == 409
+                expired = {**unseal(review["proof"]), "expires": 1}
+                assert client.post(decision_path, json={"decision": "approve", "mailProof": seal(expired)},
+                                   headers=headers(client)).status_code == 409
+                with factory() as db:
+                    from voz.db import CommerceDocument
+
+                    file = db.get(CommerceDocument, (job_id, "pdf"))
+                    old_file = file.content
+                    file.content = seal({"data": "dGFtcGVyZWQ="})
+                    db.commit()
+                assert client.post(decision_path, json={"decision": "approve", "mailProof": review["proof"]},
+                                   headers=headers(client)).status_code == 409
+                assert not send.called
+                with factory() as db:
+                    file = db.get(CommerceDocument, (job_id, "pdf"))
+                    file.content = old_file
+                    db.commit()
                 assert decide(other, job_id, "approve").status_code == 404
                 assert decide(client, job_id, "approve").status_code == 200
                 assert decide(client, job_id, "approve").status_code == 409
+                # An item with the correlation tag but an extra recipient is not a receipt.
+                sent.respond(json={"value": [{
+                    "id": "not-the-reviewed-mail", "subject": review["subject"],
+                    "internetMessageHeaders": [{"name": "X-VOZ-Action", "value": job_id}],
+                    "toRecipients": [{"emailAddress": {"address": "test@example.com"}}],
+                    "ccRecipients": [{"emailAddress": {"address": "unreviewed@example.com"}}],
+                }]})
                 # Lose the response after the outbound call, then simulate expiry of the worker lease.
                 assert await tick(saver, factory)
                 assert get(client, job_id)["status"] == "retry"
@@ -281,7 +329,7 @@ def test_durable_quote_approval_isolation_and_uncertain_send(dbfx):
                 assert request["message"]["toRecipients"][0]["emailAddress"]["address"] == "test@example.com"
                 assert send.call_count == 1
                 sent.respond(json={"value": [{
-                    "id": "sent", "internetMessageHeaders": [{"name": "X-VOZ-Action", "value": job_id}],
+                    "id": "sent", "subject": request["message"]["subject"], "internetMessageHeaders": [{"name": "X-VOZ-Action", "value": job_id}],
                     "toRecipients": [{"emailAddress": {"address": "test@example.com"}}],
                 }]})
                 with factory() as db:
@@ -308,7 +356,7 @@ def test_durable_quote_approval_isolation_and_uncertain_send(dbfx):
                 assert decide(client, direct_mail["id"], "approve").status_code == 200
                 send.respond(202)
                 sent.respond(json={"value": [{
-                    "id": "standalone", "internetMessageHeaders": [{"name": "X-VOZ-Action", "value": direct_mail["id"]}],
+                    "id": "standalone", "subject": f"Seguimiento [VOZ-{direct_mail['id']}]","internetMessageHeaders": [{"name": "X-VOZ-Action", "value": direct_mail["id"]}],
                     "toRecipients": [{"emailAddress": {"address": "test@example.com"}}],
                 }]})
                 assert await tick(saver, factory)

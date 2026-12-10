@@ -36,7 +36,7 @@ type State = {
 };
 type Call = { id: string; summary: string; duration: number; created: number; status: string };
 type Lead = { id: string; name: string; contact: string; reason: string };
-type Action = { id: string; action: string; provider: string; title: string; email?: string; name?: string; message?: string; start?: string; end?: string; status: string };
+type Action = { id: string; revision?: string; action: string; provider: string; title: string; email?: string; name?: string; message?: string; start?: string; end?: string; status: string };
 type Tab = 'agente' | 'actividad' | 'costos' | 'cuenta' | 'avanzado';
 
 const { t } = useStudioPreferences();
@@ -479,7 +479,13 @@ function disconnectCatalogAccount(id: string) {
 
 async function approve(id: string) {
   const endpoint = 'actions/' + encodeURIComponent(id);
-  if (calendarInvitation.value[id]) {
+  const selected = actions.value.find(action => action.id === id);
+  if (selected?.action === 'email') {
+    const { proof } = await api<{proof: string}>(endpoint + '/mail-approval', {
+      body: { confirm: true, revision: selected.revision },
+    });
+    await api(endpoint + '/execute', { body: { confirm: true, mailApprovalProof: proof } });
+  } else if (calendarInvitation.value[id]) {
     const { proof } = await api<{proof: string}>(endpoint + '/calendar-invitation', { body: { invite: true } });
     await api(endpoint + '/execute', { body: { confirm: true, calendarInvitationProof: proof } });
   } else {

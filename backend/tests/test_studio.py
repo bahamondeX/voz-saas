@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 import respx
 from sqlalchemy import select
-from test_platform import account, activate, env, headers  # noqa: F401
+from test_platform import account, activate, env, headers, mail_approval  # noqa: F401
 
 from voz import preview
 from voz.config import settings
@@ -216,9 +216,12 @@ def test_competing_appointments_expired_consent_and_failed_mail(env, mail_status
         url__startswith="https://www.googleapis.com/calendar/v3/calendars/"
     ).respond(200, json={"id": "lab"})
 
+    mail_proof = mail_approval(client, ids["mail"])
+
     def approve(key):
         return client.post(
-            "/api/v1/actions/" + ids[key] + "/execute", headers=headers(client), json={"confirm": True, "calendarInvite": False}
+            "/api/v1/actions/" + ids[key] + "/execute", headers=headers(client),
+            json=mail_proof if key == "mail" else {"confirm": True, "calendarInvite": False},
         )
 
     if lab:
@@ -466,3 +469,66 @@ def test_calendar_invitation_proof_rejects_changed_revision_and_expired_or_rejec
     monkeypatch.setattr(actions.time, "time", lambda: clock() + 121)
     assert client.post(base + "expired/execute", headers=headers(client), json=expired).status_code == 409
     assert not respx.calls
+
+
+@respx.mock
+def test_outlook_legacy_exact_review_and_uncertain_send_are_one_attempt(env, monkeypatch):
+    import httpx
+
+    from voz import actions
+    from voz.security import unseal
+
+    owner, foreign = account(), account("foreign-outlook-review@example.com")
+    wid = activate(env)
+    read_scope = "Mail.Read"
+    write_scope = "Mail.Send"
+    with env() as db:
+        db.add(Connection(workspace_id=wid, provider="microsoft", scopes=read_scope,
+                          tokens=seal({"access_token": "microsoft-fixture"}), expires=int(time.time()) + 3600))
+        db.add(ToolCredential(workspace_id=wid, token_hash=digest("microsoft-fixture"),
+                              token=seal({"value": "microsoft-fixture"})))
+        db.commit()
+    path = f"/agent-tools/{wid}/request"
+    key = {"x-voz-tool-key": "microsoft-fixture"}
+    data = {"provider": "microsoft", "action": "email", "email": "reviewer@EXAMPLE.COM",
+            "title": "Asunto ficticio", "message": "Mensaje ficticio"}
+    assert owner.post(path, headers=key, json=data).status_code == 403
+    assert owner.post(path, headers=key, json={**data, "title": "Tema\nCc: fixture@example.com"}).status_code == 422
+    for forbidden in ("cc", "bcc", "attachments", "threadId"):
+        assert owner.post(path, headers=key, json={**data, forbidden: ["fixture"]}).status_code == 422
+    with env() as db:
+        grant = db.scalar(select(Connection).where(Connection.workspace_id == wid))
+        grant.scopes = f"{read_scope} {write_scope}"
+        db.commit()
+    action_id = owner.post(path, headers=key, json=data).json()["id"]
+    approval = mail_approval(owner, action_id)
+    endpoint = f"/api/v1/actions/{action_id}/execute"
+    assert foreign.post(endpoint, headers=headers(foreign), json=approval).status_code == 404
+    assert owner.post(endpoint, headers=headers(owner), json={"confirm": True}).status_code == 409
+    with env() as db:
+        row = db.get(Operation, action_id)
+        row.data = json.dumps({**json.loads(row.data), "message": "Texto posterior"})
+        db.commit()
+    assert owner.post(endpoint, headers=headers(owner), json=approval).status_code == 409
+    approval = mail_approval(owner, action_id)
+    expired = unseal(approval["mailApprovalProof"])
+    expired["expires"] = actions.time.time() - 1
+    assert owner.post(endpoint, headers=headers(owner), json={
+        "confirm": True, "mailApprovalProof": seal(expired),
+    }).status_code == 409
+    assert not respx.calls
+    outbound = respx.post("https://graph.microsoft.com/v1.0/me/sendMail").mock(
+        side_effect=httpx.ReadTimeout("respuesta ficticia perdida"))
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: owner.post(endpoint, headers=headers(owner), json=approval), range(2)))
+    assert sorted(result.status_code for result in results) == [409, 502]
+    assert owner.post(endpoint, headers=headers(owner), json=approval).status_code == 409
+    status_path = endpoint.removesuffix("/execute") + "/mail-status"
+    assert owner.get(status_path).json() == {"id": action_id, "status": "uncertain"}
+    assert foreign.get(status_path).status_code == 404
+    assert outbound.call_count == 1
+    message = json.loads(outbound.calls.last.request.content)["message"]
+    assert message == {
+        "subject": data["title"], "body": {"contentType": "text", "content": "Texto posterior"},
+        "toRecipients": [{"emailAddress": {"address": "reviewer@example.com"}}],
+    }

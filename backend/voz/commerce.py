@@ -7,11 +7,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DB
 
 from . import commerce_actions as service
+from .commerce_mail import authorize_mail, review_ticket
 from .commerce_models import JobRequest, RecipeConfig, ResourceId
 from .commerce_queue import (
     ACTIVE,
@@ -321,6 +322,21 @@ def get_job(job_id: UUID, user=Depends(current_user), db: DB = Depends(get_db)):
 
 class Decision(BaseModel):
     decision: Literal["approve", "reject", "resume", "reconcile"]
+    mailProof: str | None = Field(default=None, max_length=2500)
+
+
+@router.get("/jobs/{job_id}/mail-review")
+def review_mail(job_id: UUID, user=Depends(current_user), db: DB = Depends(get_db)):
+    workspace = workspace_for(db, user)
+    job = by_job(db, workspace.id, str(job_id))
+    recipe = recipe_for(db, workspace.id, job.recipe_id)
+    if job.status != "approval" or job.kind not in ("quote", "mail") or job.expires <= now():
+        raise HTTPException(409, "El correo ya no admite revisión.")
+    try:
+        require_context(db, workspace.id, recipe, job.agent_id)
+        return review_ticket(db, job, recipe, user.id)
+    except GraphError as exc:
+        raise failure(exc) from exc
 
 
 @router.post("/jobs/{job_id}/decision")
@@ -340,6 +356,11 @@ def decision(job_id: UUID, body: Decision, user=Depends(current_user), db: DB = 
         except GraphError as exc:
             raise failure(exc) from exc
         if body.decision == "approve" and job.status == "approval" and not job.approved_by:
+            if job.kind in ("quote", "mail"):
+                try:
+                    authorize_mail(db, job, recipe, user.id, body.mailProof)
+                except GraphError as exc:
+                    raise failure(exc) from exc
             job.approved_by = user.id
             audit(db, job, "aprobada_por_propietario")
         elif body.decision == "resume" and job.status == "connection" and not job.effect:

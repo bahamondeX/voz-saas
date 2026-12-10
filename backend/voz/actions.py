@@ -15,12 +15,12 @@ from uuid import NAMESPACE_URL, uuid5
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, EmailStr, Field, StrictBool, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictBool, ValidationError, model_validator
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
 
-from .auth import connection_token
+from .auth import connection_token, require_any_scope
 from .config import settings
 from .db import Connection, MeetingClaim, Operation, ToolCredential, Workspace, get_db
 from .providers import eleven, remote
@@ -33,10 +33,13 @@ GOOGLE_CALENDAR_READ = {
 }
 GOOGLE_CALENDAR_WRITE = {"https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events"}
 GOOGLE_GMAIL_SEND = {"https://www.googleapis.com/auth/gmail.send"}
+MICROSOFT_MAIL_SEND = {"Mail.Send", "https://graph.microsoft.com/Mail.Send"}
 
 
 
 class Action(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     action: Literal["availability", "meeting", "email", "contact"]
     provider: Literal["calendar", "gmail", "microsoft", "hubspot"]
     calendarId: str | None = Field(default=None, max_length=512)
@@ -67,6 +70,8 @@ class Action(BaseModel):
             or not self.message
         ):
             raise ValueError("Faltan destinatario, asunto o mensaje.")
+        if self.action == "email" and any(ord(char) < 32 or char in "\x7f\x85\u2028\u2029" for char in self.title):
+            raise ValueError("Usa un asunto de una sola línea.")
         if self.action == "contact" and (self.provider != "hubspot" or not self.email or not self.name):
             raise ValueError("Faltan nombre o correo para HubSpot.")
         if self.action == "meeting" and (not self.title or not self.email):
@@ -234,7 +239,7 @@ async def tool_request(workspace_id: str, body: Action, request: Request, db: DB
     # Verify current consent; no external mutation here.
     if body.provider == "gmail" and settings().acceptance_gmail_readonly:
         raise HTTPException(403, "Esta copia de Gmail solo permite lectura.")
-    await connection_token(db, w.id, body.provider, any_scope=action_write_scope(body.provider))
+    await connection_token(db, w.id, body.provider, any_scope=action_write_scope(body.provider) if body.action != "email" else mail_scope(body.provider))
     # Preserve idempotency keys created before the optional target was introduced.
     payload = body.model_dump_json(exclude={"calendarId"} if body.calendarId is None else set())
     key = w.id + ":action:" + hashlib.sha256(payload.encode()).hexdigest()[:24]
@@ -277,7 +282,8 @@ def list_actions(user=Depends(current_user), db: DB = Depends(get_db)):
     )
     return {
         "actions": [
-            {"id": r.id, "status": r.status, "expires": r.expires, **json.loads(r.data)} for r in rows
+            {"id": r.id, "status": r.status, "expires": r.expires, "revision": digest(r.data), **json.loads(r.data)}
+            for r in rows
         ]
     }
 
@@ -286,6 +292,64 @@ class Approval(BaseModel):
     confirm: bool = False
     calendarInvite: StrictBool | None = None
     calendarInvitationProof: str | None = Field(default=None, max_length=2500)
+    mailApprovalProof: str | None = Field(default=None, max_length=2500)
+
+
+class MailChoice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm: StrictBool
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+MAIL_REVIEW_REQUIRED = "Abre la solicitud actualizada y confirma el destinatario y contenido antes de enviar."
+
+
+def mail_scope(provider):
+    return GOOGLE_GMAIL_SEND if provider == "gmail" else MICROSOFT_MAIL_SEND
+
+
+def mail_binding(db, op, user, action):
+    grant = db.scalar(select(Connection).where(Connection.workspace_id == op.workspace_id,
+                                              Connection.provider == action.provider).execution_options(populate_existing=True))
+    if not grant or not grant.tokens:
+        raise HTTPException(403, "Vuelve a autorizar el permiso de envío.")
+    required = mail_scope(action.provider)
+    require_any_scope(grant.scopes, required)
+    require_any_scope(unseal(grant.tokens).get("scope", grant.scopes), required)
+    return {"purpose": "legacy-mail-send-v1", "operation": op.id, "actor": user.id,
+            "workspace": op.workspace_id, "installation": grant.id, "credential": digest(grant.tokens),
+            "provider": action.provider, "recipient": str(action.email), "revision": digest(op.data)}
+
+
+@router.post("/api/v1/actions/{action_id}/mail-approval")
+def mail_approval(action_id: str, body: MailChoice, user=Depends(current_user), db: DB = Depends(get_db)):
+    w = workspace_for(db, user)
+    op = db.get(Operation, action_id)
+    if not op or op.workspace_id != w.id or op.kind != "action":
+        raise HTTPException(404, "Solicitud no encontrada.")
+    if not body.confirm or op.status != "approval" or op.expires <= time.time() or body.revision != digest(op.data):
+        raise HTTPException(409, MAIL_REVIEW_REQUIRED)
+    try:
+        action = Action.model_validate_json(op.data)
+    except ValidationError:
+        raise HTTPException(409, MAIL_REVIEW_REQUIRED) from None
+    if action.action != "email" or (action.provider == "gmail" and settings().acceptance_gmail_readonly):
+        raise HTTPException(403, "El envío no está habilitado.")
+    binding = mail_binding(db, op, user, action)
+    return {"proof": seal({**binding, "expires": min(op.expires, int(time.time()) + 120)})}
+
+
+def require_mail_approval(db, body, op, user, action):
+    if not body.mailApprovalProof:
+        raise HTTPException(409, MAIL_REVIEW_REQUIRED)
+    binding = mail_binding(db, op, user, action)
+    try:
+        proof = unseal(body.mailApprovalProof)
+        if all(proof.get(key) == val for key, val in binding.items()) and proof["expires"] > time.time():
+            return
+    except (InvalidToken, AttributeError, ValueError, TypeError, KeyError):
+        pass
+    raise HTTPException(409, MAIL_REVIEW_REQUIRED)
 
 
 class InvitationChoice(BaseModel):
@@ -337,6 +401,16 @@ def invited(body, op, user, action, target, kind):
     raise HTTPException(409, INVITATION_REVIEW_REQUIRED)
 
 
+@router.get("/api/v1/actions/{action_id}/mail-status")
+def mail_status(action_id: str, user=Depends(current_user), db: DB = Depends(get_db)):
+    w = workspace_for(db, user)
+    op = db.get(Operation, action_id)
+    if not op or op.workspace_id != w.id or op.kind != "action" or json.loads(op.data).get("action") != "email":
+        raise HTTPException(404, "Solicitud no encontrada.")
+    status = {"approval": "pending", "executing": "uncertain", "done": "accepted", "rejected": "cancelled"}
+    return {"id": action_id, "status": status.get(op.status, "uncertain")}
+
+
 @router.post("/api/v1/actions/{action_id}/execute")
 async def execute_action(
     action_id: str, body: Approval, user=Depends(current_user), db: DB = Depends(get_db)
@@ -372,7 +446,12 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
     target = calendar_target(a)
     revision_data = op.data
     send_invitation = invited(body, op, user, a, target, kind)
-    token = await connection_token(db, w.id, a.provider, any_scope=action_write_scope(a.provider))
+    if a.action == "email":
+        require_mail_approval(db, body, op, user, a)
+    token = await connection_token(db, w.id, a.provider,
+                                   any_scope=mail_scope(a.provider) if a.action == "email" else action_write_scope(a.provider))
+    if a.action == "email":
+        require_mail_approval(db, body, op, user, a)
     if a.action == "meeting" and not (await availability(db, w, a))["available"]:
         raise HTTPException(409, "El horario ya está ocupado. No se creó la cita.")
     if a.action == "meeting":
