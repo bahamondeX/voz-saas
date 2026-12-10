@@ -51,6 +51,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
     origin = f"http://127.0.0.1:{release_socket.getsockname()[1]}"
     monkeypatch.setattr(settings(), "app_url", origin)
     monkeypatch.setattr(settings(), "studio_calendar_fixture", width == 1280)
+    monkeypatch.setattr(settings(), "studio_drive_fixture", True)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [release_socket]}, daemon=True)
@@ -127,6 +128,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             if width == 1280:
                 button("EN").click()
                 expect(page.get_by_label("What should your agent help with?")).to_be_visible()
+                expect(page.get_by_role("heading", name="Lab documents")).to_be_visible()
                 button("ES").click()
             test_data = (
                 ("¿Qué quieres que resuelva tu agente?", "Agendar citas de mantenimiento de un taller de prueba."),
@@ -244,6 +246,52 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             if out:
                 region.screenshot(path=Path(out) / f"ensayo-{width}.png", style=".sidebar {visibility:hidden}")
+            drive = page.get_by_role("region", name="Documentos de laboratorio")
+            expect(drive).to_be_visible()
+            drive.get_by_role("button", name="Conectar cuenta ficticia").click()
+            picker_button = drive.get_by_role("button", name="Seleccionar archivos ficticios")
+            expect(picker_button).to_be_focused()
+            picker_button.click()
+            picker = page.get_by_role("dialog", name="Selector ficticio de archivos")
+            expect(picker.get_by_role("button", name="Cancelar")).to_be_focused()
+            page.keyboard.press("Escape")
+            expect(picker).not_to_be_visible()
+            expect(picker_button).to_be_focused()
+            picker_button.click()
+            expect(picker.get_by_role("checkbox")).to_have_count(5)
+            for checkbox in picker.get_by_role("checkbox").all():
+                checkbox.check()
+            picker.get_by_role("button", name="Guardar archivos seleccionados").click()
+            expect(picker).not_to_be_visible()
+            expect(drive.get_by_text("5 archivos seleccionados")).to_be_visible()
+            drive.get_by_label("Busca un documento").fill("Encuentra la guía de mantenimiento")
+            page.route("**/fixtures/drive/search", lambda route: route.fulfill(
+                status=504, json={"detail": "La búsqueda tardó demasiado. Puedes reintentar."}
+            ), times=1)
+            drive.get_by_role("button", name="Buscar documentos seleccionados").click()
+            expect(drive.get_by_role("alert")).to_have_text("La búsqueda tardó demasiado. Puedes reintentar.")
+            drive.get_by_role("button", name="Reintentar").click()
+            expect(drive.get_by_role("heading", name="Resultados de documentos")).to_be_focused()
+            expect(drive.get_by_role("listitem")).to_have_count(3)
+            expect(drive.get_by_role("button", name="Elegir archivo de Operaciones")).to_be_disabled()
+            expect(drive.get_by_role("heading", name="Fragmentos de solo lectura")).to_have_count(0)
+            if out:
+                drive.screenshot(path=Path(out) / f"drive-homonimos-{width}.png", style=".sidebar {visibility:hidden}")
+            drive.get_by_role("button", name="Ver más archivos seleccionados").click()
+            expect(drive.get_by_role("listitem")).to_have_count(2)
+            drive.get_by_role("button", name="Elegir archivo de Taller sur").click()
+            opener = drive.get_by_role("button", name="Abrir fragmentos del archivo elegido")
+            expect(opener).to_be_focused()
+            expect(drive.get_by_role("heading", name="Fragmentos de solo lectura")).to_have_count(0)
+            opener.click()
+            expect(drive.get_by_role("heading", name="Fragmentos de solo lectura")).to_be_focused()
+            expect(drive.get_by_text("Usa el formato local del taller sur.")).to_be_visible()
+            expect(drive.get_by_text("Línea 2")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if out:
+                drive.locator(".drive-preview").last.screenshot(
+                    path=Path(out) / f"drive-fragmentos-{width}.png", style=".sidebar {visibility:hidden}"
+                )
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")
