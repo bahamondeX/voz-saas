@@ -105,6 +105,10 @@ def rows():
     for operation, target, api, status in NOTION:
         items.append(("notion", "Notion web/fixture", operation, target, f"{api}; {status}"))
     items.extend((
+        ("gmail", "Verificación Ajustes", "verify-thread", "Hilo y mensaje sintético exactos con alcance vigente",
+         "Solo lectura y metadata mínima; verificación ligada al permiso y al destino"),
+        ("slack", "Verificación Ajustes", "verify-channel", "Canal fijado, público, no compartido y con membresía",
+         "GET conversations.info con channels:read; no enumera canales ni usuarios"),
         ("google-calendar", "Calendar Ajustes", "configure-capabilities", "Conexión exacta del workspace",
          "Disponibilidad y propuesta de cita se muestran según scopes efectivos; publicación separada"),
         ("google-calendar", "Calendar Ajustes", "approve-event", "Solicitud vigente del propietario; calendario autorizado",
@@ -183,6 +187,7 @@ def rows():
 
 
 GATES = {
+    "Verificación Ajustes": "Recurso exacto del workspace; permiso local de lectura",
     "Calendar Ajustes": "Actor autenticado; grants efectivos y aprobación explícita",
     "Contrato fixture Google": "Laboratorio y autorización de recurso; proveedor externo pendiente",
     "Apps": "Registro del producto",
@@ -240,6 +245,8 @@ def gate(row):
 
 def evidence(row):
     connector, surface, operation, *_ = row
+    if surface == "Verificación Ajustes":
+        return "PostgreSQL y HTTP interceptado; recursos ajenos y revocación rechazados"
     if surface == "Calendar Ajustes":
         if operation == "approve-event":
             return "PostgreSQL y Chromium; compatibilidad antigua y comprobante nuevo sin egress"

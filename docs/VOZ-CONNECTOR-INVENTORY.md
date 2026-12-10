@@ -2,7 +2,7 @@
 
 Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. Cada fila representa un registro, un despacho o un hueco identificado. Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.
 
-Entradas por superficie (267 en total): Apps (40), Asignación Composer (43), Calendar Ajustes (2), Catálogo (6), Contrato fixture Google (4), Fixture Composer (70), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
+Entradas por superficie (269 en total): Apps (40), Asignación Composer (43), Calendar Ajustes (2), Catálogo (6), Contrato fixture Google (4), Fixture Composer (70), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Verificación Ajustes (2), Voz /request (7), Voz comercial (12), Voz en Preview (3).
 
 ## Inventario reproducible
 
@@ -67,6 +67,7 @@ Entradas por superficie (267 en total): Apps (40), Asignación Composer (43), Ca
 | gmail | Lab Google | followup | recipient: Consultar seguimiento | Consulta; scope gmail.compose | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
 | gmail | Lab Google | mail_reply | recipient: Preparar respuesta sin enviar | Revisión antes de ejecutar; scope gmail.compose | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
 | gmail | Lab Google | mail_thread | recipient: Buscar y leer hilo de prueba | Consulta; scope gmail.readonly | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
+| gmail | Verificación Ajustes | verify-thread | Hilo y mensaje sintético exactos con alcance vigente | Solo lectura y metadata mínima; verificación ligada al permiso y al destino | Recurso exacto del workspace; permiso local de lectura | PostgreSQL y HTTP interceptado; recursos ajenos y revocación rechazados |
 | gmail | Voz /request | email | Conexión del workspace | Borrador para aprobación del propietario | Credencial de herramienta, conexión y política del agente | Consultar suites y recibos del conector |
 | google-calendar | Apps | listing | Consultar disponibilidad y gestionar citas. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | google-calendar | Asignación Composer | book | Calendario de prueba | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
@@ -237,6 +238,7 @@ Entradas por superficie (267 en total): Apps (40), Asignación Composer (43), Ca
 | slack | Lab B2B | approve | Canal del borrador | Aprobación local sin publicar | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | slack | Lab B2B | prepare | Recibo de lectura del caso | Borrador local | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | slack | Lab B2B | read | Inventario exacto del workspace | Simulación/sandbox | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
+| slack | Verificación Ajustes | verify-channel | Canal fijado, público, no compartido y con membresía | GET conversations.info con channels:read; no enumera canales ni usuarios | Recurso exacto del workspace; permiso local de lectura | PostgreSQL y HTTP interceptado; recursos ajenos y revocación rechazados |
 | stripe | Catálogo | listing | Sin asignación publicada | Anunciado | Registro anunciado | Consultar suites y recibos del conector |
 | stripe | Lab retail | prepare | Caso del recibo | Revisar internamente el estado de la factura de prueba del caso. Borrador local | STUDIO_RETAIL_LAB y aceptación | Consultar suites y recibos del conector |
 | stripe | Lab retail | read | Caso y cuenta de prueba | Fixture o sandbox con inventario vinculado | STUDIO_RETAIL_LAB y aceptación | Consultar suites y recibos del conector |

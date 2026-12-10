@@ -571,3 +571,15 @@ La nota existente de Notion conectado conserva `Notion-Version: 2026-03-11`. Exi
 Pruebas sobre PostgreSQL desechable y fakes HTTP. Pasaron 28 pruebas, incluido Chromium móvil. El recorrido de escritorio pasó las aserciones de búsqueda, selección, adjunto, revisión y recuperación de recibos de Slack y Gmail, y falló más adelante antes de seleccionar la casilla de Calendar tras una recarga. Se añadió espera por el panel cargado y se dejó sin repetir por el margen de unos 3 MiB sobre 20 GiB. No se atribuye una pasada completa de escritorio. Typecheck, generación estática, Ruff, cuatro pruebas Node y comparación de ambos snapshots aprobaron.
 
 Siguiente gate: repetir solo Chromium de escritorio cuando haya margen. Para una release pequeña, revisar por separado la protección de la nota conectada de Notion, con la prueba del PATCH fijado y pérdida de selección/instalación. Los cambios Slack/Gmail requieren el par API/frontend solo para mostrar los controles nuevos en laboratorio; la bandera de adjuntos permanece apagada. Imagen, staging y proveedores reales no se probaron.
+
+## Ajustes de Gmail y Slack · límites de lectura y borrador
+
+Base `eaa7e97`. Se conserva `2c088ab` como alternativa de release separada. El [registro de conectores](VOZ-CONNECTOR-RELEASE.md) añade el diff exportado, checklist y gates de Google, Notion y Microsoft.
+
+Gmail en Ajustes ahora identifica el recurso por hilo, ancla, instalación y grant en vez de usar solo el destinatario. Un token efectivo sin lectura retira el recurso del panel. Slack admite solo el canal fijado y el grant local `channels:read`; la consulta exacta comprueba miembros, privacidad, canal compartido y respuesta con ID ajeno antes de emitir una verificación. Asignar esas capacidades guarda un borrador local.
+
+Antes del despacho del borrador de Gmail, el runtime revalida el estado, el texto y el destino y rechaza cualquier adjunto fuera del contrato de laboratorio. La continuación MCP también comprueba los argumentos que se aprobaron en el reto frente al borrador vigente. Una confirmación de borrador no habilita envío; el ejecutor legado de Gmail vuelve a exigir `gmail.send` y rechaza perfiles de solo lectura. Cambiar cuerpo, destinatario o adjunto en las pruebas no produjo un segundo POST ni permitió enviar.
+
+En PostgreSQL desechable, la pasada amplia aprobó 45 pruebas. La pasada focalizada de Ajustes, permisos y snapshots aprobó 29. Después de añadir las guardas del reto MCP aprobaron 42 pruebas de contrato/runtime, inventario y legado. Los transportes estuvieron interceptados, sin builds ni navegador. Intervalos UTC de carga: 13:41:54–13:42:09, 13:43:17–13:43:24 y 13:44:20–13:44:34. PostgreSQL quedó detenido después de cada pasada. Verificaciones de navegador, imagen y staging no se ejecutaron en este tramo.
+
+Siguiente corte propuesto: ligar el correo legado y Microsoft comercial a una revisión de destinatario y contenido comparable al comprobante de Calendar, exclusivamente con transporte ficticio, y validar que una concesión de solo lectura no entre a ninguna rama de escritura. Conservar el subconjunto Notion como vía pequeña e independiente.

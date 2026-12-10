@@ -5,10 +5,10 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 78 | 11 | 67 | 0 | 0 | 9 | 9 | 4 | 0 | 0 | 0 |
+| configuration | 80 | 13 | 67 | 0 | 0 | 12 | 12 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 5 | 5 | 0 | 3 | 0 | 0 |
 
-Funciones distintas por conector, antes de contar superficies: 123.
+Funciones distintas por conector, antes de contar superficies: 125.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 
 ## Diferencias entre superficies
@@ -65,8 +65,9 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | gmail | composer-assignment | read | assignment |  | Asignación Composer · read |
 | gmail | configuration | draft | lab |  | Lab Google · draft |
 | gmail | configuration | followup | lab |  | Lab Google · followup |
-| gmail | configuration | mail_reply | lab |  | Lab Google · mail_reply |
+| gmail | configuration | mail_reply | lab | contract · test_google_lab_gmail.py, postgres · test_google_lab_gmail.py | Lab Google · mail_reply |
 | gmail | configuration | mail_thread | lab |  | Lab Google · mail_thread |
+| gmail | configuration | verify-thread | registered | contract · test_google_lab_gmail.py, postgres · test_google_lab_gmail.py | Verificación Ajustes · verify-thread |
 | gmail | voice | email | registered | contract · test_platform.py::test_agent_only_drafts_owner_approves_email, postgres · test_platform.py::test_agent_only_drafts_owner_approves_email | Voz /request · email |
 | google-calendar | composer | availability | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /calendar/availability; Fixture Composer · GET /calendar/calendars; Fixture Composer · GET /calendar/proposals/{proposal_id}; Fixture Composer · POST /calendar/proposals; Fixture Composer · POST /calendar/proposals/{proposal_id}/cancel; Fixture Composer · POST /calendar/proposals/{proposal_id}/confirm |
 | google-calendar | composer | reschedule-event | fixture | contract · Prueba de solicitud HTTP interceptada, postgres · Suite PG de fixtures | Contrato fixture Google · reschedule-event |
@@ -171,6 +172,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | slack | configuration | approve | lab |  | Lab B2B · approve |
 | slack | configuration | prepare | lab |  | Lab B2B · prepare |
 | slack | configuration | read | lab |  | Lab B2B · read |
+| slack | configuration | verify-channel | registered | contract · test_integration_catalog.py, postgres · test_integration_catalog.py | Verificación Ajustes · verify-channel |
 | stripe | configuration | prepare | lab | contract · test_retail_lab.py, postgres · test_retail_lab.py | Lab retail · prepare |
 | stripe | configuration | read | lab | contract · test_retail_lab.py, postgres · test_retail_lab.py | Lab retail · read |
 | telegram | configuration | prepare · Chat de prueba del caso · Preparar la notificación de solicitud recibida y próxima revisión | lab |  | Lab CRM · prepare |
