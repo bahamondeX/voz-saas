@@ -641,3 +641,9 @@ Repetir en PostgreSQL desechable con `scripts/check-studio-postgres.sh tests/tes
 ## Empaquetado y smoke de la candidata exacta
 
 `10242f7d582f947596d23d3a6f5e0ae892e1b61b` conserva su árbol. El build de imagen se intentó en Colima y se detuvo en `uv sync` por el guard preventivo de APFS. No hay imagen candidata ni staging remoto. El Worker se empaquetó con 81 activos del frontend cuyo árbol coincide con el SHA, y pasaron siete pruebas Node. En el runtime instalado, API exacta y PostgreSQL 14.17 pasaron pausa, despacho simulado y recuperación con 20 flags apagados. Pasaron además 35 regresiones PG, con Chromium de escritorio, Calendar, ManageEngine y recuperación del worker. [Huellas, comandos y siguiente gate](VOZ-RELEASE-READINESS-LOCAL.md).
+
+## Imagen local verificada y lectura de cabecera Excel
+
+La imagen local `sha256:ad2e3264b3b66887f291cb14440e63fc61effbfe70e82650e613005122c113ab` corresponde exactamente a `b61dc84`. Con caché temporal de uv de 512 MiB pasó auditoría de capa, arranque normal y tres smoke PostgreSQL 17.9 en un namespace de loopback aislado. El [recibo de imagen](VOZ-RELEASE-READINESS-LOCAL.md) incluye insumos, huellas, comandos y espacio observado. No se publicó ni se verificó staging.
+
+El commit separable `3d805cb` en Ajustes de Excel pide solo `headerRowRange` de la tabla elegida. Conserva `Files.ReadWrite` como scope mínimo documentado para esa lectura, sin cargar filas y sin reutilizar la ruta que consulta rangos para la ejecución comercial. Cinco pruebas de Configuración en PostgreSQL con Graph falso cubren destino exacto, otro workspace, respuesta malformada, revocación y regresiones de paginación/calendario. La cobertura PG de Configuración pasa de 30 a 32 al atribuir también la lista OneDrive que ya pasó en el mismo conjunto. Este código es posterior a la imagen. [Graph HeaderRowRange](https://learn.microsoft.com/en-us/graph/api/table-headerrowrange?view=graph-rest-1.0)
