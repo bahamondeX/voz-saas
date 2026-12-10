@@ -12,14 +12,21 @@ from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 from sqlalchemy import delete, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Operation, get_db
 from .security import current_user, digest, seal, unseal, workspace_for
+from .studio_receipts import ReceiptSummary
 from .studio_sheet_fixture import SHEETS, SheetGrant, parse_range
-from .studio_sheet_store import apply_fixture_copy, confirmation_enabled, current_sheet, recorded_receipt
+from .studio_sheet_store import (
+    apply_fixture_copy,
+    confirmation_enabled,
+    current_sheet,
+    operation_id,
+    recorded_receipt,
+)
 from .workspaces import lock_draft
 
 PREFIX = "/api/v1/studio/fixtures/drive"
@@ -453,6 +460,7 @@ def prepare_sheet_diff(body: SheetDiff | SheetBatchDiff, user=Depends(current_us
     elif confirmation_enabled(db):
         w = workspace_for(db, user)
         binding = boundary(w, user, state(selection_row(db, w)))
+        result["operationId"] = operation_id(w.id, user.id, result["digest"])
         result["confirmation"] = issue(
             "sheet-fixture-confirmation", {**binding, "run": CONFIRMATION_RUN}, rangeTicket=body.ticket,
             fingerprint=result["digest"],
@@ -472,11 +480,37 @@ def confirm_sheet_fixture(body: FixtureConfirmation, user=Depends(current_user),
                       {**boundary(w, user, data), "run": CONFIRMATION_RUN})
     if evidence.get("fingerprint") != body.digest:
         raise HTTPException(409, "La huella no coincide con la revisión confirmada.")
-    if receipt := recorded_receipt(db, w.id, body.digest):
-        return receipt
+    operation = operation_id(w.id, user.id, body.digest)
+    if receipt := recorded_receipt(db, w.id, user.id, operation, body.digest):
+        return receipt.confirmation()
 
     edits = [SheetEdit.model_validate(item) for item in evidence["edits"]]
     plan = review_sheet_diff(db, user, evidence["rangeTicket"], edits)
     if plan["digest"] != body.digest:
         raise HTTPException(409, "La huella no coincide con la revisión confirmada.")
-    return apply_fixture_copy(db, w.id, plan, SHEETS[plan["sheet"]].revision)
+    return apply_fixture_copy(db, w.id, user.id, plan, SHEETS[plan["sheet"]].revision)
+
+
+@router.get("/sheets/fixture-receipts/{operation}", response_model=ReceiptSummary)
+def sheet_fixture_receipt(operation: str, digest: str = "", user=Depends(current_user), db: Session = Depends(get_db)):
+    missing = HTTPException(404, "Recibo ficticio no disponible.")
+    if not confirmation_enabled(db):
+        raise missing
+    try:
+        operation = str(UUID(operation))
+    except ValueError:
+        raise missing from None
+    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise missing
+    try:
+        w = workspace_for(db, user)
+        receipt = recorded_receipt(db, w.id, user.id, operation, digest)
+    except SQLAlchemyError:
+        raise HTTPException(503, "No se pudo consultar el comprobante. Reintenta la consulta.") from None
+    except HTTPException as error:
+        if error.status_code != 404:
+            raise
+        raise missing from None
+    if not receipt:
+        raise missing
+    return receipt.summary()

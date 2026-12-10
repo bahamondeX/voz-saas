@@ -1,16 +1,19 @@
 """A disposable local store for confirming Sheets fixture changes."""
 
 import json
+import time
 from dataclasses import replace
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 from .config import settings
 from .db import Operation
 from .security import digest
+from .studio_receipts import ReceiptSummary
 
 
 def confirmation_enabled(db):
@@ -29,13 +32,44 @@ def copy_key(workspace_id, file_id, sheet_id):
     return "sheet-fixture-copy:" + digest(f"{workspace_id}/{file_id}/{sheet_id}")
 
 
-def receipt_key(workspace_id, fingerprint):
-    return "sheet-fixture-receipt:" + digest(f"{workspace_id}/{fingerprint}")
+def operation_id(workspace_id, actor_id, fingerprint):
+    return str(uuid5(NAMESPACE_URL, f"voz/sheet-fixture/{workspace_id}/{actor_id}/{fingerprint}"))
 
 
-def recorded_receipt(db, workspace_id, fingerprint):
-    row = db.get(Operation, receipt_key(workspace_id, fingerprint))
-    return json.loads(row.data) if row and row.workspace_id == workspace_id else None
+def receipt_key(operation):
+    return "sheet-fixture-receipt:" + operation
+
+
+class ReceiptRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actor: str
+    operationId: str
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    recordedAt: int = Field(gt=0)
+    revision: str
+    fileId: str
+    sheet: str
+    range: str
+    cells: list[str] = Field(min_length=2, max_length=4)
+
+    def confirmation(self):
+        return {"fixture": True, "status": "confirmed", **self.model_dump(exclude={"actor"})}
+
+    def summary(self) -> ReceiptSummary:
+        return ReceiptSummary(operationId=self.operationId, digest=self.digest, recordedAt=self.recordedAt)
+
+
+def recorded_receipt(db, workspace_id, actor_id, operation, fingerprint):
+    row = db.get(Operation, receipt_key(operation))
+    if not row or row.workspace_id != workspace_id or row.kind != "sheet-fixture-receipt" or row.status != "done":
+        return None
+    try:
+        stored = ReceiptRecord.model_validate_json(row.data)
+    except ValidationError:
+        return None
+    if stored.actor != actor_id or stored.operationId != operation or stored.digest != fingerprint:
+        return None
+    return stored
 
 
 def current_sheet(db, workspace_id, file_id, sheet_id, base):
@@ -48,7 +82,7 @@ def current_sheet(db, workspace_id, file_id, sheet_id, base):
     return replace(base, revision=copy["revision"], literal_changes=tuple(copy["cells"].items()))
 
 
-def apply_fixture_copy(db, workspace_id, plan, base_revision):
+def apply_fixture_copy(db, workspace_id, actor_id, plan, base_revision):
     """Stage the isolated copy and its receipt together, or roll back both."""
     key = copy_key(workspace_id, plan["file"]["id"], plan["sheet"])
     row = db.get(Operation, key)
@@ -70,18 +104,19 @@ def apply_fixture_copy(db, workspace_id, plan, base_revision):
         db.add(Operation(id=key, workspace_id=workspace_id, kind="sheet-fixture-copy", data=payload))
 
     fingerprint = plan["digest"]
-    receipt = {
-        "fixture": True, "status": "confirmed", "digest": fingerprint, "revision": revision,
-        "fileId": plan["file"]["id"], "sheet": plan["sheet"], "range": plan["range"],
-        "cells": [edit["cell"] for edit in plan["changes"]],
-    }
-    db.add(Operation(id=receipt_key(workspace_id, fingerprint), workspace_id=workspace_id,
-                     kind="sheet-fixture-receipt", status="done", data=json.dumps(receipt)))
+    operation = operation_id(workspace_id, actor_id, fingerprint)
+    receipt = ReceiptRecord(
+        actor=actor_id, operationId=operation, digest=fingerprint, recordedAt=int(time.time()),
+        revision=revision, fileId=plan["file"]["id"], sheet=plan["sheet"], range=plan["range"],
+        cells=[edit["cell"] for edit in plan["changes"]],
+    )
+    db.add(Operation(id=receipt_key(operation), workspace_id=workspace_id,
+                     kind="sheet-fixture-receipt", status="done", data=receipt.model_dump_json()))
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        if existing := recorded_receipt(db, workspace_id, fingerprint):
-            return existing
+        if existing := recorded_receipt(db, workspace_id, actor_id, operation, fingerprint):
+            return existing.confirmation()
         raise HTTPException(409, "La copia ficticia cambió. Revisa el rango de nuevo.") from None
-    return receipt
+    return receipt.confirmation()

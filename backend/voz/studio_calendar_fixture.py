@@ -25,6 +25,7 @@ from .calendar_booking import (
 from .config import settings
 from .db import Operation, get_db
 from .security import current_user, digest, workspace_for
+from .studio_receipts import ReviewState
 from .workspaces import draft_version, lock_draft
 
 PREFIX = "/api/v1/studio/fixtures/calendar"
@@ -278,7 +279,18 @@ def status_view(db, w, row):
     return result
 
 
-@router.get("/proposals/{proposal_id}")
+class CalendarReceiptSummary(BaseModel):
+    fixture: Literal[True]
+    eventId: str
+    chargeCents: Literal[0]
+
+
+class CalendarStatus(BaseModel):
+    status: ReviewState | Literal["done"]
+    receipt: CalendarReceiptSummary | None
+
+
+@router.get("/proposals/{proposal_id}", response_model=CalendarStatus)
 def status(proposal_id: UUID, user=Depends(current_user), db: Session = Depends(get_db)):
     w = workspace_for(db, user)
     return status_view(db, w, proposal_for(db, w.id, user.id, proposal_id))

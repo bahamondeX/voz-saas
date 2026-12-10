@@ -396,10 +396,9 @@ def test_confirmation_rolls_back_copy_when_receipt_cannot_commit(env, monkeypatc
     plan = post(a, "/sheets/diffs", ticket=original["ticket"], edits=[
         {"cell": "B2", "replacement": "Otro stock"}, {"cell": "C2", "replacement": "Otra nota"},
     ]).json()
-    wa = a.get("/api/v1/state").json()["workspaceId"]
     wb = b.get("/api/v1/state").json()["workspaceId"]
     with env() as db:
-        db.add(Operation(id=receipt_key(wa, plan["digest"]), workspace_id=wb, kind="receipt-fixture-collision"))
+        db.add(Operation(id=receipt_key(plan["operationId"]), workspace_id=wb, kind="receipt-fixture-collision"))
         db.commit()
     response = post(a, "/sheets/fixture-confirm", confirmation=plan["confirmation"],
                     digest=plan["digest"], confirm=True)
@@ -423,3 +422,89 @@ def test_confirmation_flag_does_not_accept_a_persistent_sqlite_store(env, monkey
             assert not confirmation_enabled(db)
     finally:
         engine.dispose()
+
+
+def test_sheet_receipt_recovers_lost_ack_in_new_owner_session(env, monkeypatch):
+    import json
+    from uuid import uuid4
+
+    from fastapi import HTTPException
+    from sqlalchemy.exc import SQLAlchemyError
+    from test_platform import ORIGIN, PASSWORD
+
+    from voz.studio_sheet_store import receipt_key
+
+    a, b, _, preview = batch_fixture(monkeypatch)
+    monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_confirm", True)
+    plan = post(a, "/sheets/diffs", ticket=preview()["ticket"], edits=[
+        {"cell": "B2", "replacement": "Dato privado ficticio"}, {"cell": "C2", "replacement": "=1+2"},
+    ]).json()
+    operation, fingerprint = plan["operationId"], plan["digest"]
+    url = PATH + "/sheets/fixture-receipts/" + operation
+    expected_missing = {"detail": "Recibo ficticio no disponible."}
+    missing = a.get(url, params={"digest": fingerprint})
+    assert missing.status_code == 404 and missing.json() == expected_missing
+    calls = []
+    commit = fixture.apply_fixture_copy
+
+    def lose_ack(*args):
+        calls.append(1)
+        commit(*args)
+        raise HTTPException(503, "Respuesta ficticia perdida")
+
+    monkeypatch.setattr(fixture, "apply_fixture_copy", lose_ack)
+    assert post(a, "/sheets/fixture-confirm", confirmation=plan["confirmation"],
+                digest=fingerprint, confirm=True).status_code == 503
+
+    # Advance beyond the original signed confirmation without sending another POST.
+    from voz.security import unseal
+
+    proof = unseal(plan["confirmation"])
+    current_time = fixture.time.time
+    monkeypatch.setattr(fixture.time, "time", lambda: current_time() + fixture.TTL + 1)
+    assert fixture.time.time() > proof["expires"]
+    assert pick(a).is_success
+    monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", "{}")
+    second = type(a)(a.app)
+    assert second.post("/api/v1/auth/login", headers={"Origin": ORIGIN}, json={
+        "email": "one@example.com", "password": PASSWORD,
+    }).is_success
+    assert second.cookies["voz_session"] != a.cookies["voz_session"]
+    read = second.get(url, params={"digest": fingerprint})
+    assert read.is_success
+    summary = read.json()
+    assert set(summary) == {"fixture", "status", "operationId", "digest", "recordedAt"}
+    assert summary["operationId"] == operation and summary["digest"] == fingerprint
+    assert summary["status"] == "confirmed"
+    for client, path, digest in [
+        (b, url, fingerprint),
+        (second, url, "0" * 64),
+        (second, PATH + f"/sheets/fixture-receipts/{uuid4()}", fingerprint),
+        (second, PATH + "/sheets/fixture-receipts/invalid", fingerprint),
+    ]:
+        denied = client.get(path, params={"digest": digest})
+        assert denied.status_code == 404 and denied.json() == expected_missing
+
+    with env() as db:
+        row = db.get(Operation, receipt_key(operation))
+        original = row.data
+        row.data = json.dumps({**json.loads(original), "actor": "other-actor"})
+        db.commit()
+    assert second.get(url, params={"digest": fingerprint}).json() == expected_missing
+    with env() as db:
+        db.get(Operation, receipt_key(operation)).data = original
+        db.commit()
+
+    lookup = fixture.recorded_receipt
+
+    def storage_failure(*_args):
+        raise SQLAlchemyError("synthetic storage outage")
+
+    monkeypatch.setattr(fixture, "recorded_receipt", storage_failure)
+    unavailable = second.get(url, params={"digest": fingerprint})
+    assert unavailable.status_code == 503 and "synthetic" not in unavailable.text
+    monkeypatch.setattr(fixture, "recorded_receipt", lookup)
+    assert second.get(url, params={"digest": fingerprint}).json() == summary
+    assert calls == [1]
+    monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_confirm", False)
+    assert second.get(url, params={"digest": fingerprint}).json() == expected_missing
