@@ -5,7 +5,7 @@ import json
 import secrets
 import time
 from functools import lru_cache
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from uuid import UUID
 
 import httpx
@@ -296,6 +296,7 @@ class Graph:
 
     async def collection(self, path, params=None, *, max_items=1000, pin_resource=False):
         resource_path = path.partition("?")[0]
+        selected_fields = (params or {}).get("$select") if pin_resource else None
         result = []
         for _ in range(20):
             page = await self.request("GET", path, params=params)
@@ -305,6 +306,9 @@ class Graph:
             if not page.get("@odata.nextLink"):
                 return result
             path, params = graph_path(page["@odata.nextLink"]), None
-            if pin_resource and path.partition("?")[0] != resource_path:
-                raise GraphError("paginacion_invalida")
+            if pin_resource:
+                next_path, _, query = path.partition("?")
+                next_fields = parse_qs(query, keep_blank_values=True).get("$select")
+                if next_path != resource_path or (next_fields is not None and next_fields != [selected_fields]):
+                    raise GraphError("paginacion_invalida")
         raise GraphError("coleccion_excede_limite")

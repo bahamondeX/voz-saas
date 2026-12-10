@@ -814,3 +814,9 @@ def test_settings_resource_pagination_preserves_collection(dbfx, params, collect
         assert rejected.status_code == 409
         assert "paginaci" in rejected.json()["detail"].lower()
         assert next_page.call_count == 1 and not foreign.called
+
+        alternate = endpoint + "?%24select=owner%2Cpermissions&%24skiptoken=opaque"
+        expanded_page = upstream.get(alternate).respond(json={"value": []})
+        first.respond(json={"value": [], "@odata.nextLink": alternate})
+        assert client.get(url, params=params).status_code == 409
+        assert not expanded_page.called and next_page.call_count == 1

@@ -208,7 +208,11 @@ def test_notion_paged_context_is_cited_only_after_review_of_same_grant(env, scen
     }
     fact = {
         "type": "paragraph", "id": fragment,
-        "paragraph": {"rich_text": [{"plain_text": REF + " · Revisar el inventario antes de confirmar la solicitud."}]},
+        "paragraph": {"rich_text": [{
+            "plain_text": REF + " · Revisar el inventario antes de confirmar la solicitud.",
+            "href": "https://outside.invalid/pasted-link",
+            "text": {"link": {"url": "https://outside.invalid/pasted-link"}},
+        }]},
     }
     provider = "https://api.notion.com/v1"
     cursors = []
@@ -249,6 +253,7 @@ def test_notion_paged_context_is_cited_only_after_review_of_same_grant(env, scen
             assert response["status"] == "done"
             assert response["outcome"].endswith(" · bloque " + fragment)
             assert nested not in response["outcome"] and "notion_grant" not in response
+            assert "outside.invalid" not in response["outcome"]
             draft = prepare(owner, response["id"]).json()
             assert draft["read_outcome"] == response["outcome"] and not draft["executed"]
             assert prepare(foreign, response["id"]).status_code == 409
