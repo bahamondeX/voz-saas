@@ -27,7 +27,10 @@ from .studio_sheet_store import (
     confirmation_enabled,
     current_sheet,
     operation_id,
+    receipt_key,
+    record_uncertain_receipt,
     recorded_receipt,
+    uncertain_receipt,
 )
 from .workspaces import lock_draft
 
@@ -290,7 +293,8 @@ def read(body: Ticket, user=Depends(current_user), db: Session = Depends(get_db)
                 else:
                     revision, lines = copy["revision"], copy["lines"]
     return {"file": selected_file, "revision": revision, "canDraft": can_draft(w, doc),
-            "canWriteFixture": writes.enabled(db) and can_draft(w, doc), "fragments": [
+            "canWriteFixture": writes.enabled(db) and can_draft(w, doc),
+            "canRenameFixture": writes.enabled(db) and writes.can_rename(w, doc), "fragments": [
                 {"line": number, "text": text} for number, text in enumerate(lines[:2], 1)
             ]}
 
@@ -501,6 +505,10 @@ def confirm_sheet_fixture(body: FixtureConfirmation, user=Depends(current_user),
     operation = operation_id(w.id, user.id, body.digest)
     if receipt := recorded_receipt(db, w.id, user.id, operation, body.digest):
         return receipt.confirmation()
+    if uncertain_receipt(db, w.id, user.id, operation, body.digest):
+        raise HTTPException(502, "El lote sigue pendiente de conciliación.")
+    if db.get(Operation, receipt_key(operation)):
+        raise HTTPException(409, "No se pudo reservar el comprobante del lote.")
 
     edits = [SheetEdit.model_validate(item) for item in evidence["edits"]]
     plan = review_sheet_diff(db, user, evidence["rangeTicket"], edits)
@@ -508,10 +516,11 @@ def confirm_sheet_fixture(body: FixtureConfirmation, user=Depends(current_user),
         raise HTTPException(409, "La huella no coincide con la revisión confirmada.")
     try:
         response = wire.request("sheets", plan["file"]["id"], plan, transport)
+        if not isinstance(response, dict) or response.get("fixture") is not True:
+            raise ValueError("Unexpected fixture acknowledgement")
     except (httpx.HTTPError, ValueError):
+        record_uncertain_receipt(db, w.id, user.id, operation, body.digest)
         raise HTTPException(502, "El transporte ficticio no confirmó el cambio.") from None
-    if not isinstance(response, dict) or response.get("fixture") is not True:
-        raise HTTPException(502, "El transporte ficticio no confirmó el cambio.")
     return apply_fixture_copy(db, w.id, user.id, plan, SHEETS[plan["sheet"]].revision)
 
 
@@ -529,6 +538,8 @@ def sheet_fixture_receipt(operation: str, digest: str = "", user=Depends(current
     try:
         w = workspace_for(db, user)
         receipt = recorded_receipt(db, w.id, user.id, operation, digest)
+        if not receipt and uncertain_receipt(db, w.id, user.id, operation, digest):
+            raise HTTPException(409, "El lote sigue pendiente de conciliación.")
     except SQLAlchemyError:
         raise HTTPException(503, "No se pudo consultar el comprobante. Reintenta la consulta.") from None
     except HTTPException as error:

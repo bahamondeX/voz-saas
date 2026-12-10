@@ -11,6 +11,7 @@ import socket
 import sys
 import threading
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -148,6 +149,8 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             monkeypatch.setattr(settings(), "studio_drive_fixture_rename_grants",
                                 json.dumps({workspace: [south.file_id(workspace)]}))
             if width == 1280:
+                monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_confirm", True)
+                monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_ui_save", True)
                 monkeypatch.setattr(settings(), "studio_drive_fixture_draft_grants",
                                     json.dumps({workspace: [south.file_id(workspace)]}))
                 monkeypatch.setattr(settings(), "studio_calendar_fixture_grants", json.dumps({
@@ -463,12 +466,43 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                 if out:
                     sheet.screenshot(path=Path(out) / "sheets-lote-local.png")
                     (Path(out) / "sheets-recibo-lote.json").write_text(
-                        json.dumps(receipt, indent=2, ensure_ascii=False) + "\n"
+                        json.dumps({key: value for key, value in receipt.items() if key != "confirmation"},
+                                   indent=2, ensure_ascii=False) + "\n"
                     )
                 tab_field.select_option("turnos")
                 expect(sheet.get_by_role("heading", name="Cambio propuesto · sin aplicar")).to_have_count(0)
                 tab_field.select_option("repuestos")
+                range_field.select_option("A1:C3")
+                sheet.get_by_role("button", name="Abrir rango elegido").click()
+                first_edit.get_by_label("Celda con permiso de borrador").select_option("B2")
+                first_edit.get_by_label("Texto literal de reemplazo").fill("Pendiente de recuento")
+                sheet.get_by_role("button", name="Añadir otra celda").press("Enter")
+                second_cell.select_option("C2")
+                replacement.fill("=1+2")
+                replacement.press("Enter")
+                save_batch = sheet.get_by_role("button", name="Guardar lote ficticio")
+                expect(save_batch).to_be_enabled()
+                sheet_posts = []
+
+                def lose_sheet_ack(route):
+                    assert not sheet_posts
+                    response = route.fetch()
+                    assert response.ok
+                    sheet_posts.append(response.json()["operationId"])
+                    route.fulfill(status=504, json={"detail": "Fixture: se perdió la respuesta"})
+
+                page.route("**/sheets/fixture-confirm", lose_sheet_ack)
+                save_batch.press("Enter")
+                expect(sheet.get_by_role("heading", name="Resultado incierto.", exact=False)).to_be_focused()
+                expect(save_batch).to_have_count(0)
+                sheet.get_by_role("button", name="Consultar estado").press("Enter")
+                expect(sheet.get_by_role("heading", name="Lote guardado en el laboratorio")).to_be_focused()
+                assert len(sheet_posts) == 1
+                page.unroute("**/sheets/fixture-confirm", lose_sheet_ack)
+                sheet.get_by_role("button", name="Abrir rango elegido").click()
+                expect(sheet.get_by_text("=1+2", exact=True)).to_be_visible()
             else:
+                expect(sheet.get_by_role("button", name="Guardar lote ficticio")).to_have_count(0)
                 expect(sheet.get_by_role("button", name="Revisar cambios de celdas")).to_have_count(0)
                 if out:
                     sheet.screenshot(path=Path(out) / "sheets-rango-movil.png", style=".sidebar {visibility:hidden}")
@@ -896,6 +930,33 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             final = client.get("/api/v1/state").json()
             assert final["balancePenCents"] == 0 and final["numbers"] == [] and not final["agentReady"]
             assert final["profile"]["calendarRead"] is connect
+            monkeypatch.setattr(settings(), "studio_workspace_lab", True)
+            page.reload()
+            google_lab = page.locator(".workspace-lab")
+            google_lab.get_by_role("button", name="Proponer herramientas de recepción").click(timeout=5000)
+            ref = google_lab.get_by_label("Referencia", exact=True)
+            ref.fill(f"LAB-REAGENDA-{width}")
+            start = google_lab.get_by_label("Inicio con zona horaria")
+            first_start = datetime.fromisoformat(start.input_value())
+            google_lab.get_by_role("button", name="Guardar herramientas").click()
+            google_lab.get_by_role("button", name="Probar herramientas").click()
+            google_lab.get_by_role("button", name="Reservar sin invitados", exact=False).click()
+            google_review = google_lab.locator(".lab-review")
+            expect(google_review).to_contain_text("Datos simulados")
+            expect(google_review).to_contain_text("sin invitados ni notificaciones")
+            google_review.get_by_role("button", name="Confirmar operación").press("Enter")
+            expect(google_review).to_contain_text("Reserva confirmada")
+            page.get_by_role("tab", name="Configurar", exact=True).click()
+            google_lab.get_by_role("button", name="Editar herramientas").click()
+            start.fill((first_start + timedelta(hours=1)).isoformat())
+            google_lab.get_by_label("Reprogramar reserva de prueba", exact=False).check()
+            google_lab.get_by_role("button", name="Guardar herramientas").click()
+            google_lab.get_by_role("button", name="Probar herramientas").click()
+            google_lab.get_by_role("button", name="Reprogramar reserva de prueba", exact=False).click()
+            expect(google_review).to_contain_text("sin notificaciones")
+            expect(google_review).to_contain_text("Pendiente de confirmar")
+            google_review.get_by_role("button", name="Confirmar operación").press("Enter")
+            expect(google_review).to_contain_text("Reprogramación simulada")
             assert not unexpected.called
             assert not errors
             browser.close()

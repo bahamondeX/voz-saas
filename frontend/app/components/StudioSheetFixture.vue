@@ -6,7 +6,7 @@ type Value = {kind: 'text' | 'number' | 'formula'; value: string | number};
 type Cell = Value & {address: string; canDraft: boolean};
 type Preview = {sheet: string; range: string; revision: string; cells: Cell[]; ticket: string};
 type Edit = {cell: string; replacement: string};
-type Diff = {changes: {before: Value; after: Value; cell: string}[]; range: string; digest: string; applyAvailable: false};
+type Diff = {changes: {before: Value; after: Value; cell: string}[]; range: string; digest: string; applyAvailable: false; canSaveFixture?: boolean; operationId?: string; confirmation?: string};
 
 const props = defineProps<{ticket: string}>();
 const emit = defineEmits<{invalidated: [message: string]}>();
@@ -28,6 +28,10 @@ const retry = shallowRef<() => Promise<void>>();
 const tabPicker = ref<HTMLSelectElement>();
 const previewTitle = ref<HTMLElement>();
 const diffTitle = ref<HTMLElement>();
+const receiptTitle = ref<HTMLElement>();
+const pending = ref<{operationId: string; digest: string}>();
+const outcome = ref('');
+
 
 function resetPreview() {
   preview.value = undefined;
@@ -92,7 +96,7 @@ async function addEdit() {
 
 function propose() {
   const ticket = preview.value?.ticket;
-  if (!ticket || !ready.value) return;
+  if (!ticket || !ready.value || pending.value) return;
   diff.value = undefined;
   const changes = edits.value.map(edit => ({...edit}));
   return run(async () => {
@@ -102,6 +106,50 @@ function propose() {
     await nextTick();
     diffTitle.value?.focus();
   });
+}
+
+function finishSave() {
+  pending.value = undefined;
+  outcome.value = 'Lote guardado en el laboratorio';
+  resetPreview();
+}
+
+async function saveBatch() {
+  const review = diff.value;
+  if (!review?.canSaveFixture || !review.confirmation || !review.operationId || busy.value || pending.value) return;
+  pending.value = {operationId: review.operationId, digest: review.digest};
+  diff.value = undefined;
+  await run(async () => {
+    try {
+      await api(path + '/fixture-confirm', {
+        body: {confirmation: review.confirmation, digest: review.digest, confirm: true},
+        signal: AbortSignal.timeout(8000),
+      });
+      finishSave();
+    } catch (cause) {
+      if (cause instanceof ApiError && [403, 404, 409].includes(cause.status)) {
+        pending.value = undefined;
+        throw cause;
+      }
+      outcome.value = 'Resultado incierto. Consulta el recibo antes de decidir.';
+    }
+  }, () => receiptTitle.value?.focus());
+}
+
+function checkReceipt() {
+  const request = pending.value;
+  if (!request) return;
+  return run(async () => {
+    try {
+      await api(path + '/fixture-receipts/' + request.operationId + '?digest=' + request.digest, {
+        signal: AbortSignal.timeout(8000),
+      });
+      finishSave();
+    } catch (cause) {
+      if (!(cause instanceof ApiError) || ![404, 409].includes(cause.status)) throw cause;
+      outcome.value = 'Sin confirmación. El lote sigue pendiente de conciliación.';
+    }
+  }, () => receiptTitle.value?.focus());
 }
 
 onMounted(loadTabs);
@@ -138,7 +186,7 @@ onMounted(loadTabs);
           <dt>{{ item.address }}</dt><dd>{{ item.value }}</dd>
         </template>
       </dl>
-      <form v-if="editable.length" ref="sheetForm" @submit.prevent="propose">
+      <form v-if="editable.length && !pending" ref="sheetForm" @submit.prevent="propose">
         <fieldset v-for="(edit, index) in edits" :key="index" :disabled="busy" class="sheet-edit">
           <legend>{{ t('Cambio {index}', {index: index + 1}) }}</legend>
           <label class="field"><span>{{ t('Celda con permiso de borrador') }}</span>
@@ -165,7 +213,7 @@ onMounted(loadTabs);
       </form>
       <div v-if="diff" class="sheet-diff">
         <h5 ref="diffTitle" tabindex="-1">{{ t('Cambio propuesto · sin aplicar') }}</h5>
-        <p>{{ diff.range }}</p>
+        <p>{{ preview.sheet }} · {{ diff.range }}</p>
         <div v-for="change in diff.changes" :key="change.cell">
           <h6>{{ change.cell }}</h6>
           <dl>
@@ -173,9 +221,21 @@ onMounted(loadTabs);
             <dt>{{ t('Nuevo texto literal') }}</dt><dd><ins>{{ change.after.value }}</ins></dd>
           </dl>
         </div>
-        <p class="micro">{{ t('La aplicación de cambios no está habilitada en el laboratorio.') }}</p>
+        <template v-if="diff.canSaveFixture">
+          <button type="button" class="button outline small" :disabled="busy" @click="saveBatch">
+            {{ t('Guardar lote ficticio') }}
+          </button>
+          <button type="button" class="button outline small" :disabled="busy" @click="diff = undefined">{{ t('Cancelar') }}</button>
+        </template>
+        <p v-else class="micro">{{ t('La aplicación de cambios no está habilitada en el laboratorio.') }}</p>
         <button type="button" class="button outline small" disabled>{{ t('Aplicar cambio') }}</button>
       </div>
+    </div>
+    <div v-if="outcome" aria-live="polite">
+      <h5 ref="receiptTitle" tabindex="-1">{{ t(outcome) }}</h5>
+      <button v-if="pending" type="button" class="button outline small" :disabled="busy" @click="checkReceipt">
+        {{ t('Consultar estado') }}
+      </button>
     </div>
   </section>
 </template>

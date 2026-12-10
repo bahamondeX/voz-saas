@@ -220,7 +220,9 @@ def evidence(row):
     if surface == "Contrato fixture Google":
         if connector in {"google-docs", "google-drive"}:
             return "PostgreSQL, HTTP ficticio y Composer Chromium"
-        return "PostgreSQL y contrato HTTP ficticio; proveedor pendiente"
+        if connector == "google-sheets":
+            return "PostgreSQL, HTTP ficticio RAW y Composer Chromium; control STUDIO_DRIVE_FIXTURE_SHEET_UI_SAVE"
+        return "PostgreSQL y PATCH interceptado; reagendamiento simulado en Composer Chromium"
     if connector in {"zendesk", "hubspot"} and surface == "Fixture Composer":
         if operation.endswith("/cancel"):
             return "API PostgreSQL desechable; cancelación sin efecto"

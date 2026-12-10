@@ -385,7 +385,7 @@ def test_sheet_fixture_confirmation_is_explicit_versioned_and_idempotent(env, mo
     assert preview()["cells"] == opened["cells"]
 
 
-def test_confirmation_rolls_back_copy_when_receipt_cannot_commit(env, monkeypatch):
+def test_confirmation_blocks_transport_and_copy_when_receipt_collides(env, monkeypatch):
     from sqlalchemy import select as select_rows
 
     from voz.studio_sheet_store import receipt_key
@@ -400,6 +400,10 @@ def test_confirmation_rolls_back_copy_when_receipt_cannot_commit(env, monkeypatc
     with env() as db:
         db.add(Operation(id=receipt_key(plan["operationId"]), workspace_id=wb, kind="receipt-fixture-collision"))
         db.commit()
+    def unexpected_transport(*_args):
+        raise AssertionError("Receipt collision must fail before transport")
+
+    monkeypatch.setattr(fixture.wire, "request", unexpected_transport)
     response = post(a, "/sheets/fixture-confirm", confirmation=plan["confirmation"],
                     digest=plan["digest"], confirm=True)
     assert response.status_code == 409
@@ -508,3 +512,35 @@ def test_sheet_receipt_recovers_lost_ack_in_new_owner_session(env, monkeypatch):
     assert calls == [1]
     monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_confirm", False)
     assert second.get(url, params={"digest": fingerprint}).json() == expected_missing
+
+
+def test_sheet_wire_timeout_keeps_actor_bound_uncertain_receipt(env, monkeypatch):
+    import httpx
+
+    a, b, _, preview = batch_fixture(monkeypatch)
+    monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_confirm", True)
+    before = preview()
+    edits = [{"cell": "B2", "replacement": "Stock pendiente"}, {"cell": "C2", "replacement": "=1+2"}]
+    hidden = post(a, "/sheets/diffs", ticket=before["ticket"], edits=edits).json()
+    assert not hidden["canSaveFixture"] and not hidden["applyAvailable"]
+    monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_ui_save", True)
+    plan = post(a, "/sheets/diffs", ticket=before["ticket"], edits=edits).json()
+    assert plan["canSaveFixture"] and not plan["applyAvailable"]
+    calls = []
+
+    def timeout(service, resource, payload, transport):
+        calls.append((service, resource))
+        raise httpx.ReadTimeout("fixture")
+
+    monkeypatch.setattr(fixture.wire, "request", timeout)
+    payload = {"confirmation": plan["confirmation"], "digest": plan["digest"], "confirm": True}
+    assert post(a, "/sheets/fixture-confirm", **payload).status_code == 502
+    assert post(a, "/sheets/fixture-confirm", **payload).status_code == 502
+    assert len(calls) == 1
+    url = PATH + "/sheets/fixture-receipts/" + plan["operationId"]
+    pending = a.get(url, params={"digest": plan["digest"]})
+    assert pending.status_code == 409
+    assert pending.json() == {"detail": "El lote sigue pendiente de conciliación."}
+    assert b.get(url, params={"digest": plan["digest"]}).status_code == 404
+    assert a.get(url, params={"digest": "0" * 64}).status_code == 404
+    assert preview()["cells"] == before["cells"]

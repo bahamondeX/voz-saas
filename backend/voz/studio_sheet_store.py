@@ -72,6 +72,18 @@ def recorded_receipt(db, workspace_id, actor_id, operation, fingerprint):
     return stored
 
 
+def uncertain_receipt(db, workspace_id, actor_id, operation, fingerprint):
+    row = db.get(Operation, receipt_key(operation))
+    return bool(row and row.workspace_id == workspace_id and row.kind == "sheet-fixture-receipt"
+                and row.status == "uncertain" and row.data == digest(f"{actor_id}/{fingerprint}"))
+
+
+def record_uncertain_receipt(db, workspace_id, actor_id, operation, fingerprint):
+    db.add(Operation(id=receipt_key(operation), workspace_id=workspace_id,
+                     kind="sheet-fixture-receipt", status="uncertain", data=digest(f"{actor_id}/{fingerprint}")))
+    db.commit()
+
+
 def current_sheet(db, workspace_id, file_id, sheet_id, base):
     if not confirmation_enabled(db):
         return base

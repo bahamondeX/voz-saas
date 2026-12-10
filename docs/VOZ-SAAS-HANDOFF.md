@@ -454,3 +454,24 @@ PYTHONPATH="$BROWSER_DEPS" \
 ## Siguiente prompt
 
 > Siguiente hito pequeño. Agrega paginación de bloques al lector de Notion ya autorizado. Liga cada cursor al actor, espacio, página y revisión, y vuelve a comprobar el grant antes de cada página. Conserva fragmentos como texto literal y demuestra que revocar el permiso entre páginas impide seguir leyendo. Usa fixtures y deja la propuesta de subpágina sin ejecutar.
+
+## Sprint de conectores · Google en Composer
+
+Worktree `/Users/oscarbahamonde/Desktop/voz-studio-window-1`, rama local `review/notion-connected-pagination`, base de este tramo `c625039`. `8185d15` implementa el renombre en Composer. El [inventario](VOZ-CONNECTOR-INVENTORY.md) y la [guía del laboratorio](VOZ-GOOGLE-WRITE-LAB.md) registran las capacidades y el nivel de evidencia.
+
+- **Drive.** En Documentos de laboratorio, seleccionar la guía de Taller sur, abrir sus fragmentos y revisar un nombre nuevo. La revisión muestra el ID, la carpeta y ambos nombres. Editar o cancelar invalida la revisión visible. Confirmar guarda el nombre en la copia PostgreSQL. Si se pierde el acuse, Consultar estado recupera el recibo por GET sin reenviar el PATCH ficticio. La búsqueda usa todavía los títulos del catálogo sintético inicial.
+- **Sheets.** Seleccionar el inventario de Taller sur, pestaña Repuestos, rango A1:C3. Revisar dos celdas autorizadas y guardar el lote ficticio. Para mostrar el control en Composer se necesitan `STUDIO_DRIVE_FIXTURE`, `STUDIO_DRIVE_FIXTURE_SHEET_CONFIRM` y `STUDIO_DRIVE_FIXTURE_SHEET_UI_SAVE`; sus valores por defecto son falsos. Aplicar cambio permanece deshabilitado. El lote usa RAW y conserva fórmulas como texto. Una respuesta perdida tras guardar se recupera por GET. Si el transporte da timeout, la consulta devuelve conciliación pendiente al propietario y la copia queda intacta.
+- **Calendar.** En Chromium se reservó un caso simulado sin invitados, se eligió un horario distinto y se confirmó el reagendamiento en ambos tamaños. PostgreSQL también verificó por separado el contrato PATCH interceptado, con `If-Match`, `sendUpdates=none` y rechazo del segundo intento tras 412.
+- **Ámbito.** 28 pruebas aprobaron, incluidas las dos de Chromium. Aceptación en PostgreSQL desechable `voz_platform_test` sobre loopback y Chromium compilado a 390 y 1280 px. Los scopes se comprueban mediante el contrato del transporte ficticio y los permisos de recurso del laboratorio. El alcance de OAuth y ACL de proveedor, precondiciones remotas, imagen API, staging y producción quedan pendientes. Twilio sigue siendo el único proveedor de telefonía.
+
+Para reproducir, usar `npm --prefix frontend run typecheck`, `npm --prefix frontend run generate` y el corredor `scripts/check-studio-postgres.sh` con el PostgreSQL desechable, `PY_VOZ`, `VOZ_BROWSER_EXECUTABLE` y Playwright local. Ejecutar las pruebas en secuencia y dejar `VOZ_CAPTURE_DIR` sin definir para evitar capturas.
+
+```sh
+scripts/check-studio-postgres.sh --tb=short tests/test_studio_google_write_wire.py \
+  tests/test_studio_drive_fixture.py tests/test_google_lab_calendar.py \
+  tests/test_connector_inventory.py tests/test_connector_release_guards.py \
+  ../scripts/check-studio-onboarding.py
+node --test frontend/tests/studio-preferences.test.mjs
+```
+
+**Siguiente corte.** Revisar la candidata por separado con flags apagados y conservar la rama remota de revisión en su SHA publicado. Como corte de producto fuera de Google, el registro ya incluye la preparación WooCommerce de una incidencia para revisión por pedido/SKU. Verificar primero si ese borrador local puede persistirse y recuperarse con permiso por recurso y recibo mínimo. Excluir cobros, reembolsos, pedidos y envíos externos del corte. Revisar imagen y staging cuando el Mac tenga margen y se autorice el destino exacto.

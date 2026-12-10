@@ -8,7 +8,7 @@ from voz.config import settings
 
 FLAGS = (
     "studio_calendar_fixture", "studio_drive_fixture", "studio_drive_fixture_file_write", "studio_drive_fixture_sheet_confirm",
-    "studio_notion_fixture", "studio_notion_fixture_write",
+    "studio_drive_fixture_sheet_ui_save", "studio_notion_fixture", "studio_notion_fixture_write",
     "studio_gmail_draft_fixture", "studio_gmail_draft_fixture_save",
     "studio_slack_draft_fixture", "studio_slack_draft_fixture_save",
     "studio_zendesk_fixture", "studio_zendesk_fixture_note",
