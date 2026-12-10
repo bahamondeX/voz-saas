@@ -101,10 +101,22 @@ def read_binding(lab, provider):
     elif provider == "Zendesk":
         target, grant = (lab.zendesk_subdomain, lab.zendesk_ticket), lab.zendesk
     else:
-        return None
+        target, grant = (lab.slack_channel,), lab.slack
     if not grant or not all(target):
         return None
     return digest(json.dumps([target, sorted(grant.scopes), digest(grant.token.get_secret_value())]))
+
+
+def require_read_bindings(data, inventory, provider):
+    if data["mode"] != "sandbox":
+        return
+    grant = load_grant(inventory)
+    required = ("HubSpot", "Zendesk", "Slack") if provider == "Slack" else (provider,)
+    bindings = data.get("read_bindings", {})
+    for item in required:
+        binding = read_binding(grant, item)
+        if not binding or bindings.get(item) != binding:
+            raise HTTPException(409, "Cambió el recurso o su permiso. Vuelve a consultar el caso.")
 
 
 def owned(db, wid, key, kind):
@@ -186,7 +198,7 @@ async def read_case(body: Run, user: User = Depends(current_user), db: Session =
         receipts = await asyncio.gather(*(read_one(c, grant) for c in CONNECTORS))
         bindings = {
             provider: read_binding(grant, provider)
-            for provider in ("HubSpot", "Zendesk")
+            for provider in ("HubSpot", "Zendesk", "Slack")
         }
     ready = [receipt["outcome"] for receipt in receipts] == ["Encontrado", "Encontrado", "Canal habilitado"]
     row = Operation(
@@ -225,10 +237,7 @@ def prepare(
     )
     if not verified or source.expires <= time.time():
         raise HTTPException(409, "Vuelve a consultar el caso antes de preparar el borrador.")
-    if data["mode"] == "sandbox" and provider in {"HubSpot", "Zendesk"}:
-        binding = read_binding(load_grant(inventory), provider)
-        if not binding or data.get("read_bindings", {}).get(provider) != binding:
-            raise HTTPException(409, "Cambió el recurso o su permiso. Vuelve a consultar el caso.")
+    require_read_bindings(data, inventory, provider)
     key = source.id + ":" + provider.lower()
     if row := db.get(Operation, key):
         return public(row)
@@ -271,6 +280,13 @@ def approve(draft_id: str, body: Confirm, user: User = Depends(current_user), db
     if data["provider"] != "Slack":
         raise HTTPException(409, "El borrador requiere revisión.")
     status = "approved_simulation" if data["mode"] == "simulation" else "approved_local"
+    if row.status == status:
+        return public(row)
+    if data["mode"] == "sandbox":
+        source = owned(db, w.id, row.id.removesuffix(":slack"), READ)
+        if source.status != "done" or source.expires <= time.time():
+            raise HTTPException(409, "Vuelve a consultar el caso antes de aprobar.")
+        require_read_bindings(json.loads(source.data), inventory_for(w.id, reject_foreign=True), "Slack")
     db.execute(
         update(Operation)
         .where(

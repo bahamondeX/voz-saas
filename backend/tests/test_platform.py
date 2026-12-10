@@ -1208,3 +1208,51 @@ def test_hubspot_voice_contact_is_only_owner_review_proposal(env):
         assert owner.get(endpoint + "/status").json()["status"] == "cancelled"
         assert owner.post(endpoint + "/execute", json={"confirm": True}, headers=headers(owner)).status_code == 409
         assert not upstream.calls
+
+
+def test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar(env):
+    from datetime import UTC, datetime, timedelta
+
+    from voz.db import Operation, ToolCredential
+    from voz.security import digest, seal
+
+    client, foreign = account(), account("outside-ms-calendar@example.com")
+    workspace = activate(env)
+    other_workspace = activate(env, "outside-ms-calendar@example.com")
+    with env() as db:
+        grant = Connection(workspace_id=workspace, provider="microsoft", scopes="Mail.Send",
+                           tokens=seal({"access_token": "fixture"}), expires=int(time.time()) + 1800)
+        db.add_all([
+            grant,
+            Operation(id=workspace + ":published-tools", workspace_id=workspace, kind="published-tools",
+                      status="done", data='["legacy:microsoft"]'),
+            ToolCredential(workspace_id=workspace, token_hash=digest("voice-cal-fixture"),
+                           token=seal({"value": "voice-cal-fixture"})),
+        ])
+        db.commit()
+        grant_id = grant.id
+    start = datetime.now(UTC) + timedelta(days=1)
+    payload = {"provider": "microsoft", "action": "availability", "start": start.isoformat(),
+               "end": (start + timedelta(minutes=30)).isoformat()}
+    key = {"X-VOZ-Tool-Key": "voice-cal-fixture"}
+    path = f"/agent-tools/{workspace}/request"
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        calendar = upstream.get("https://graph.microsoft.com/v1.0/me/calendar/calendarView").respond(
+            json={"value": [{"showAs": "busy", "isCancelled": False, "subject": "synthetic private event"}]}
+        )
+        assert foreign.post(f"/agent-tools/{other_workspace}/request", json=payload, headers=key).status_code == 401
+        assert client.post(path, json=payload, headers=key).status_code == 403
+        assert not upstream.calls
+        with env() as db:
+            db.get(Connection, grant_id).scopes = "Calendars.ReadBasic"
+            db.commit()
+        assert client.post(path, json={**payload, "calendarId": "different"}, headers=key).status_code == 422
+        assert not upstream.calls
+        response = client.post(path, json=payload, headers=key)
+        assert response.json() == {"available": False, "start": payload["start"], "end": payload["end"]}
+        assert calendar.calls.last.request.url.params["$select"] == "showAs,isCancelled"
+        with env() as db:
+            db.get(Connection, grant_id).scopes = "Mail.Send"
+            db.commit()
+        assert client.post(path, json=payload, headers=key).status_code == 403
+        assert calendar.call_count == 1

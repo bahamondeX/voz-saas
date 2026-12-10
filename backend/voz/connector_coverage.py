@@ -155,13 +155,19 @@ def witness(key, state):
                ("servicedesk", "voice", "get_ticket_status")}:
         test = "test_preview_budget.py" if connector == "google-calendar" else "test_servicedesk.py"
         found.update(contract=test, postgres=test, **{"synthetic-voice": test})
+    if key[:2] == ("slack", "configuration") and operation in {"read", "prepare", "approve"}:
+        source = "test_b2b_lab.py::test_slack_sandbox_review_uses_same_verified_case_and_permits_only_local_approval"
+        found.update(contract=source, postgres=source)
+    if key[:2] == ("shopify", "configuration") and operation in {"read", "prepare"}:
+        source = "test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant"
+        found.update(contract=source, postgres=source)
     if key[:2] == ("stripe", "configuration") and operation in {"read", "prepare"}:
         found.update(contract="test_retail_lab.py", postgres="test_retail_lab.py")
     if key[:2] == ("google-calendar", "configuration") and operation in {"configure-capabilities", "approve-event"}:
         found.update(contract="test_studio.py", postgres="test_studio.py")
         if operation == "approve-event":
             found["browser"] = "scripts/check-studio-onboarding.py"
-    if key[:2] == ("commerce", "voice") and operation in {"availability", "contact_find", "price"}:
+    if key[:2] == ("commerce", "voice") and operation in {"availability", "contact_find", "price", "stock"}:
         source = "test_commerce.py::test_voice_read_from_published_recipe_with_revocation"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key[:2] == ("commerce", "voice") and operation in {"contact_create", "lead"}:
@@ -171,6 +177,9 @@ def witness(key, state):
         found["postgres"] = "test_studio_notion_mutations.py · selección, diff y cancelación"
     if key == ("gmail", "composer", "attach-fixture"):
         found["postgres"] = "test_studio_gmail_draft_fixture.py · revisión y cancelación de adjunto local"
+    if key == ("microsoft", "voice", "availability"):
+        source = "test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("google-calendar", "voice", "meeting"):
         found.update(contract="test_studio.py", postgres="test_studio.py")
     if key in {("onedrive", "configuration", "list-items"), ("excel", "configuration", "list-tables-columns")}:

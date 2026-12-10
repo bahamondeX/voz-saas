@@ -275,8 +275,14 @@ def evidence(row):
         return "PostgreSQL; respuesta de Graph y renovación de Entra interceptadas"
     if connector == "commerce" and surface == "Voz comercial" and operation in {"contact_create", "lead"}:
         return "PostgreSQL y voz sintética; aprobación pendiente, revocación y cancelación sin tráfico"
-    if connector == "commerce" and surface == "Voz comercial" and operation in {"availability", "contact_find", "price"}:
+    if connector == "commerce" and surface == "Voz comercial" and operation in {"availability", "contact_find", "price", "stock"}:
         return "PostgreSQL y voz sintética; receta publicada, lectura exacta y revocación sin tráfico"
+    if (connector, surface, operation) == ("microsoft", "Voz /request", "availability"):
+        return "PostgreSQL y voz sintética; calendario principal, permiso y proyección mínima"
+    if connector == "slack" and surface == "Lab B2B" and operation in {"read", "prepare", "approve"}:
+        return "PostgreSQL y transporte interceptado; caso fijado, aprobación local sin publicar"
+    if connector == "shopify" and surface == "Lab retail" and operation in {"read", "prepare"}:
+        return "PostgreSQL y GraphQL interceptado; pedido de prueba exacto y borrador local"
     if connector == "calendar" and surface == "Voz /request":
         return "PostgreSQL; política publicada, FreeBusy y solicitud de aprobación probados"
     if surface == "Lab Google" and operation in {"read-doc", "read-row", "find"}:

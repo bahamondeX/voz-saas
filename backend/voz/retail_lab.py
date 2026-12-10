@@ -15,7 +15,7 @@ from .b2b_connectors import ConnectorFailure
 from .config import settings
 from .db import Operation, Workspace, get_db
 from .retail_connectors import Mode, Provider, RetailSandbox, Strict, lookup
-from .security import current_user
+from .security import current_user, digest
 
 router = APIRouter(prefix="/api/v1/studio/retail-lab")
 READ = "voz-retail-read"
@@ -48,7 +48,20 @@ def scope(db: Session = Depends(get_db), user=Depends(current_user)):
 
 
 def public(row):
-    return {"id": row.id, "status": row.status, **json.loads(row.data)}
+    data = json.loads(row.data)
+    data.pop("shopify_binding", None)
+    return {"id": row.id, "status": row.status, **data}
+
+
+def shopify_binding(lab):
+    grant = lab.shopify
+    if grant is None or grant.proof_expires <= time.time():
+        return None
+    claims = [
+        grant.shop, grant.order, grant.subject_tag, grant.proof_expires,
+        digest(grant.identity_proof.get_secret_value()), digest(grant.token.get_secret_value()),
+    ]
+    return digest(json.dumps(claims))
 
 
 @router.post("/read", status_code=201)
@@ -73,13 +86,16 @@ async def read(body: Query, lab=Depends(scope), db: Session = Depends(get_db)):
             outcome = "Bloqueada por credencial externa"
         status = "blocked"
         origin = "Sin ejecución verificada"
+    data = {"provider": body.provider, "mode": body.mode, "origin": origin, "outcome": outcome}
+    if body.provider == "Shopify" and body.mode == "sandbox" and status == "done":
+        data["shopify_binding"] = shopify_binding(lab)
     row = Operation(
         id=uuid4().hex,
         workspace_id=lab.workspace,
         kind=READ,
         status=status,
         expires=int(time.time()) + 900,
-        data=json.dumps({"provider": body.provider, "mode": body.mode, "origin": origin, "outcome": outcome}),
+        data=json.dumps(data),
     )
     db.add(row)
     db.commit()
@@ -100,6 +116,10 @@ def prepare(source_id: str, lab=Depends(scope), db: Session = Depends(get_db)):
         raise HTTPException(409, "Este servicio ya no está disponible en el laboratorio.")
     if row.status != "done" and data["provider"] != "WhatsApp":
         raise HTTPException(409, "Falta verificar el caso.")
+    if data["provider"] == "Shopify" and data["mode"] == "sandbox":
+        binding = shopify_binding(lab)
+        if not binding or binding != data.get("shopify_binding"):
+            raise HTTPException(409, "Cambió el pedido o su permiso. Vuelve a consultar el caso.")
     draft_id = row.id + ":draft"
     existing = db.get(Operation, draft_id)
     if existing:

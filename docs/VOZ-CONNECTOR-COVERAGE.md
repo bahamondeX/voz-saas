@@ -5,8 +5,8 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 39 | 39 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 11 | 11 | 0 | 9 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 44 | 44 | 4 | 0 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 13 | 13 | 0 | 11 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -46,7 +46,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | commerce | voice | price | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · price |
 | commerce | voice | quote | registered |  | Voz comercial · quote |
 | commerce | voice | status | registered |  | Voz comercial · status |
-| commerce | voice | stock | registered |  | Voz comercial · stock |
+| commerce | voice | stock | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · stock |
 | docusign | configuration | prepare · Plantilla del caso · Preparar el sobre de revisión con la plantilla consultada. Destinatarios pendientes de aprobación | lab |  | Lab CRM · prepare |
 | docusign | configuration | read | lab |  | Lab CRM · read |
 | excel | configuration | create-lead-row | registered |  | Graph comercial · create-lead-row |
@@ -126,7 +126,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | linear | configuration | read | lab |  | Lab CRM · read |
 | microsoft | configuration | review-legacy-mail | registered | contract · test_studio.py, postgres · test_studio.py | Correo Ajustes · review-legacy-mail |
 | microsoft | configuration | review-mail-send | registered | contract · test_commerce.py, postgres · test_commerce.py | Graph comercial · review-mail-send |
-| microsoft | voice | availability | registered |  | Voz /request · availability |
+| microsoft | voice | availability | registered | contract · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar, postgres · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar, synthetic-voice · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar | Voz /request · availability |
 | microsoft | voice | email | registered |  | Voz /request · email |
 | microsoft | voice | meeting | registered |  | Voz /request · meeting |
 | notion | composer | create-child | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/child-proposal; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
@@ -165,16 +165,16 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | shopify | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /shopify/choose; Fixture Composer · POST /shopify/search |
 | shopify | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | shopify | composer-assignment | read | assignment |  | Asignación Composer · read |
-| shopify | configuration | prepare | lab |  | Lab retail · prepare |
-| shopify | configuration | read | lab |  | Lab retail · read |
+| shopify | configuration | prepare | lab | contract · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant, postgres · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant | Lab retail · prepare |
+| shopify | configuration | read | lab | contract · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant, postgres · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant | Lab retail · read |
 | slack | composer | publish | missing |  | Fixture Composer · publish |
 | slack | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /slack/reviews/{operation}; Fixture Composer · POST /slack/reviews; Fixture Composer · POST /slack/reviews/{operation}/cancel; Fixture Composer · POST /slack/reviews/{operation}/confirm |
 | slack | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /slack/channels; Fixture Composer · POST /slack/channels/choose |
 | slack | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | slack | composer-assignment | read | assignment |  | Asignación Composer · read |
-| slack | configuration | approve | lab |  | Lab B2B · approve |
-| slack | configuration | prepare | lab |  | Lab B2B · prepare |
-| slack | configuration | read | lab |  | Lab B2B · read |
+| slack | configuration | approve | lab | contract · test_b2b_lab.py::test_slack_sandbox_review_uses_same_verified_case_and_permits_only_local_approval, postgres · test_b2b_lab.py::test_slack_sandbox_review_uses_same_verified_case_and_permits_only_local_approval | Lab B2B · approve |
+| slack | configuration | prepare | lab | contract · test_b2b_lab.py::test_slack_sandbox_review_uses_same_verified_case_and_permits_only_local_approval, postgres · test_b2b_lab.py::test_slack_sandbox_review_uses_same_verified_case_and_permits_only_local_approval | Lab B2B · prepare |
+| slack | configuration | read | lab | contract · test_b2b_lab.py::test_slack_sandbox_review_uses_same_verified_case_and_permits_only_local_approval, postgres · test_b2b_lab.py::test_slack_sandbox_review_uses_same_verified_case_and_permits_only_local_approval | Lab B2B · read |
 | slack | configuration | verify-channel | registered | contract · test_integration_catalog.py, postgres · test_integration_catalog.py | Verificación Ajustes · verify-channel |
 | stripe | configuration | prepare | lab | contract · test_retail_lab.py, postgres · test_retail_lab.py | Lab retail · prepare |
 | stripe | configuration | read | lab | contract · test_retail_lab.py, postgres · test_retail_lab.py | Lab retail · read |

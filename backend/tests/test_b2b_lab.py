@@ -309,3 +309,41 @@ def test_settings_support_read_and_draft_keeps_exact_grant(env, provider, scenar
             denied = prepare(owner, receipt["id"], provider)
             assert denied.status_code == 409 and "permiso" in denied.json()["detail"]
         assert len(mock.calls) == 3
+
+
+@pytest.mark.parametrize("changed", ["channel", "role", "related-resource"])
+def test_slack_sandbox_review_uses_same_verified_case_and_permits_only_local_approval(env, changed):
+    owner, foreign = account(), account("outside-slack-review@example.com")
+    enable(owner)
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        upstream.get(HUBSPOT).mock(side_effect=hubspot_read)
+        upstream.get(ZENDESK).respond(json={"ticket": {"id": 101, "subject": "synthetic private ticket"}})
+        upstream.get(SLACK).mock(side_effect=slack_read)
+        assert read(foreign, "sandbox").status_code == 409 and not upstream.calls
+        source = read(owner, "sandbox").json()
+        assert source["status"] == "done"
+        result = next(item for item in source["receipts"] if item["provider"] == "Slack")
+        assert result["outcome"] == "Canal habilitado" and result["status"] == "Completada"
+        assert "secret channel" not in json.dumps(source) and "read_bindings" not in source
+        draft = prepare(owner, source["id"], "Slack").json()
+        assert draft["status"] == "pending_approval" and not draft["sent"]
+        assert approve(foreign, draft["id"]).status_code == 404
+        assert approve(owner, draft["id"], False).status_code == 422
+
+        original = settings().acceptance_b2b_json
+        config = json.loads(original.get_secret_value())
+        if changed == "channel":
+            config["slack_channel"] = "C112345678"
+        elif changed == "role":
+            config["slack"]["scopes"] = ["channels:write"]
+        else:
+            config["zendesk_ticket"] = "102"
+        settings().acceptance_b2b_json = SecretStr(json.dumps(config))
+        assert prepare(owner, source["id"], "Slack").status_code == 409
+        assert approve(owner, draft["id"]).status_code == 409
+        assert len(upstream.calls) == 3
+        settings().acceptance_b2b_json = original
+        completed = approve(owner, draft["id"]).json()
+        assert completed["status"] == "approved_local" and completed["sent"] is completed["executed"] is False
+        assert approve(owner, draft["id"]).json() == completed
+        assert len(upstream.calls) == 3 and all(call.request.method == "GET" for call in upstream.calls)

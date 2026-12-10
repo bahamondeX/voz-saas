@@ -176,3 +176,49 @@ def test_stripe_test_only(env, token, live, case_matches, allowed):
             assert preview.status_code == 409
         assert len(mock.calls) == (0 if token.startswith("rk_live") else 2 if allowed else 1)
         assert all(call.request.method == "GET" for call in mock.calls)
+
+
+@pytest.mark.parametrize("changed", ["order", "proof-expired", "credential"])
+def test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant(env, changed):
+    client, foreign = account(), account("outside-shop-review@example.com")
+    config = setup_lab(client)
+
+    def respond(request):
+        data = json.loads(request.content)
+        assert data["query"].startswith("query") and "mutation" not in data["query"]
+        if "currentAppInstallation" in data["query"]:
+            return httpx.Response(200, json={"data": {
+                "shop": {"myshopifyDomain": shop, "plan": {"partnerDevelopment": True}},
+                "currentAppInstallation": {"accessScopes": [{"handle": "read_orders"}]},
+            }})
+        assert data["variables"] == {"id": order}
+        return httpx.Response(200, json={"data": {"order": {
+            "id": order, "test": True, "tags": [case], "displayFulfillmentStatus": "FULFILLED",
+            "email": "not-disclosed@example.test",
+        }}})
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        remote = upstream.post(f"https://{shop}/admin/api/2026-10/graphql.json").mock(side_effect=respond)
+        assert read(foreign, "Shopify", "sandbox", proof).status_code == 409
+        assert read(client, "Shopify", "sandbox", "incorrect-proof").json()["status"] == "blocked"
+        assert not upstream.calls
+        response = read(client, "Shopify", "sandbox", proof)
+        receipt = response.json()
+        assert receipt["status"] == "done" and receipt["outcome"] == "Pedido de prueba · enviado"
+        assert all(secret not in response.text for secret in ("shopify_binding", proof, order, "not-disclosed"))
+        path = receipt["id"] + "/prepare"
+        local = post(client, path).json()
+        assert local["status"] == "pending_approval" and local["sent"] is local["executed"] is False
+        assert post(client, local["id"] + "/execute").status_code in {404, 405}
+        assert len(upstream.calls) == 2
+
+        target = config["shopify"]
+        if changed == "order":
+            target["order"] = "gid://shopify/Order/124"
+        elif changed == "proof-expired":
+            target["proof_expires"] = int(time.time()) - 1
+        else:
+            target["token"] = "rotated-synthetic"
+        settings().acceptance_retail_json = SecretStr(json.dumps(config))
+        assert post(client, path).status_code == 409
+        assert remote.call_count == 2

@@ -31,6 +31,11 @@ GOOGLE_CALENDAR_READ = {
     "https://www.googleapis.com/auth/" + suffix
     for suffix in ("calendar", "calendar.readonly", "calendar.events.freebusy", "calendar.freebusy")
 }
+MICROSOFT_CALENDAR_READ = {
+    scope
+    for name in ("Calendars.ReadBasic", "Calendars.Read", "Calendars.ReadWrite")
+    for scope in (name, "https://graph.microsoft.com/" + name)
+}
 GOOGLE_CALENDAR_WRITE = {"https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events"}
 GOOGLE_GMAIL_SEND = {"https://www.googleapis.com/auth/gmail.send"}
 MICROSOFT_MAIL_SEND = {"Mail.Send", "https://graph.microsoft.com/Mail.Send"}
@@ -174,8 +179,12 @@ def action_write_scope(provider):
 
 async def availability(db, w, a):
     target = calendar_target(a)
-    token = await connection_token(db, w.id, a.provider,
-                                   any_scope=GOOGLE_CALENDAR_READ if a.provider == "calendar" else None)
+    if a.provider == "microsoft" and a.calendarId is not None:
+        raise HTTPException(422, "La consulta usa el calendario principal de Microsoft.")
+    token = await connection_token(
+        db, w.id, a.provider,
+        any_scope=GOOGLE_CALENDAR_READ if a.provider == "calendar" else MICROSOFT_CALENDAR_READ,
+    )
     headers = {"Authorization": "Bearer " + token}
     if a.provider == "calendar":
         data = await remote(
@@ -195,7 +204,7 @@ async def availability(db, w, a):
     else:
         data = await remote(
             "GET",
-            "https://graph.microsoft.com/v1.0/me/calendarView?"
+            "https://graph.microsoft.com/v1.0/me/calendar/calendarView?"
             + __import__("urllib.parse", fromlist=["urlencode"]).urlencode(
                 {
                     "startDateTime": a.start.isoformat(),
