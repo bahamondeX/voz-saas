@@ -171,6 +171,22 @@ PYTHONPATH=/private/tmp/voz-studio-window-1-browser312 \
 
 Próximo tramo para revisión: conectar al Composer la revisión del padre y de un campo de texto permitido, exponer la consulta segura de recibo después del timeout y repetir las pruebas de dos sesiones en navegador. Mantener apagada la capacidad por defecto y revisar el contrato oficial de Notion para validar recurso y campo antes de proponer un transporte real.
 
+## Segundo tramo de escritura · Notion en Composer
+
+Implementación y prueba del recorrido en `f7b944a`, sobre la base `11656f3`.
+
+El panel de laboratorio presenta solo las acciones autorizadas por el backend. La selección y la revisión son pasos separados de la confirmación. Se ve el destino exacto, permiso, revisión, vencimiento y antes/después. La confirmación guarda la copia sintética y el recibo en la misma transacción. Los conflictos y revocaciones se vuelven terminales para la revisión rechazada. Ante una respuesta perdida la interfaz conserva el identificador y consulta por GET. Si el recibo no está disponible, la UI mantiene el resultado incierto y solo ofrece volver a consultarlo.
+
+El flag `STUDIO_NOTION_FIXTURE_WRITE` sigue apagado por defecto, exige el fixture de Notion en desarrollo, el PostgreSQL local `voz_platform_test` y un permiso separado del workspace. El título y el bloque leídos reflejan la copia autorizada. La búsqueda sigue basada en el catálogo sintético inicial. La subpágina creada tiene un ID sintético en el recibo y el almacén, sin conceder acceso automático a ese recurso. El recibo del panel queda disponible durante la sesión del componente. Para recuperar tras recargar, el GET protegido exige el ID de operación y el mismo actor.
+
+```sh
+# Reusar las variables del tramo anterior, Chromium local y frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+node --test frontend/tests/studio-preferences.test.mjs
+```
+
+Pasaron 39 pruebas focalizadas de API e inventario y 2 recorridos Chromium sobre PostgreSQL desechable. También pasaron Nuxt typecheck y generate, cuatro pruebas de locales/tema/marca y Ruff. Los dos tamaños de Chromium prueban selección por teclado, foco al revisar y al terminar, cancelación, creación con pérdida de acuse y un solo POST, y ausencia de controles con el flag apagado. Móvil confirma un bloque y comprueba una revocación. Escritorio confirma un título y comprueba que una edición adelantada impide confirmar una revisión obsoleta. Sin staging ni proveedor real. [Candidata y checklist](VOZ-CONNECTOR-RELEASE.md) · [Siguiente contrato, Zendesk](VOZ-ZENDESK-FIXTURE-CONTRACT.md)
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |

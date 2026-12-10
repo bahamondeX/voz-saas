@@ -1,5 +1,6 @@
 """Deterministic inventory of catalog, laboratory and voice dispatch surfaces."""
 
+from collections import Counter
 from typing import get_args
 
 from . import (
@@ -132,7 +133,8 @@ def rows():
                 target = "google-sheets"
             elif suffix == "/diffs":
                 target = "google-docs"
-            items.append((target, "Fixture Composer", f"{','.join(sorted(route.methods))} {suffix}",
+            path = route.path.removeprefix("/api/v1/studio/fixtures")
+            items.append((target, "Fixture Composer", f"{','.join(sorted(route.methods))} {path}",
                           "Recurso sintético vinculado al espacio", "Solo fixture; flags OFF por defecto"))
     return sorted(items)
 
@@ -155,10 +157,14 @@ GATES = {
 
 def gate(row):
     connector, surface, operation, *_ = row
+    if surface == "Notion web/fixture" and operation in {"create-child", "update-title", "update-block"}:
+        return "STUDIO_NOTION_FIXTURE + STUDIO_NOTION_FIXTURE_WRITE y permiso"
     if surface != "Fixture Composer":
         return GATES[surface]
     if connector == "notion":
-        return "STUDIO_NOTION_FIXTURE_WRITE + permiso" if "/mutations/" in operation else "STUDIO_NOTION_FIXTURE"
+        if "/mutations/" in operation:
+            return "STUDIO_NOTION_FIXTURE + STUDIO_NOTION_FIXTURE_WRITE y permiso"
+        return "STUDIO_NOTION_FIXTURE"
     if connector == "google-calendar":
         return "STUDIO_CALENDAR_FIXTURE"
     if "fixture-confirm" in operation or "fixture-receipts" in operation:
@@ -166,17 +172,37 @@ def gate(row):
     return "STUDIO_DRIVE_FIXTURE"
 
 
+def evidence(row):
+    connector, surface, operation, *_ = row
+    if connector != "notion":
+        return "Consultar suites y recibos del conector"
+    if surface == "Fixture Composer":
+        if operation.endswith("/copy/view"):
+            return "API PostgreSQL desechable"
+        return "API PostgreSQL y recorrido Chromium"
+    if surface == "Notion web/fixture":
+        if operation in {"create-child", "update-title", "update-block"}:
+            return "Copia PostgreSQL y recorrido Chromium; proveedor pendiente"
+        return "Contrato existente; proveedor no verificado en este tramo"
+    return "Registro de la superficie"
+
+
 def markdown():
+    entries = rows()
+    counts = Counter(row[1] for row in entries)
+    breakdown = ", ".join(f"{surface} ({count})" for surface, count in sorted(counts.items()))
     header = (
         "# Inventario de operaciones por superficie\n\n"
         "Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. "
         "Cada fila representa un registro, un despacho o un hueco identificado. "
-        "La cobertura de inventario y la aceptación del proveedor se miden por separado.\n\n"
+        "Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. "
+        "La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.\n\n"
+        f"Entradas por superficie ({len(entries)} en total): {breakdown}.\n\n"
         "## Inventario reproducible\n\n"
-        "| Conector | Superficie | Operación | Destino | Estado en el código | Puerta |\n"
-        "| --- | --- | --- | --- | --- | --- |\n"
+        "| Conector | Superficie | Operación | Destino | Estado en el código | Puerta | Evidencia |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
     )
-    return header + "".join("| " + " | ".join(cell.replace("|", "\\|") for cell in (*row, gate(row))) + " |\n" for row in rows())
+    return header + "".join("| " + " | ".join(cell.replace("|", "\\|") for cell in (*row, gate(row), evidence(row))) + " |\n" for row in entries)
 
 
 if __name__ == "__main__":
