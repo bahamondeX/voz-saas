@@ -4,7 +4,7 @@ import { ApiError } from '~/composables/useApi';
 type Page = {id: string; title: string; context: string; canRead: boolean};
 type Result = Page & {ticket: string};
 type Results = {results: Result[]; cursor: string | null};
-type Reading = {page: Page; revision: string; fragments: {blockId: string; text: string}[]};
+type Reading = {page: Page; revision: string; canDraftChild: boolean; fragments: {blockId: string; text: string}[]};
 
 const {t} = useStudioPreferences();
 const path = 'studio/fixtures/notion';
@@ -14,6 +14,11 @@ const results = ref<Results>();
 const chosen = ref<{page: Page; ticket: string}>();
 const reading = ref<Reading>();
 const children = ref<Results>();
+const draftTitle = ref('');
+const draftContent = ref('');
+const proposal = ref<{parent: Page & {revision: string}; title: string; content: string; digest: string}>();
+const proposalTitle = ref<HTMLElement>();
+watch([draftTitle, draftContent], () => { proposal.value = undefined; });
 const busy = ref(false);
 const error = ref('');
 const retry = shallowRef<() => Promise<void>>();
@@ -26,6 +31,9 @@ function clearReading() {
   chosen.value = undefined;
   reading.value = undefined;
   children.value = undefined;
+  proposal.value = undefined;
+  draftTitle.value = '';
+  draftContent.value = '';
 }
 
 async function run(action: () => Promise<void>, focus?: () => void) {
@@ -76,6 +84,9 @@ function openPage() {
   if (!ticket) return;
   reading.value = undefined;
   children.value = undefined;
+  proposal.value = undefined;
+  draftTitle.value = '';
+  draftContent.value = '';
   return run(async () => {
     reading.value = await api<Reading>(path + '/read', {body: {ticket}, signal: AbortSignal.timeout(8000)});
   }, () => readingTitle.value?.focus());
@@ -87,6 +98,15 @@ function listChildren(cursor?: string) {
   return run(async () => {
     children.value = await api<Results>(path + '/children', {body: {ticket, cursor}});
   }, () => childrenTitle.value?.focus());
+}
+function proposeChild() {
+  const ticket = chosen.value?.ticket;
+  const title = draftTitle.value.trim(), content = draftContent.value.trim();
+  if (!ticket || !reading.value?.canDraftChild || !title || !content) return;
+  proposal.value = undefined;
+  return run(async () => {
+    proposal.value = await api(path + '/child-proposal', {body: {ticket, title, content}});
+  }, () => proposalTitle.value?.focus());
 }
 </script>
 
@@ -133,6 +153,27 @@ function listChildren(cursor?: string) {
         <cite>{{ t('Bloque {id}', {id: fragment.blockId}) }}</cite>
         <p>{{ fragment.text }}</p>
       </blockquote>
+      <form v-if="reading.canDraftChild" @submit.prevent="proposeChild">
+        <label class="field"><span>{{ t('Título de la subpágina propuesta') }}</span>
+          <input v-model="draftTitle" :disabled="busy" maxlength="80" required/>
+        </label>
+        <label class="field"><span>{{ t('Contenido inicial ficticio') }}</span>
+          <textarea v-model="draftContent" :disabled="busy" maxlength="400" rows="2" required/>
+        </label>
+        <button class="button outline small" :disabled="busy || !draftTitle.trim() || !draftContent.trim()">
+          {{ t('Revisar propuesta de subpágina') }}
+        </button>
+      </form>
+      <div v-if="proposal" class="notion-proposal">
+        <h5 ref="proposalTitle" tabindex="-1">{{ t('Subpágina propuesta · sin crear') }}</h5>
+        <dl>
+          <dt>{{ t('Página padre exacta') }}</dt>
+          <dd>{{ proposal.parent.title }} · {{ proposal.parent.context }} · {{ proposal.parent.revision }}</dd>
+          <dt>{{ t('Título de la subpágina propuesta') }}</dt><dd>{{ proposal.title }}</dd>
+          <dt>{{ t('Contenido inicial ficticio') }}</dt><dd>{{ proposal.content }}</dd>
+        </dl>
+        <button type="button" class="button outline small" disabled>{{ t('Crear subpágina') }}</button>
+      </div>
       <button type="button" class="button outline small" :disabled="busy" @click="listChildren()">
         {{ t('Ver subpáginas autorizadas') }}
       </button>
@@ -158,5 +199,5 @@ function listChildren(cursor?: string) {
 .notion-fixture{border-top:1px solid var(--studio-line);margin-top:1rem;padding-top:1rem;display:grid;gap:.65rem}
 .notion-fixture :is(h3,h4,h5,p){margin-block:.25rem}.notion-fixture ul{padding-inline-start:1.25rem}.notion-fixture li{margin-bottom:.75rem}
 .notion-reading{background:var(--studio-soft);padding:.8rem;border-radius:.75rem;overflow-wrap:anywhere}
-.notion-reading blockquote{margin:.6rem 0;padding-inline-start:.75rem;border-inline-start:2px solid var(--studio-accent)}
+.notion-proposal dd{margin:0 0 .45rem}.notion-reading blockquote{margin:.6rem 0;padding-inline-start:.75rem;border-inline-start:2px solid var(--studio-accent)}
 </style>

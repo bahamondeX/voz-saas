@@ -712,5 +712,13 @@
   "Ver más subpáginas": "See more subpages",
   "La página o el permiso ya no están disponibles.": "The page or permission is no longer available.",
   "La página o su revisión cambió. Busca de nuevo.": "The page or revision changed. Search again.",
-  "El permiso de esta página solo cubre metadatos.": "Page permission covers metadata only."
+  "El permiso de esta página solo cubre metadatos.": "Page permission covers metadata only.",
+  "Título de la subpágina propuesta": "Proposed subpage title",
+  "Contenido inicial ficticio": "Test starting content",
+  "Revisar propuesta de subpágina": "Review subpage proposal",
+  "Subpágina propuesta · sin crear": "Proposed subpage · not created",
+  "Página padre exacta": "Exact parent page",
+  "Crear subpágina": "Create subpage",
+  "El permiso no permite proponer una subpágina aquí.": "This permission does not allow proposing a subpage here.",
+  "Usa un título de una sola línea.": "Use a single-line title."
 }

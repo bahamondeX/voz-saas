@@ -49,6 +49,7 @@ class Grant(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     revision: str = Field(min_length=1, max_length=48)
     read: bool = False
+    draftChild: bool = False
     children: list[str] = Field(default_factory=list, max_length=8)
 
 
@@ -68,6 +69,12 @@ class Ticket(BaseModel):
 
 class ChildQuery(Ticket):
     cursor: str | None = Field(default=None, max_length=2500)
+
+
+class ChildProposal(Ticket):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=80)
+    content: str = Field(min_length=1, max_length=400)
 
 
 def context(db, user):
@@ -162,7 +169,8 @@ def choose(body: Ticket, user=Depends(current_user), db: Session = Depends(get_d
 def read(body: Ticket, user=Depends(current_user), db: Session = Depends(get_db)):
     grants, binding = context(db, user)
     key, page, _ = read_authority(body.ticket, "notion-read", grants, binding)
-    return {"page": metadata(key, grants), "revision": page.revision, "fragments": [
+    return {"page": metadata(key, grants), "revision": page.revision, "canDraftChild": grants[key].draftChild,
+            "fragments": [
         {"blockId": block_id, "text": text} for block_id, text in page.blocks[:2]
     ]}
 
@@ -175,3 +183,21 @@ def children(body: ChildQuery, user=Depends(current_user), db: Session = Depends
                    if key in grants and PAGES[key].parent == parent})
     scope = {**binding, "parent": parent, "parentRevision": page.revision}
     return pagination(keys, grants, scope, "notion-child-cursor", body.cursor)
+
+
+@router.post("/child-proposal")
+def propose_child(body: ChildProposal, user=Depends(current_user), db: Session = Depends(get_db)):
+    grants, binding = context(db, user)
+    key, page, _ = read_authority(body.ticket, "notion-read", grants, binding)
+    if not grants[key].draftChild:
+        raise HTTPException(403, "El permiso no permite proponer una subpágina aquí.")
+    if len(body.title.splitlines()) != 1:
+        raise HTTPException(422, "Usa un título de una sola línea.")
+    draft = {
+        "operation": "propose_child_page",
+        "parent": {**metadata(key, grants), "revision": page.revision},
+        "title": body.title,
+        "content": body.content,
+    }
+    return {**draft, "digest": digest(json.dumps({**binding, **draft}, sort_keys=True)),
+            "applyAvailable": False}

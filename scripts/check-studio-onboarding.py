@@ -113,7 +113,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             monkeypatch.setattr(settings(), "studio_notion_fixture_grants", json.dumps({
                 workspace: {
                     "norte": {"revision": "v1", "read": True},
-                    "sur": {"revision": "v1", "read": True, "children": ["turnos", "oculta"]},
+                    "sur": {"revision": "v1", "read": True, "children": ["turnos", "oculta"], "draftChild": width == 1280},
                     "archivo": {"revision": "v1", "read": False},
                     "sala": {"revision": "v1", "read": True},
                     "turnos": {"revision": "v1", "read": True},
@@ -442,10 +442,22 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
                 notion.locator(".notion-reading").screenshot(
                     path=Path(out) / f"notion-pagina-{width}.png", style=".sidebar {visibility:hidden}"
                 )
+            if width == 1280:
+                notion.get_by_label("Título de la subpágina propuesta").fill("Turnos para revisión")
+                notion.get_by_label("Contenido inicial ficticio").fill("Registro ficticio del taller sur.")
+                notion.get_by_role("button", name="Revisar propuesta de subpágina").press("Enter")
+                expect(notion.get_by_role("heading", name="Subpágina propuesta · sin crear")).to_be_focused()
+                expect(notion.locator(".notion-proposal").get_by_text("Guía del taller · Taller sur · s2")).to_be_visible()
+                expect(notion.get_by_role("button", name="Crear subpágina")).to_be_disabled()
+                if out:
+                    notion.locator(".notion-proposal").screenshot(path=Path(out) / "notion-subpagina-propuesta.png")
+            else:
+                expect(notion.get_by_role("button", name="Revisar propuesta de subpágina")).to_have_count(0)
             monkeypatch.setattr(settings(), "studio_notion_fixture_grants", "{}")
             open_notion.click()
             expect(notion.get_by_role("alert")).to_have_text("La selección o la búsqueda cambió. Empieza de nuevo.")
             expect(notion.get_by_role("heading", name="Bloques de la página elegida")).to_have_count(0)
+            expect(notion.get_by_role("heading", name="Subpágina propuesta · sin crear")).to_have_count(0)
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")

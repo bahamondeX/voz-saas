@@ -123,3 +123,40 @@ def test_notion_search_timeout_has_no_partial_response(env, monkeypatch):
     monkeypatch.setattr(notion, "rank_pages", slow)
     failure = post(a, "/search", query=QUERY)
     assert failure.status_code == 504 and set(failure.json()) == {"detail"}
+
+
+def test_child_proposal_requires_independent_permission_and_exact_parent(env, monkeypatch):
+    a, b = account(), account("elsewhere@example.com")
+    monkeypatch.setattr(settings(), "studio_notion_fixture", True)
+    foreign = grant(b, {"sur": permissions(draftChild=True)})
+
+    def configure(draft):
+        policy(monkeypatch, foreign, grant(a, {
+            "sur": permissions(draftChild=draft),
+            "norte": permissions(),
+        }))
+
+    def opened(key):
+        options = post(a, "/search", query=QUERY).json()["results"]
+        option = next(item for item in options if item["id"] == key)
+        return post(a, "/choose", ticket=option["ticket"]).json()["ticket"]
+
+    configure(False)
+    obsolete = opened("sur")
+    data = {"title": "Turnos para revisión", "content": "<b>Registro ficticio</b>"}
+    assert post(a, "/child-proposal", ticket=obsolete, **data).status_code == 403
+    configure(True)
+    assert post(a, "/child-proposal", ticket=obsolete, **data).status_code == 409
+    ticket = opened("sur")
+    assert post(a, "/read", ticket=ticket).json()["canDraftChild"] is True
+    assert post(a, "/child-proposal", ticket=opened("norte"), **data).status_code == 403
+    assert post(b, "/child-proposal", ticket=ticket, **data).status_code == 409
+    assert post(a, "/child-proposal", ticket=ticket, parent="norte", **data).status_code == 422
+    draft = post(a, "/child-proposal", ticket=ticket, **data).json()
+    assert draft["parent"]["id"] == "sur" and draft["parent"]["revision"] == "s2"
+    assert draft["content"] == data["content"] and draft["applyAvailable"] is False
+    assert post(a, "/child-proposal", ticket=ticket, **data).json()["digest"] == draft["digest"]
+    assert post(a, "/child-proposal/apply", digest=draft["digest"]).status_code == 404
+    assert post(a, "/children", ticket=ticket).json()["results"] == []
+    monkeypatch.setitem(notion.PAGES, "sur", replace(notion.PAGES["sur"], revision="s3"))
+    assert post(a, "/child-proposal", ticket=ticket, **data).status_code == 409
