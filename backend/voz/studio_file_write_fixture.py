@@ -79,6 +79,8 @@ def snapshot(db, w, doc, body):
     if isinstance(body, Edit):
         if doc.kind != "doc" or not can_draft(w, doc):
             raise HTTPException(403, MISSING)
+        if data.get("uncertain"):
+            raise HTTPException(409, "Consulta el comprobante pendiente de este archivo.")
         if body.line > len(data["lines"]):
             raise HTTPException(422, "Selecciona una línea disponible.")
         before, after = data["lines"][body.line - 1], body.replacement
@@ -135,6 +137,23 @@ def receipt(operation: UUID, user=Depends(current_user), db: Session = Depends(g
     return view_receipt(operation, *protected_review(db, user, workspace_for(db, user).id, operation))
 
 
+def save_copy(db, workspace_id, key, row, copy):
+    if row:
+        row.data = seal(copy)
+    else:
+        db.add(Operation(id=key, workspace_id=workspace_id, kind="google-file-fixture-copy",
+                         status="done", data=seal(copy)))
+
+
+def unresolved(db, workspace, row, plan, *, docs_copy=None):
+    if docs_copy:
+        key, copy_row, copy = docs_copy
+        save_copy(db, workspace.id, key, copy_row, {**copy, "uncertain": True})
+    finish_fixture_review(row, plan, "uncertain")
+    db.commit()
+    raise HTTPException(502, "Consulta el comprobante antes de decidir.") from None
+
+
 @router.post("/confirm")
 def confirm(body: FixtureConfirmation, user=Depends(current_user), db: Session = Depends(get_db),
             transport=Depends(wire.fixture_transport)):
@@ -155,26 +174,30 @@ def confirm(body: FixtureConfirmation, user=Depends(current_user), db: Session =
     key, copy_row, copy, change = snapshot(db, w, doc, selected)
     if change != plan["change"]:
         raise HTTPException(409, "Cambió la revisión del archivo.")
+    is_docs = isinstance(selected, Edit)
+    docs_copy = (key, copy_row, copy) if is_docs else None
     try:
-        response = wire.request("docs" if isinstance(selected, Edit) else "drive", change["file"]["id"],
+        response = wire.request("docs" if is_docs else "drive", change["file"]["id"],
                                 change, transport)
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if is_docs and status in {400, 403, 409, 429}:
+            finish_fixture_review(row, plan, "stale" if status in {400, 409} else "rejected")
+            db.commit()
+            raise HTTPException(status, "La edición fue rechazada. Revisa el comprobante.") from None
+        unresolved(db, w, row, plan, docs_copy=docs_copy)
     except (httpx.HTTPError, ValueError):
-        finish_fixture_review(row, plan, "uncertain")
-        db.commit()
-        raise HTTPException(502, "Consulta el comprobante antes de decidir.") from None
+        unresolved(db, w, row, plan, docs_copy=docs_copy)
     if not isinstance(response, dict) or response.get("fixture") is not True:
-        finish_fixture_review(row, plan, "uncertain")
-        db.commit()
-        raise HTTPException(502, MISSING)
-    if isinstance(selected, Edit):
+        unresolved(db, w, row, plan, docs_copy=docs_copy)
+    if is_docs:
+        if response.get("documentId") != change["file"]["id"] or response.get("replies") != [{}, {}]:
+            unresolved(db, w, row, plan, docs_copy=docs_copy)
         copy["lines"][selected.line - 1] = change["after"]
     else:
         copy["name"] = change["after"]
     copy["revision"] = str(uuid4())
-    if copy_row:
-        copy_row.data = seal(copy)
-    else:
-        db.add(Operation(id=key, workspace_id=w.id, kind="google-file-fixture-copy", status="done", data=seal(copy)))
+    save_copy(db, w.id, key, copy_row, copy)
     now = int(time.time())
     finish_fixture_review(row, plan, "confirmed", recorded_at=now)
     db.commit()

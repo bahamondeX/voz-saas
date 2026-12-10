@@ -100,7 +100,7 @@ class DiffRequest(Ticket):
     @classmethod
     def single_line(cls, value: str) -> str:
         value = value.strip()
-        if not value or len(value.splitlines()) != 1:
+        if not value or any(unicodedata.category(char) in {"Cc", "Cs", "Co", "Zl", "Zp"} for char in value):
             raise ValueError("Usa una sola línea de texto.")
         return value
 
@@ -283,6 +283,7 @@ def read(body: Ticket, user=Depends(current_user), db: Session = Depends(get_db)
 
     selected_file = metadata(doc, w.id)
     revision, lines = doc.revision, doc.text
+    uncertain_write = False
     if writes.enabled(db):
         for action in ("rename", "replace-line"):
             row = db.get(Operation, writes.copy_key(w.id, doc.file_id(w.id), action))
@@ -292,8 +293,9 @@ def read(body: Ticket, user=Depends(current_user), db: Session = Depends(get_db)
                     selected_file["title"] = copy["name"]
                 else:
                     revision, lines = copy["revision"], copy["lines"]
+                    uncertain_write = copy.get("uncertain", False)
     return {"file": selected_file, "revision": revision, "canDraft": can_draft(w, doc),
-            "canWriteFixture": writes.enabled(db) and can_draft(w, doc),
+            "canWriteFixture": writes.enabled(db) and not uncertain_write and can_draft(w, doc),
             "canRenameFixture": writes.enabled(db) and writes.can_rename(w, doc), "fragments": [
                 {"line": number, "text": text} for number, text in enumerate(lines[:2], 1)
             ]}

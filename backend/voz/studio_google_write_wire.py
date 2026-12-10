@@ -37,5 +37,13 @@ def request(kind, target, change, transport: httpx.MockTransport):
         return response.json()
 
 
+def fixture_response(request):
+    path = request.url.path
+    if request.url.host == "docs.googleapis.com" and path.endswith(":batchUpdate"):
+        file = path.removeprefix("/v1/documents/").removesuffix(":batchUpdate")
+        return httpx.Response(200, json={"fixture": True, "documentId": file, "replies": [{}, {}]})
+    return httpx.Response(200, json={"fixture": True})
+
+
 def fixture_transport():
-    return httpx.MockTransport(lambda _: httpx.Response(200, json={"fixture": True}))
+    return httpx.MockTransport(fixture_response)
