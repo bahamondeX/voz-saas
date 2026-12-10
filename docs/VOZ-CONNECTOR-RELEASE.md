@@ -34,3 +34,12 @@ Borrado masivo, pagos, cambios de seguridad o roles y exposición pública queda
 - Conservar imágenes y artefactos de la revisión anterior. Ante una regresión, apagar las banderas del conector/capacidad y volver al conjunto anterior de API y frontend/worker que compartan contrato. Los recibos ficticios existentes pueden conservarse bajo su tipo de operación. No limpiar operaciones ambiguas ni reenviar desde un rollback. La persona que publique debe cotejar salud, sesiones y catálogo después de revertir.
 
 Publicación y activación real quedan pendientes de revisión. La escritura ficticia de Notion y su conciliación quedaron verificadas en Composer sobre PostgreSQL. Zendesk agregó una nota interna en un ticket exacto, verificada en la copia PostgreSQL y en Composer de escritorio. HubSpot agregó una nota de CRM a la copia local de un contacto elegido y verificado en dos portales ficticios. [Contrato HubSpot](VOZ-HUBSPOT-NOTE-CONTRACT.md)
+
+## Qué entra a revisión con flags apagados
+
+- **Inventario, documentación y pruebas**. Revisar la matriz versionada y sus denominadores como cambios independientes de cualquier activación.
+- **Código de fixtures**. Las rutas y el Composer de Gmail, HubSpot, Zendesk, Notion, Calendar y Drive pueden revisarse como candidata con sus banderas apagadas. Confirmar en staging el smoke de sesión, Composer y catálogo, y la ausencia de controles/rutas de laboratorio con flags apagados. Gmail reutiliza `operations` y no agrega DDL. La aceptación local no da visto bueno a todos los cambios de la rama.
+- **Staging con cuentas de prueba antes de cualquier transporte real**. Validar consentimiento y revocación por recurso, scopes efectivos, tenant y rol, expiración, concurrencia, cuota, rollback y timeout incierto. Comprobar visibilidad y notificaciones de Zendesk, dirección de la asociación en HubSpot, permisos de campo y paginación en Notion, y alcance por archivo en Google. Gmail real requiere demostrar que la capacidad de borrador no alcanza los ejecutores de envío aun con un token que incluya `gmail.compose`. Los conectores fuera de este grupo conservan su estado documentado.
+- **Rollback**. Mantener los artefactos anteriores y los recibos. Desactivar la capacidad afectada antes de reciclar API/frontend y revisar sesiones y catálogo. Un resultado incierto se consulta por recibo o se deja pendiente.
+
+El [borrador Gmail de laboratorio](VOZ-GMAIL-DRAFT-CONTRACT.md) queda para revisión local. El próximo corte de Slack se limita a un borrador para un canal sintético elegido.

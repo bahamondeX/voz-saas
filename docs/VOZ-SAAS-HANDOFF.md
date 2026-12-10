@@ -217,6 +217,19 @@ scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_st
 
 Los recibos históricos de Zendesk conservan su formato y claves. Una selección o revisión Zendesk emitida antes de este cambio necesita volver a abrirse para incorporar la nueva vinculación al proveedor. El recibo del Composer conserva el ID durante la sesión del componente. La [prueba local](VOZ-HUBSPOT-NOTE-CONTRACT.md) no verifica OAuth, visibilidad real, cuentas de HubSpot, staging ni despliegue. Twilio quedó intacto. El siguiente corte recomendado es la revisión de un borrador Gmail solo en fixtures, documentada en el [roadmap](VOZ-SAAS-ROADMAP.md).
 
+## Quinto tramo de escritura · Borrador Gmail
+
+Base `b8808eb`, implementación y pruebas en `c118a02`. El Composer exige elegir una dirección sintética autorizada y revisar destinatario, asunto y cuerpo de texto simple. La vista previa y el guardado tienen permisos separados. Cancelar abre el editor sin un permiso de guardado heredado. Una revisión posterior invalida la anterior. El servidor revalida la huella contra su propio payload sellado, el actor, el espacio, el grant y el vencimiento. Guarda la copia y el recibo en la misma transacción PostgreSQL. Un acuse perdido da paso a GET sin otro POST de confirmación.
+
+Pasaron **53 pruebas sobre PostgreSQL desechable**, incluidos **dos recorridos Chromium a 390 y 1280 px**, más **10 pruebas focalizadas de Gmail e inventario** tras endurecer la denegación de destinatarios. Escritorio editó, volvió a revisar y recuperó el recibo tras perder la respuesta, con un solo intento de guardado. Móvil comprobó el permiso de solo vista previa. La API comprobó vencimiento, revocación, concurrencia, rollback, aislamiento y rechazo de CC, CCO, HTML, adjuntos y envío. El POST de prueba a envío dio 404 en la API y 405 bajo el montaje estático del navegador. El ejecutor legado rechazó el ID de la copia. Nuxt typecheck, generación acotada, cuatro pruebas de frontend y Ruff también pasaron.
+
+```sh
+# Reusar PostgreSQL y Chromium del primer tramo, con frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_gmail_draft_fixture.py tests/test_studio_hubspot_fixture.py tests/test_studio_zendesk_fixture.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+```
+
+Las banderas siguen apagadas. El ID del recibo permanece durante la sesión del componente. La prueba no usó OAuth, Gmail API ni cuentas reales, y no incluyó staging. El [inventario](VOZ-CONNECTOR-INVENTORY.md) separa vista previa, guardado y envío ausente. El [checklist de release](VOZ-CONNECTOR-RELEASE.md) distingue los cambios de laboratorio revisables con flags apagados de los gates con cuentas de prueba. El [contrato](VOZ-GMAIL-DRAFT-CONTRACT.md) deja como siguiente corte un borrador Slack local para un canal elegido. Twilio permanece intacto.
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
