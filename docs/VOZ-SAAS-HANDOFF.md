@@ -244,6 +244,21 @@ scripts/check-studio-postgres.sh tests/test_connector_release_guards.py tests/te
 
 La evaluación de release se separó del código. Hubo **14 pruebas PostgreSQL** de banderas, inventario y Slack. Incluyen valores por defecto y rutas inactivas con banderas forzadas en configuración de staging, producción y aceptación. La [evaluación local](VOZ-RELEASE-READINESS-LOCAL.md) compara el corte de código con `origin/main` registrado en `becbf43`. GitHub exigió autenticación en la consulta anónima del HEAD remoto. Quedan pendientes la punta remota viva, versión desplegada y smoke con cuentas de prueba en staging. Twilio no se modificó.
 
+## Tramo de aceptación · contrato Notion fijado
+
+Base `3697d79`. En `0d64e43` se conserva `Notion-Version: 2026-03-11`. El cliente web omitió la consulta vacía, excluyó páginas y bloques en papelera y diferencia un cursor incompleto de un fin de lista. El [contrato Notion](VOZ-NOTION-PINNED-CONTRACT.md) incluye las guías oficiales, las fronteras del lector conectado y las diferencias entre fixture y transporte.
+
+Pasaron **24 pruebas en PostgreSQL desechable**. Dos sesiones y dos PIDs confirmaron la misma propuesta de laboratorio, con una subpágina y un recibo compartido. Otra prueba con dos PIDs mantuvo el PATCH ficticio pendiente mientras una segunda solicitud recibió 409. La repetición posterior obtuvo el acuse del flujo legado con un solo PATCH total. La prueba de compatibilidad preservó conexión, selección y acuse previo al inicializar las tablas existentes sin DDL. Las comprobaciones locales confirmaron que los estados de autorización de fixtures siguen apagados y las rutas representativas devuelven 404 fuera de desarrollo permitido.
+
+```sh
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_notion_pinned_contract.py tests/test_studio_notion_mutations.py \
+  tests/test_studio_notion_fixture.py tests/test_connector_release_guards.py \
+  tests/test_catalog_http.py tests/test_platform.py -k 'notion or fixture_routes'
+```
+
+Quedan pendientes la paginación visible del panel Notion conectado, la conciliación de timeouts del append legado con el proveedor y el smoke en staging. El siguiente corte propuesto es un recorrido Chromium que consuma el cursor del contenido en Ajustes sin recorrer hijos y que congele el criterio de búsqueda por cursor. La unidad menor para revisión de release es el cambio de lectura API de Notion con su contrato HTTP ficticio, al aplicar una selección de commits sobre la punta remota autorizada. No hubo llamada a Notion real ni cambios de despliegue; Twilio se preservó.
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
