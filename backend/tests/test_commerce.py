@@ -27,7 +27,7 @@ from test_platform import account, activate, headers
 
 from voz import microsoft
 from voz.commerce_actions import LIMA, MARKERS
-from voz.commerce_worker import tick
+from voz.commerce_worker import poll, tick
 from voz.config import settings
 from voz.db import (
     Base,
@@ -321,8 +321,53 @@ def test_durable_quote_approval_isolation_and_uncertain_send(dbfx):
                     "toRecipients": [{"emailAddress": {"address": "test@example.com"}}],
                     "ccRecipients": [{"emailAddress": {"address": "unreviewed@example.com"}}],
                 }]})
-                # Lose the response after the outbound call, then simulate expiry of the worker lease.
-                assert await tick(saver, factory)
+                # Pause admissions while the first worker owns an in-flight send.
+                started, finish = asyncio.Event(), asyncio.Event()
+
+                async def lose_reply(_request):
+                    started.set()
+                    await asyncio.wait_for(finish.wait(), timeout=8)
+                    raise httpx.ReadTimeout("answer lost")
+
+                cancelled = submit(client, recipe, {"kind": "contact_create", "email": "cancel@example.com", "name": "Fixture"})
+                assert decide(client, cancelled["id"], "reject").is_success
+                pending = submit(client, recipe, {"kind": "contact_create", "email": "pending@example.com", "name": "Fixture"})
+                assert decide(client, pending["id"], "approve").is_success
+
+                with factory() as db:
+                    db.get(CommerceJob, job_id).next_at = 0
+                    db.get(CommerceJob, pending["id"]).next_at = 1
+                    db.commit()
+
+                async with saver_for(dbfx) as standby:
+                    send.mock(side_effect=lose_reply)
+                    active = asyncio.create_task(poll(saver, factory))
+                    try:
+                        await asyncio.wait_for(started.wait(), timeout=8)
+                        settings().microsoft_commerce_enabled = False
+                        assert not await poll(standby, factory)
+                        with factory() as db:
+                            assert db.get(CommerceJob, job_id).status == "running"
+                            assert db.get(CommerceJob, pending["id"]).status == "queued"
+                            assert db.get(CommerceJob, cancelled["id"]).status == "cancelled"
+                    finally:
+                        finish.set()
+                        try:
+                            assert await active
+                        finally:
+                            settings().microsoft_commerce_enabled = True
+                with factory() as db:
+                    account_row = db.get(MicrosoftAccount, conn)
+                    original_scopes = account_row.scopes
+                    account_row.scopes = " ".join(word for word in original_scopes.split() if word != "Contacts.ReadWrite")
+                    queued = db.get(CommerceJob, pending["id"])
+                    queued.next_at = 0
+                    db.commit()
+                assert await poll(saver, factory)
+                assert get(client, pending["id"])["status"] == "failed"
+                with factory() as db:
+                    db.get(MicrosoftAccount, conn).scopes = original_scopes
+                    db.commit()
                 assert get(client, job_id)["status"] == "retry"
                 request = json.loads(send.calls.last.request.content)
                 assert len(request["message"]["attachments"]) == 2

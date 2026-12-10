@@ -542,13 +542,17 @@ async def tick(saver, factory=SessionLocal):
     return True
 
 
-async def main():
+async def poll(saver, factory=SessionLocal):
     from .microsoft import enabled
 
+    return enabled() and await tick(saver, factory)
+
+
+async def main():
     async with checkpointer() as saver:
         while True:
             try:
-                if enabled() and await tick(saver):
+                if await poll(saver):
                     continue
             except Exception as exc:  # noqa: BLE001
                 LOG.error("Cola no disponible: %s", type(exc).__name__)
