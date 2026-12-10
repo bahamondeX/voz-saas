@@ -134,7 +134,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | notion | configuration | append-note | registered |  | Notion web/fixture · append-note |
 | notion | configuration | prepare · Página seleccionada · Añadir una nota de llamada sobre la revisión de inventario | lab |  | Lab CRM · prepare |
 | notion | configuration | prepare · Registro del caso · Proponer la actualización del estado a seguimiento pendiente | lab |  | Lab CRM · prepare |
-| notion | configuration | read | registered | contract · test_notion_pinned_contract.py, postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Lab CRM · read; Notion web/fixture · read |
+| notion | configuration | read | registered | contract · test_notion_pinned_contract.py y test_crm_lab.py (lectura B2B paginada y cita), postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Lab CRM · read; Notion web/fixture · read |
 | notion | configuration | search | registered | contract · test_notion_pinned_contract.py, postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Notion web/fixture · search |
 | notion | voice | create-child | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
 | onedrive | configuration | create-file | registered |  | Graph comercial · create-file |

@@ -62,19 +62,49 @@ def knowledge(ref, page, blocks):
 async def notion_knowledge(client, g, ref):
     page_id = str(g.page)
     headers = {"Notion-Version": notion.VERSION}
-    page = await get(client, notion.ORIGIN + "pages/" + page_id, g, {"read_content"}, headers=headers)
-    require(
-        page["id"] == page_id and page["parent"].get("page_id") == str(g.parent) and notion.title(page) == ref
-    )
-    blocks = await get(
-        client,
-        notion.ORIGIN + "blocks/" + page_id + "/children",
-        g,
-        {"read_content"},
-        headers=headers,
-        params={"page_size": 20},
-    )
-    return knowledge(ref, page, blocks["results"])
+    page_url = notion.ORIGIN + "pages/" + page_id
+    blocks_url = notion.ORIGIN + "blocks/" + page_id + "/children"
+    scopes = {"read_content"}
+
+    def valid_page(page):
+        require(page["object"] == "page" and page["id"] == page_id
+                and page["parent"].get("page_id") == str(g.parent) and notion.title(page) == ref
+                and page.get("in_trash") is False)
+        revision = page.get("last_edited_time")
+        require(isinstance(revision, str) and bool(revision))
+        return revision
+
+    page = await get(client, page_url, g, scopes, headers=headers)
+    revision = valid_page(page)
+    seen = set()
+    cursor = None
+    citation = None
+    expected = ref + " · Revisar el inventario antes de confirmar la solicitud."
+    for _ in range(4):
+        params = {"page_size": 20}
+        if cursor:
+            params["start_cursor"] = cursor
+        result = await get(client, blocks_url, g, scopes, headers=headers, params=params)
+        blocks = result.get("results")
+        require(isinstance(blocks, list) and len(blocks) <= 20)
+        for block in blocks:
+            if block.get("type") != "paragraph" or block.get("in_trash") or block.get("archived"):
+                continue
+            parts = block["paragraph"]["rich_text"]
+            if (citation is None and len(parts) <= 20
+                    and all(isinstance(part.get("plain_text"), str) and len(part["plain_text"]) <= 2000 for part in parts)
+                    and "".join(part["plain_text"] for part in parts) == expected):
+                citation = str(UUID(block["id"]))
+        latest = await get(client, page_url, g, scopes, headers=headers)
+        require(valid_page(latest) == revision)
+        if result.get("has_more") is False:
+            require(citation and not result.get("next_cursor"))
+            return f"Conocimiento del caso · revisar el inventario antes de confirmar la solicitud · bloque {citation}"
+        cursor = result.get("next_cursor")
+        require(result.get("has_more") is True and isinstance(cursor, str)
+                and 0 < len(cursor) <= 1600 and cursor not in seen)
+        seen.add(cursor)
+    require(False)
 
 
 def inventory_status(ref, inventory, request, item_id):

@@ -190,3 +190,71 @@ def test_telegram_callback_stays_scoped_and_draft_is_local(env):
         assert draft["status"] == "pending_approval"
         assert draft["sent"] is draft["executed"] is False
         assert fetch.call_count == 2
+
+
+@pytest.mark.parametrize("scenario", ["success", "empty-cursor", "repeated", "changed", "revoked", "page-limit"])
+def test_notion_paged_context_is_cited_only_after_review_of_same_grant(env, scenario):
+    owner, foreign = account(), account("another-notion-workspace@example.com")
+    workspace = setup_lab(owner)["workspace"]
+    root, parent, fragment, nested = (str(UUID(int=i)) for i in range(10, 14))
+    settings().acceptance_crm_json = SecretStr(json.dumps({
+        "workspace": workspace, "reference": REF,
+        "notion": {"page": root, "parent": parent, "scopes": ["read_content"], "token": "lab-fixture"},
+    }))
+    page = {
+        "object": "page", "id": root, "parent": {"page_id": parent}, "in_trash": False,
+        "last_edited_time": "2026-12-10T00:00:00Z",
+        "properties": {"Name": {"type": "title", "title": [{"plain_text": REF}]}},
+    }
+    fact = {
+        "type": "paragraph", "id": fragment,
+        "paragraph": {"rich_text": [{"plain_text": REF + " · Revisar el inventario antes de confirmar la solicitud."}]},
+    }
+    provider = "https://api.notion.com/v1"
+    cursors = []
+
+    def block_response(request):
+        assert request.headers["Notion-Version"] == "2026-03-11"
+        assert request.url.params["page_size"] == "20"
+        cursors.append(request.url.params.get("start_cursor"))
+        if len(cursors) == 1:
+            return httpx.Response(200, json={
+                "results": [{"type": "child_page", "id": nested, "has_children": True,
+                             "child_page": {"title": "Never follow"}}, fact] if scenario != "success" else [],
+                "has_more": True, "next_cursor": "" if scenario == "empty-cursor" else "page-2",
+            })
+        if scenario == "success":
+            return httpx.Response(200, json={"results": [fact], "has_more": False, "next_cursor": None})
+        cursor = "page-2" if scenario == "repeated" else f"page-{len(cursors) + 1}"
+        return httpx.Response(200, json={"results": [], "has_more": True, "next_cursor": cursor})
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as mock:
+        page_route = mock.get(f"{provider}/pages/{root}").respond(json=page)
+        if scenario == "changed":
+            page_route.side_effect = [httpx.Response(200, json=page),
+                                      httpx.Response(200, json={**page, "last_edited_time": "2026-12-10T00:01:00Z"})]
+        if scenario == "revoked":
+            page_route.side_effect = [httpx.Response(200, json=page), httpx.Response(403, json={})]
+        mock.get(f"{provider}/blocks/{root}/children").mock(side_effect=block_response)
+        assert read(foreign, "Notion", "sandbox").status_code == 409
+        assert not mock.calls
+        response = read(owner, "Notion", "sandbox").json()
+        for call in mock.calls:
+            assert call.request.method == "GET" and str(call.request.url).split("?")[0].endswith(
+                (f"/pages/{root}", f"/blocks/{root}/children"))
+            assert call.request.headers["Notion-Version"] == "2026-03-11"
+        assert len(cursors) <= 4
+        if scenario == "success":
+            assert cursors == [None, "page-2"]
+            assert response["status"] == "done"
+            assert response["outcome"].endswith(" · bloque " + fragment)
+            assert nested not in response["outcome"] and "notion_grant" not in response
+            draft = prepare(owner, response["id"]).json()
+            assert draft["read_outcome"] == response["outcome"] and not draft["executed"]
+            assert prepare(foreign, response["id"]).status_code == 409
+            settings().acceptance_crm_json = SecretStr(json.dumps({"workspace": workspace, "reference": REF}))
+            assert prepare(owner, response["id"]).status_code == 409
+        else:
+            assert response["status"] == "blocked"
+            assert fragment not in response["outcome"]
+            assert prepare(owner, response["id"]).status_code == 409

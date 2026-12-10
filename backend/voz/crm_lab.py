@@ -18,7 +18,7 @@ from .config import settings
 from .crm_connectors import CATALOG_BATCHES, Case, Provider, fixture_result, lookup
 from .db import Operation, Workspace, get_db
 from .retail_connectors import Strict
-from .security import current_user
+from .security import current_user, digest
 
 router = APIRouter(prefix="/api/v1/studio/crm-lab")
 READ = "voz-crm-read"
@@ -70,7 +70,16 @@ def scope(db: Session = Depends(get_db), user=Depends(current_user)):
 
 
 def public(row):
-    return {"id": row.id, "status": row.status, **json.loads(row.data)}
+    data = json.loads(row.data)
+    data.pop("notion_grant", None)
+    return {"id": row.id, "status": row.status, **data}
+
+
+def notion_grant(lab):
+    grant = lab.notion
+    if grant is None:
+        return None
+    return digest(f"{grant.parent}/{grant.page}/{sorted(grant.scopes)}/{grant.token.get_secret_value()}")
 
 
 @router.post("/read", status_code=201)
@@ -111,6 +120,7 @@ async def read(body: Query, lab=Depends(scope), db: Session = Depends(get_db)):
                 "case": lab.reference,
                 "origin": origin,
                 "outcome": outcome,
+                **({"notion_grant": notion_grant(lab)} if body.provider == "Notion" and body.mode == "sandbox" else {}),
             }
         ),
     )
@@ -131,6 +141,10 @@ def prepare(source_id: str, lab=Depends(scope), db: Session = Depends(get_db)):
     data = json.loads(row.data)
     if data["case"] != lab.reference:
         raise HTTPException(409, "La referencia del caso cambió.")
+    if data["provider"] == "Notion" and data["mode"] == "sandbox":
+        current = notion_grant(lab)
+        if not current or current != data.get("notion_grant"):
+            raise HTTPException(409, "La página o el permiso de Notion cambió. Vuelve a consultar el caso.")
     key = row.id + ":draft"
     if draft := db.get(Operation, key):
         return public(draft)

@@ -236,7 +236,11 @@ def gate(row):
 def evidence(row):
     connector, surface, operation, *_ = row
     if surface == "Calendar Ajustes":
-        return "PostgreSQL y contrato interceptado de Calendar; Chromium verifica la opción de invitación"
+        if operation == "approve-event":
+            return "PostgreSQL y Chromium; compatibilidad antigua y comprobante nuevo sin egress"
+        return "PostgreSQL y contrato interceptado de Calendar"
+    if (connector, surface, operation) == ("notion", "Lab CRM", "read"):
+        return "PostgreSQL; HTTP 2026-03-11 interceptado, hasta cuatro lotes directos y cita ligada al grant"
     if (connector, surface, operation) == ("outlook-calendar", "Graph comercial", "list-calendars"):
         return "PostgreSQL; respuesta de Graph y renovación de Entra interceptadas"
     if connector == "calendar" and surface == "Voz /request":

@@ -133,7 +133,10 @@ def witness(key, state):
     if surface == "composer" and (connector, operation) in WIRE:
         found.update(contract="Prueba de solicitud HTTP interceptada", postgres="Suite PG de fixtures")
     if key[:2] == ("notion", "configuration") and operation in {"search", "read"}:
-        found.update(contract="test_notion_pinned_contract.py", postgres="Suite PG Notion",
+        contract = "test_notion_pinned_contract.py"
+        if operation == "read":
+            contract += " y test_crm_lab.py (lectura B2B paginada y cita)"
+        found.update(contract=contract, postgres="Suite PG Notion",
                      browser="scripts/check-notion-connected.py")
     if key in {("google-calendar", "voice", "availability"), ("servicedesk", "voice", "create_ticket"),
                ("servicedesk", "voice", "get_ticket_status")}:

@@ -125,6 +125,8 @@ def contracts():
                 notion + "pages/" + B,
                 {
                     "id": B,
+                    "object": "page",
+                    "last_edited_time": "2026-12-10T00:00:00Z",
                     "parent": {"page_id": A},
                     "in_trash": False,
                     "properties": {"Name": {"type": "title", "title": [{"plain_text": REF}]}},
@@ -133,8 +135,10 @@ def contracts():
             (
                 notion + "blocks/" + B + "/children",
                 {
+                    "has_more": False,
                     "results": [
                         {
+                            "id": C,
                             "type": "paragraph",
                             "paragraph": {
                                 "rich_text": [
@@ -146,6 +150,17 @@ def contracts():
                             },
                         }
                     ]
+                },
+            ),
+            (
+                notion + "pages/" + B,
+                {
+                    "id": B,
+                    "object": "page",
+                    "last_edited_time": "2026-12-10T00:00:00Z",
+                    "parent": {"page_id": A},
+                    "in_trash": False,
+                    "properties": {"Name": {"type": "title", "title": [{"plain_text": REF}]}},
                 },
             ),
         ],
