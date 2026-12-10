@@ -273,6 +273,8 @@ def evidence(row):
     if (surface == "Lab CRM" and connector in {"salesforce", "pipedrive", "intercom", "freshdesk"}
             and operation in {"read", "prepare"}):
         return "PostgreSQL y HTTP interceptado; recurso fijado, grant vigente, borrador local"
+    if surface == "Lab CRM" and connector == "woocommerce" and operation in {"read", "prepare"}:
+        return "PostgreSQL y HTTP interceptado; pedido y SKU exactos, propuesta de incidencia sin cambios externos"
     if surface == "Lab CRM" and connector == "airtable" and operation in {"read", "prepare"}:
         return "PostgreSQL y HTTP interceptado; inventario y solicitud exactos, dos propuestas locales revocables"
     if (connector, surface, operation) == ("microsoft", "Voz /request", "meeting"):

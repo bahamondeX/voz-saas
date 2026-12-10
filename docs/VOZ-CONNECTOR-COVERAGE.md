@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 57 | 57 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 59 | 59 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 17 | 17 | 0 | 15 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -188,8 +188,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | woocommerce | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /woocommerce/choose; Fixture Composer · POST /woocommerce/search |
 | woocommerce | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | woocommerce | composer-assignment | read | assignment |  | Asignación Composer · read |
-| woocommerce | configuration | prepare · Pedido y SKU del caso · Proponer una incidencia y revisión para cambio o devolución | lab |  | Lab CRM · prepare |
-| woocommerce | configuration | read | lab |  | Lab CRM · read |
+| woocommerce | configuration | prepare · Pedido y SKU del caso · Proponer una incidencia y revisión para cambio o devolución | lab | contract · test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku, postgres · test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku | Lab CRM · prepare |
+| woocommerce | configuration | read | lab | contract · test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku, postgres · test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku | Lab CRM · read |
 | word | configuration | generate-docx | registered |  | Graph comercial · generate-docx |
 | zendesk | composer | append-internal-note | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /zendesk/reviews/{operation}; Fixture Composer · POST /zendesk/review; Fixture Composer · POST /zendesk/reviews/{operation}/cancel; Fixture Composer · POST /zendesk/reviews/{operation}/confirm |
 | zendesk | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /zendesk/choose; Fixture Composer · POST /zendesk/search |

@@ -444,3 +444,42 @@ def test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts(en
         if change == "scope":
             assert read(owner, "Airtable", "sandbox").json()["status"] == "blocked"
         assert stock.call_count == order.call_count == 1
+
+
+@pytest.mark.parametrize("drift", ["order", "scope"])
+def test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku(env, drift):
+    owner, outsider = account(), account("outside-woo-support@example.com")
+    config = setup_lab(owner)
+    host = "voz-lab-support.wordpress.com"
+    root = f"https://{host}/wp-json/wc/v3"
+    config["woocommerce"] = {"store": host, "order": 41, "product": 42, "key": "ck_" + "a" * 40,
+                             "token": "cs_fixture", "scopes": ["read"]}
+    settings().acceptance_crm_json = SecretStr(json.dumps(config))
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        order = upstream.get(root + "/orders/41").respond(json={
+            "id": 41, "status": "processing", "line_items": [{"product_id": 42}],
+            "meta_data": [{"key": "voz_lab_case", "value": REF}],
+            "billing": {"email": "private-field@example.com"},
+        })
+        product = upstream.get(root + "/products/42").respond(json={"id": 42, "sku": REF, "stock_quantity": 8})
+        assert read(outsider, "WooCommerce", "sandbox").status_code == 409 and not upstream.calls
+        verified = read(owner, "WooCommerce", "sandbox").json()
+        assert verified["status"] == "done"
+        assert verified["outcome"] == "Pedido en proceso · stock de la referencia: 8 unidades"
+        assert "private-field" not in json.dumps(verified)
+        assert order.call_count == product.call_count == 1
+        assert prepare(outsider, verified["id"]).status_code == 409
+        draft = prepare(owner, verified["id"]).json()
+        assert draft["changes"] == [{"target": "Pedido y SKU del caso",
+                                    "proposal": "Proponer una incidencia y revisión para cambio o devolución."}]
+        assert draft["status"] == "pending_approval" and draft["executed"] is draft["sent"] is False
+        assert prepare(owner, verified["id"]).json() == draft
+        if drift == "order":
+            config["woocommerce"]["order"] = 43
+        else:
+            config["woocommerce"]["scopes"] = ["write"]
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, verified["id"]).status_code == 409
+        if drift == "scope":
+            assert read(owner, "WooCommerce", "sandbox").json()["status"] == "blocked"
+        assert order.call_count == product.call_count == 1

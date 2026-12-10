@@ -139,6 +139,9 @@ def witness(key, state):
             and (operation == "read" or operation.startswith("prepare · "))):
         source = "test_crm_lab.py::test_scoped_provider_contract"
         found.update(contract=source, postgres=source)
+    if surface == "configuration" and connector == "woocommerce" and (operation == "read" or operation.startswith("prepare · ")):
+        source = "test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku"
+        found.update(contract=source, postgres=source)
     if surface == "configuration" and connector == "airtable" and (operation == "read" or operation.startswith("prepare · ")):
         source = "test_crm_lab.py::test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts"
         found.update(contract=source, postgres=source)
