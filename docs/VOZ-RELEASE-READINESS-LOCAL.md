@@ -102,3 +102,29 @@ En la rama local `review/notion-connected-pagination`, `f32c714` conecta Ajustes
 | Drive/Docs/Sheets · metadatos, lectura y diff | Selección por archivo, rangos y celdas, vinculación de cursores y revisiones, diff y recibos ficticios sin tocar archivos. | Picker con cuenta de prueba, `drive.file` efectivo, homónimos y permisos de lectura de archivo/hoja/rango. Las escrituras del proveedor quedan fuera de este smoke. |
 | Gmail · hilo/lectura, borrador local | Transporte ficticio, permiso por recurso y reconciliación del borrador local. Los endpoints del fixture y la separación del ejecutor legado se prueban sin envío. | Validar lectura de hilo con el permiso efectivo y la frontera del operador. Una creación remota posterior requiere autorización explícita. `gmail.compose` también puede enviar; el smoke no debe enviar ni adjuntar. |
 | Slack · selección, metadatos y borrador local | IDs repetidos entre equipos, pertenencia revocada, visibilidad y rechazo de publicación con fixtures. | Verificar el tipo de canal, el ID y pertenencia efectiva con cuenta de prueba en solo lectura. Crear canal, publicar o adjuntar requieren otro alcance. |
+
+## Candidata `e6e92f0` · runtime local y compatibilidad entre versiones
+
+Código exacto verificado: `e6e92f0c6e9155c383ba198068bbf10ac3c432c7`. `ls-remote` con el helper Git autorizado confirmó `main` en `c2045cd0209a18c369d93698f830e42a4788babf` y la rama remota de revisión en `90fe910445507b83dd9687bcabe476dee6e5dbb5`. Ambas puntas son ancestros de este corte; la diferencia con main es 0 commits exclusivos del remoto y 71 de la candidata. No se modificaron referencias remotas. El rango contra main conserva el Dockerfile, el esquema, la migración comercial, los manifiestos de despliegue y el código del Worker.
+
+| Gate | Resultado para `e6e92f0` |
+| --- | --- |
+| Docker y APFS | Preflight de solo lectura. Colima Docker 27.4.0 arm64, 25.126.784 KiB libres en el invitado y disco diferencial con 76.395.200 KiB asignados en APFS. El host tenía 22.234.884 KiB libres y 1.263.364 KiB de margen sobre el piso de 20 GiB. El contexto `backend/` medía 1.856 KiB antes de las exclusiones. Python slim Bookworm estaba etiquetado localmente (149.400.890 bytes) y la imagen histórica `voz-api:acceptance` medía 399.536.168 bytes. No apareció una etiqueta local `ghcr.io/astral-sh/uv:0.9.9`. El Dockerfile ejecuta `uv sync --frozen --no-dev` con compilación de bytecode. Los tamaños de imágenes existentes no permiten acotar capas intermedias, extracción, caché de wheels o crecimiento de APFS. Build e imagen nueva quedan pendientes. |
+| Runtime API exacto | Uvicorn en loopback, entorno `production`, PostgreSQL desechable **14.17 Homebrew**. Pasaron salud, proxy, sesión sintética, catálogo de 23 entradas y roster de ManageEngine. El esquema expuso 136 rutas. Se verificaron 19 flags del modelo de configuración con valor efectivo falso, nueve estados de panel deshabilitados y 11 rutas de fixture cerradas con 404. |
+| Calendar entre versiones | La API nueva rechazó la aprobación antigua con `calendarInvite: true` antes de tráfico de Calendar. Pasó la reserva antigua sin invitación y la aprobación nueva con comprobante. Solo el transporte ficticio recibió los dos POST de creación esperados. |
+| Worker | Frontend regenerado y 81 archivos empaquetados desde el mismo árbol fuente. SHA-256 local de `dist/server/index.js`: `a9bb125d2b12c471f86df89269ea4f663b744ab7412bea8038fd49878f5ca695`. Aprobaron siete pruebas Node del proxy y recursos. El hash identifica este artefacto local de una ejecución y no expresa reproducibilidad binaria entre builds. |
+| Destino privado | El Compose versionado contiene PostgreSQL 17.9, migración, API, jobs, auth y Caddy, con variante para TLS privado. Los archivos locales de configuración de aceptación faltaban y el socket Colima no mostró instancias del proyecto de aceptación. El destino remoto y su SHA no quedaron corroborados. |
+
+**Orden y reversión.** Actualizar primero todas las réplicas de API detrás del balanceador y luego el Worker/frontend emparejado. La protección de Calendar depende de todas las réplicas, porque una API anterior podría aceptar el valor por defecto del frontend antiguo. Si se revierte el frontend, conservar la API nueva como guardia. Si se requiere revertir la API, mantener la ruta de invitación antigua fuera de servicio hasta que el par alterno bloquee ese consentimiento implícito. Los recibos y los datos PostgreSQL se conservan. Este smoke verifica la compatibilidad local con un entorno de configuración equivalente, no certifica TLS, imagen Linux, Compose en ejecución ni staging.
+
+**Subconjunto mínimo para revisión.** La primera promoción útil es Calendar, con los cambios de scope efectivo, aprobación y comprobante en API y el control explícito del panel. Extraer esos hunks a partir de `0311c7e` y `4fcc997` sobre la punta aprobada y ejecutar el mismo smoke de versiones antes de considerar una publicación. No es necesario incluir escrituras de laboratorio, conectores de comercio ni la nueva lectura Notion B2B en esa primera promoción. El subconjunto se propone para revisión y requiere verificar su propio SHA y artefactos.
+
+**Reproducción.** Usar el comando de loopback de la sección anterior con `scripts/check-release-api-loopback.py`; el script verifica el directorio de PostgreSQL, versión y flags a partir de Settings. Para Chromium, con la misma DSN desechable y la salida estática disponible:
+
+```sh
+npm --prefix frontend run generate
+node scripts/build-worker.mjs
+node --test tests/worker.test.mjs
+scripts/check-studio-postgres.sh --tb=short tests/test_connector_release_guards.py \
+  tests/test_servicedesk.py ../scripts/check-notion-connected.py
+```

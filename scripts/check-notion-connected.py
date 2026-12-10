@@ -135,3 +135,90 @@ def test_connected_notion_settings_pagination(env, monkeypatch):  # noqa: F811
         thread.join(8)
         listener.close()
         app.router.routes.pop()
+
+
+def test_notion_b2b_citation_visible_on_mobile(env, monkeypatch):  # noqa: F811
+    from pydantic import SecretStr
+    from test_crm_lab import REF
+
+    client = account()
+    workspace = client.get("/api/v1/state").json()["workspaceId"]
+    page_id, parent_id, block_id, child_id = (str(uuid4()) for _ in range(4))
+    monkeypatch.setattr(settings(), "studio_crm_lab", True)
+    monkeypatch.setattr(settings(), "acceptance_crm_json", SecretStr(json.dumps({
+        "workspace": workspace, "reference": REF,
+        "notion": {"page": page_id, "parent": parent_id, "scopes": ["read_content"], "token": "fixture-token"},
+    })))
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    origin = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    monkeypatch.setattr(settings(), "app_url", origin)
+    app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
+    server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="warning"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+    thread.start()
+    try:
+        with respx.mock(assert_all_mocked=True, assert_all_called=False) as mocked, sync_playwright() as pw:
+            page = {"object": "page", "id": page_id, "in_trash": False, "parent": {"page_id": parent_id},
+                    "last_edited_time": "2026-12-10T00:00:00Z",
+                    "properties": {"title": {"type": "title", "title": [{"plain_text": REF}]}}}
+            mocked.get(notion.ORIGIN + f"pages/{page_id}").respond(json=page)
+            cursors = []
+
+            def children(request):
+                assert request.headers["Notion-Version"] == "2026-03-11"
+                cursor = request.url.params.get("start_cursor")
+                cursors.append(cursor)
+                if not cursor:
+                    return httpx.Response(200, json={
+                        "has_more": True, "next_cursor": "next-b2b",
+                        "results": [{"type": "child_page", "id": child_id, "has_children": True}],
+                    })
+                assert cursor == "next-b2b"
+                return httpx.Response(200, json={"has_more": False, "next_cursor": None, "results": [{
+                    "id": block_id, "type": "paragraph",
+                    "paragraph": {"rich_text": [
+                        {"plain_text": REF + " · Revisar el inventario antes de confirmar la solicitud."},
+                    ]},
+                }]})
+
+            mocked.get(notion.ORIGIN + f"blocks/{page_id}/children").mock(side_effect=children)
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(0.02)
+            assert server.started
+            # The local-auth browser harness emulates only the lab gate after development startup.
+            monkeypatch.setattr(settings(), "acceptance_environment", True)
+            browser = pw.chromium.launch(executable_path=os.environ["VOZ_BROWSER_EXECUTABLE"])
+            context = browser.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+            context.add_cookies([{"name": key, "value": value, "url": origin} for key, value in client.cookies.items()])
+            context.route("**/*", lambda route: (
+                route.continue_() if urlsplit(route.request.url).netloc == urlsplit(origin).netloc else route.abort()
+            ))
+            web = context.new_page()
+            errors = []
+            web.on("pageerror", lambda error: errors.append(str(error)))
+            web.goto(origin + "/panel/")
+            web.get_by_role("tab", name="Probar", exact=True).press("Enter")
+            lab = web.get_by_role("region", name="Consultas y seguimiento")
+            lab.get_by_label("Proveedor del caso").select_option("Notion")
+            lab.get_by_label("Origen del caso").select_option("sandbox")
+            lab.get_by_role("button", name="Consultar Notion").press("Enter")
+            citation = lab.get_by_text(f"bloque {block_id}", exact=False)
+            expect(citation).to_be_visible()
+            expect(lab.get_by_text(child_id, exact=False)).to_have_count(0)
+            with web.expect_response(lambda response: response.url.endswith("/prepare")) as prepared:
+                lab.get_by_role("button", name="Preparar cambios de Notion").press("Enter")
+            draft = prepared.value.json()
+            assert draft["read_outcome"].endswith(f"bloque {block_id}") and not draft["executed"]
+            expect(lab.get_by_text("Borrador local · Pendiente de aprobación")).to_be_visible()
+            assert cursors == [None, "next-b2b"]
+            assert web.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            assert not errors, errors
+            browser.close()
+    finally:
+        server.should_exit = True
+        thread.join(8)
+        listener.close()
+        app.router.routes.pop()

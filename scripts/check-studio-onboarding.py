@@ -981,15 +981,25 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
 
                 page.route("**/actions/fixture-calendar-approval/execute", observe_calendar_choice)
 
+                invitation_api = False
+
                 def invitation_choice(route):
                     assert route.request.post_data_json == {"invite": True}
-                    route.fulfill(status=200, json={"proof": "reviewed-fixture"})
+                    if invitation_api:
+                        route.fulfill(status=200, json={"proof": "reviewed-fixture"})
+                    else:
+                        route.fulfill(status=404, json={"detail": "Revisión de invitación no disponible."})
 
                 page.route("**/actions/fixture-calendar-approval/calendar-invitation", invitation_choice)
                 approve = card.get_by_role("button", name="Confirmar y ejecutar")
                 with page.expect_response(lambda response: response.url.endswith("fixture-calendar-approval/execute")):
                     approve.press("Enter")
                 invite.check()
+                with page.expect_response(lambda response: response.url.endswith("fixture-calendar-approval/calendar-invitation")):
+                    approve.press("Enter")
+                expect(page.get_by_text("Revisión de invitación no disponible.", exact=True)).to_be_visible()
+                assert requests == [{"confirm": True, "calendarInvite": False}]
+                invitation_api = True
                 with page.expect_response(lambda response: response.url.endswith("fixture-calendar-approval/execute")):
                     approve.press("Enter")
                 assert requests == [
