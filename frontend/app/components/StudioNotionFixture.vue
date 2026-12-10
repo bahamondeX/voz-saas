@@ -4,7 +4,7 @@ import { ApiError } from '~/composables/useApi';
 type Page = {id: string; title: string; context: string; canRead: boolean};
 type Result = Page & {ticket: string};
 type Results = {results: Result[]; cursor: string | null};
-type Reading = {page: Page; revision: string; canDraftChild: boolean; fragments: {blockId: string; text: string}[]};
+type Reading = {page: Page; revision: string; canDraftChild: boolean; blockPage: number; cursor: string | null; fragments: {blockId: string; text: string}[]};
 
 const {t} = useStudioPreferences();
 const path = 'studio/fixtures/notion';
@@ -21,6 +21,7 @@ const proposalTitle = ref<HTMLElement>();
 watch([draftTitle, draftContent], () => { proposal.value = undefined; });
 const busy = ref(false);
 const error = ref('');
+const errorMessage = ref<HTMLElement>();
 const retry = shallowRef<() => Promise<void>>();
 const resultsTitle = ref<HTMLElement>();
 const openButton = ref<HTMLButtonElement>();
@@ -53,10 +54,9 @@ async function run(action: () => Promise<void>, focus?: () => void) {
       results.value = undefined;
     }
   } finally { busy.value = false; }
-  if (!error.value && focus) {
-    await nextTick();
-    focus();
-  }
+  await nextTick();
+  if (error.value) errorMessage.value?.focus();
+  else focus?.();
 }
 
 function search(cursor?: string) {
@@ -79,16 +79,16 @@ function choose(candidate: Result) {
   }, () => openButton.value?.focus());
 }
 
-function openPage() {
+function openPage(cursor?: string) {
   const ticket = chosen.value?.ticket;
-  if (!ticket) return;
+  if (!ticket || busy.value) return;
   reading.value = undefined;
   children.value = undefined;
   proposal.value = undefined;
   draftTitle.value = '';
   draftContent.value = '';
   return run(async () => {
-    reading.value = await api<Reading>(path + '/read', {body: {ticket}, signal: AbortSignal.timeout(8000)});
+    reading.value = await api<Reading>(path + '/read', {body: {ticket, cursor}, signal: AbortSignal.timeout(8000)});
   }, () => readingTitle.value?.focus());
 }
 
@@ -121,7 +121,7 @@ function proposeChild() {
       <button class="button primary small" :disabled="busy || !query.trim()">{{ t('Buscar páginas autorizadas') }}</button>
     </form>
     <p v-if="busy" role="status">{{ t('Consultando el laboratorio…') }}</p>
-    <p v-if="error" role="alert">{{ t(error) }}</p>
+    <p v-if="error" ref="errorMessage" role="alert" tabindex="-1">{{ t(error) }}</p>
     <button v-if="retry" type="button" class="button outline small" :disabled="busy" @click="retry!()">{{ t('Reintentar') }}</button>
 
     <div v-if="results">
@@ -142,17 +142,20 @@ function proposeChild() {
 
     <div v-if="chosen">
       <p>{{ t('Página elegida') }} · {{ chosen.page.title }} · {{ chosen.page.context }}</p>
-      <button ref="openButton" class="button primary small" type="button" :disabled="busy" @click="openPage">
+      <button ref="openButton" class="button primary small" type="button" :disabled="busy" @click="openPage()">
         {{ t('Abrir página elegida') }}
       </button>
     </div>
     <div v-if="reading" class="notion-reading">
-      <h4 ref="readingTitle" tabindex="-1">{{ t('Bloques de la página elegida') }}</h4>
+      <h4 ref="readingTitle" tabindex="-1">{{ t('Bloques de la página elegida') }} · {{ t('Página de bloques {page}', {page: reading.blockPage}) }}</h4>
       <p>{{ reading.page.title }} · {{ reading.revision }}</p>
       <blockquote v-for="fragment in reading.fragments" :key="fragment.blockId">
         <cite>{{ t('Bloque {id}', {id: fragment.blockId}) }}</cite>
         <p>{{ fragment.text }}</p>
       </blockquote>
+      <p v-if="!reading.fragments.length">{{ t('Esta página no tiene bloques de texto autorizados.') }}</p>
+      <button v-if="reading.cursor" class="button outline small" type="button" :disabled="busy"
+        @click="openPage(reading.cursor!)">{{ t('Siguiente página de bloques') }}</button>
       <form v-if="reading.canDraftChild" @submit.prevent="proposeChild">
         <label class="field"><span>{{ t('Título de la subpágina propuesta') }}</span>
           <input v-model="draftTitle" :disabled="busy" maxlength="80" required/>

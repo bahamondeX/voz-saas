@@ -131,6 +131,19 @@ El mismo runner Chromium de la demo anterior comprueba los dos tamaños con tecl
 (cd backend && "$PY_VOZ" -m pytest -q tests/test_studio_notion_fixture.py tests/test_studio_drive_fixture.py tests/test_studio_calendar_fixture.py tests/test_studio_onboarding.py tests/test_studio.py tests/test_servicedesk.py)
 ```
 
+### Sexto corte de la ventana 2 · Bloques Notion paginados
+
+La página seleccionada mantiene su ticket de lectura. `POST /read` acepta un cursor opcional cifrado y autenticado de cinco minutos. Liga la continuación a su actor, espacio, grant, capacidad de lectura raíz, página, revisión y, si se eligió desde un padre, a ese origen. Cambios en el conjunto ordenado de fragmentos visibles invalidan el cursor incluso si la revisión del fixture quedó sin actualizar.
+
+Se muestran dos bloques por página y hasta 24 por lectura, en orden del fixture. Antes de emitir el cursor se excluyen enlaces, bloques con padre y bloques fuera de la lista permitida si el grant la define. Los IDs repetidos cuentan una vez. No se devuelve un total. El Composer sustituye la página de fragmentos, mantiene la selección y mueve el foco al encabezado numerado o al error. Ante un timeout se puede reintentar la misma continuación y ante un conflicto o revocación se limpia la selección.
+
+```sh
+(cd backend && PYTHONDONTWRITEBYTECODE=1 ../../voz/backend/.venv/bin/python -m pytest -p no:cacheprovider -q tests/test_studio_notion_fixture.py)
+node --test frontend/tests/studio-preferences.test.mjs
+```
+
+Se verificaron SQLite (6 pruebas), locales/tema/marca (4 pruebas), Ruff y la compilación en memoria del componente Vue y su plantilla. Queda pendiente comprobar en Chromium móvil y escritorio que el foco pasa al encabezado de la página 2 o al aviso de error, que el reintento conserva la página seleccionada y que la revocación deja el panel sin fragmentos. Reutilizar la demo de **Taller sur** con un build local cuando el disco tenga margen.
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |

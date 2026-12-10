@@ -160,3 +160,78 @@ def test_child_proposal_requires_independent_permission_and_exact_parent(env, mo
     assert post(a, "/children", ticket=ticket).json()["results"] == []
     monkeypatch.setitem(notion.PAGES, "sur", replace(notion.PAGES["sur"], revision="s3"))
     assert post(a, "/child-proposal", ticket=ticket, **data).status_code == 409
+
+
+def test_notion_block_cursor_scope_and_retry(env, monkeypatch):
+    from voz import studio_drive_fixture as tokens
+
+    a, b = account(), account("elsewhere@example.com")
+    monkeypatch.setattr(settings(), "studio_notion_fixture", True)
+    owner = grant(a, {"sur": permissions(), "norte": permissions()})
+    other = grant(b, {"sur": permissions()})
+    policy(monkeypatch, owner, other)
+
+    def pick(client, key):
+        candidate = next(row for row in post(client, "/search", query=QUERY).json()["results"]
+                         if row["id"] == key)
+        return post(client, "/choose", ticket=candidate["ticket"]).json()["ticket"]
+
+    ticket = pick(a, "sur")
+    first = post(a, "/read", ticket=ticket).json()
+    cursor = first["cursor"]
+    assert first["blockPage"] == 1
+    assert [block["blockId"] for block in first["fragments"]] == ["sur-1", "sur-2"]
+    assert post(a, "/read", ticket=ticket, cursor="x" + cursor).status_code == 409
+    assert post(a, "/read", ticket=ticket, root="sur-1", cursor=cursor).status_code == 422
+    assert post(a, "/read", ticket=pick(a, "norte"), cursor=cursor).status_code == 409
+    assert post(b, "/read", ticket=pick(b, "sur"), cursor=cursor).status_code == 409
+    assert post(a, "/children", ticket=ticket, cursor=cursor).status_code == 409
+
+    def slow(*_args):
+        raise TimeoutError()
+
+    with monkeypatch.context() as transient:
+        transient.setattr(notion, "visible_blocks", slow)
+        failure = post(a, "/read", ticket=ticket, cursor=cursor)
+        assert failure.status_code == 504 and set(failure.json()) == {"detail"}
+    second = post(a, "/read", ticket=ticket, cursor=cursor).json()
+    assert second["blockPage"] == 2 and second["cursor"] is None
+    assert [block["blockId"] for block in second["fragments"]] == ["sur-3"]
+    assert post(a, "/read", ticket=ticket, cursor=cursor).json() == second
+
+    page = notion.PAGES["sur"]
+    with monkeypatch.context() as changed:
+        changed.setitem(notion.PAGES, "sur", replace(page, revision="s3"))
+        assert post(a, "/read", ticket=ticket, cursor=cursor).status_code == 409
+    with monkeypatch.context() as changed:
+        changed.setitem(notion.PAGES, "sur", replace(page, blocks=page.blocks[::-1]))
+        assert post(a, "/read", ticket=ticket, cursor=cursor).status_code == 409
+
+    with monkeypatch.context() as expired:
+        expires = tokens.verify(cursor, "notion-block-cursor", {})["expires"]
+        expired.setattr(tokens, "time", type("Clock", (), {"time": staticmethod(lambda: expires)}))
+        renewed_ticket = pick(a, "sur")
+        assert post(a, "/read", ticket=renewed_ticket).is_success
+        assert post(a, "/read", ticket=renewed_ticket, cursor=cursor).status_code == 409
+
+    policy(monkeypatch, (owner[0], {"sur": permissions(read=False)}), other)
+    assert post(a, "/read", ticket=ticket, cursor=cursor).status_code == 409
+    policy(monkeypatch, (owner[0], {"sur": permissions(blocks=["sur-3", "sur-link", "sur-nested"])}), other)
+    limited = post(a, "/read", ticket=pick(a, "sur")).json()
+    assert limited["fragments"] == second["fragments"] and limited["cursor"] is None
+
+
+def test_notion_visible_blocks_bound_and_deduplicate_in_fixture_order():
+    root = notion.Block("root", "first")
+    blocks = (
+        notion.Block("link", "hidden", kind="link"),
+        notion.Block("nested", "hidden", parent=root.id),
+        root,
+        replace(root, text="duplicate"),
+        *(notion.Block(str(index), "text") for index in range(notion.MAX_VISIBLE_BLOCKS)),
+    )
+    page = notion.Page("context", "r1", blocks)
+    visible = notion.visible_blocks(page, notion.Grant(revision="g1", read=True))
+    assert len(visible) == notion.MAX_VISIBLE_BLOCKS
+    assert visible[0] == root
+    assert [block.id for block in visible[1:]] == [str(i) for i in range(notion.MAX_VISIBLE_BLOCKS - 1)]
