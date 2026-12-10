@@ -178,7 +178,7 @@ def test_competing_appointments_expired_consent_and_failed_mail(env, mail_status
                     provider=provider,
                     tokens=seal({"access_token": "fixture"}),
                     expires=int(time.time()) + 4000,
-                    scopes=provider,
+                    scopes="https://www.googleapis.com/auth/calendar" if provider == "calendar" else provider,
                 )
             )
         db.add(
@@ -344,3 +344,83 @@ def test_published_tool_policy_changes_only_at_activation(env, monkeypatch):
     assert client.post(tool_path, headers={"x-voz-tool-key": "fixture"}, json=forbidden).status_code == 403
     with env() as db:
         assert json.loads(db.get(Operation, wid + ":published-tools").data) == ["availability"]
+
+
+@pytest.mark.parametrize("invite", [None, True])
+@respx.mock
+def test_legacy_calendar_approval_checks_scope_and_requires_invite_opt_in(env, invite):
+    client, outsider = account(), account("foreign-calendar@example.com")
+    wid = activate(env)
+    read = "https://www.googleapis.com/auth/calendar.freebusy"
+    write = "https://www.googleapis.com/auth/calendar.events"
+    start = datetime.now(UTC) + timedelta(days=1)
+    with env() as db:
+        db.add(Connection(workspace_id=wid, provider="calendar", scopes=f"{read} {write}",
+                          tokens=seal({"access_token": "calendar-bound-fixture"}),
+                          expires=int(time.time()) + 3600))
+        db.add(ToolCredential(workspace_id=wid, token_hash=digest("calendar-tool"), token=seal({"value": "calendar-tool"})))
+        db.add(Operation(id=wid + ":published-tools", kind="published-tools", workspace_id=wid,
+                         data='["availability","meeting"]'))
+        db.commit()
+
+    path = f"/agent-tools/{wid}/request"
+    key = {"x-voz-tool-key": "calendar-tool"}
+    payload = {"provider": "calendar", "action": "meeting", "title": "Cita de prueba", "email": "fixture@example.com",
+               "start": start.isoformat(), "end": (start + timedelta(minutes=30)).isoformat()}
+    assert client.post(path, headers=key, json={**payload, "calendarId": "foreign"}).status_code == 403
+    assert client.post(path, headers=key, json={**payload, "action": "reschedule"}).status_code == 422
+    draft = client.post(path, headers=key, json=payload)
+    assert draft.status_code == 200 and draft.json()["status"] == "approval"
+    assert not respx.calls
+    endpoint = "/api/v1/actions/" + draft.json()["id"] + "/execute"
+    assert outsider.post(endpoint, headers=headers(outsider), json={"confirm": True}).status_code == 404
+    body = {"confirm": True}
+    if invite is not None:
+        body["calendarInvite"] = invite
+    with env() as db:
+        conn = db.scalar(select(Connection).where(Connection.workspace_id == wid))
+        conn.tokens = seal({"access_token": "read-only-fixture", "scope": read})
+        db.commit()
+    # The stored grant still advertises write, while the effective token lost it.
+    assert client.post(endpoint, headers=headers(client), json=body).status_code == 403
+    assert not respx.calls
+
+    query = respx.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(
+        json={"calendars": {"primary": {"busy": []}}},
+    )
+    settings_row = next(row for row in client.get("/api/v1/state").json()["connections"] if row["id"] == "calendar")
+    assert settings_row["canPreview"] and not settings_row["canBook"]
+    assert client.post(path, headers=key, json={**payload, "action": "availability"}).is_success
+    assert json.loads(query.calls.last.request.content)["items"] == [{"id": "primary"}]
+    assert query.calls.last.request.headers["authorization"] == "Bearer read-only-fixture"
+    assert client.post(path, headers=key, json=payload).status_code == 403
+    settings().google_client_id, settings().google_client_secret = "oauth-fixture", "oauth-fixture-secret"
+    with env() as db:
+        conn = db.scalar(select(Connection).where(Connection.workspace_id == wid))
+        conn.tokens = seal({"access_token": "expired-fixture", "refresh_token": "refresh-fixture", "scope": f"{read} {write}"})
+        conn.expires = 1
+        db.commit()
+    refresh = respx.post("https://oauth2.googleapis.com/token").respond(
+        json={"access_token": "refreshed-read-only", "scope": read, "expires_in": 3600}
+    )
+    assert client.post(endpoint, headers=headers(client), json=body).status_code == 403
+    assert refresh.call_count == 1 and query.call_count == 1
+    assert client.post(endpoint, headers=headers(client), json=body).status_code == 403
+    assert refresh.call_count == 1
+
+    with env() as db:
+        conn = db.scalar(select(Connection).where(Connection.workspace_id == wid))
+        conn.tokens = seal({"access_token": "calendar-bound-fixture", "scope": f"{read} {write}"})
+        conn.scopes = f"{read} {write}"
+        conn.expires = int(time.time()) + 3600
+        db.commit()
+    endpoint_mode = "all" if invite else "none"
+    insert = respx.post(f"https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates={endpoint_mode}")
+    insert.respond(200, json={"id": "fixture-event"})
+    assert client.post(endpoint, headers=headers(client), json=body).is_success
+    assert client.post(endpoint, headers=headers(client), json=body).is_success
+    assert insert.call_count == 1
+    request = insert.calls.last.request
+    assert request.headers["authorization"] == "Bearer calendar-bound-fixture"
+    event = json.loads(request.content)
+    assert event.get("attendees", []) == ([{"email": payload["email"]}] if invite else [])

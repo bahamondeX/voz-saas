@@ -105,6 +105,10 @@ def rows():
     for operation, target, api, status in NOTION:
         items.append(("notion", "Notion web/fixture", operation, target, f"{api}; {status}"))
     items.extend((
+        ("google-calendar", "Calendar Ajustes", "configure-capabilities", "Conexión exacta del workspace",
+         "Disponibilidad y propuesta de cita se muestran según scopes efectivos; publicación separada"),
+        ("google-calendar", "Calendar Ajustes", "approve-event", "Solicitud vigente del propietario; calendario autorizado",
+         "Revalida escritura; invitación mediante consentimiento explícito"),
         ("google-calendar", "Voz en Preview", preview.TOOL, "Calendario vinculado, intervalo RFC3339",
          "Solo lectura; permiso de disponibilidad"),
         ("outlook-calendar", "Graph comercial", "list-calendars", "/me/calendars; id, name, canEdit",
@@ -176,6 +180,7 @@ def rows():
 
 
 GATES = {
+    "Calendar Ajustes": "Actor autenticado; grants efectivos y aprobación explícita",
     "Contrato fixture Google": "Laboratorio y autorización de recurso; proveedor externo pendiente",
     "Apps": "Registro del producto",
     "Catálogo": "Registro anunciado",
@@ -230,6 +235,12 @@ def gate(row):
 
 def evidence(row):
     connector, surface, operation, *_ = row
+    if surface == "Calendar Ajustes":
+        return "PostgreSQL y contrato interceptado de Calendar; Chromium verifica la opción de invitación"
+    if (connector, surface, operation) == ("outlook-calendar", "Graph comercial", "list-calendars"):
+        return "PostgreSQL; respuesta de Graph y renovación de Entra interceptadas"
+    if connector == "calendar" and surface == "Voz /request":
+        return "PostgreSQL; política publicada, FreeBusy y solicitud de aprobación probados"
     if surface == "Contrato fixture Google":
         if connector in {"google-docs", "google-drive"}:
             return "PostgreSQL, HTTP ficticio y Composer Chromium"

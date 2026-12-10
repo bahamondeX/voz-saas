@@ -613,3 +613,63 @@ def test_starter_kit_is_private_and_template_is_renderable(dbfx):
         assert "{{" not in " ".join(p.text for p in Document(BytesIO(filled)).paragraphs)
         rows = list(csv.DictReader(archive.read("precios-ejemplo.csv").decode().splitlines()))
         assert rows[0]["SKU"].startswith("EJEMPLO-")
+
+
+def test_calendar_resource_refresh_does_not_expand_grant_and_revocation_wins(dbfx):
+    factory, _ = dbfx
+    client, workspace, _, conn = setup(dbfx)
+    foreign = account("another-microsoft-workspace@example.com")
+    url = f"{API}/accounts/{conn}/resources"
+    endpoint = GRAPH + "/me/calendars"
+    refresh_endpoint = microsoft.LOGIN + f"/{TENANT}/oauth2/v2.0/token"
+
+    def expire():
+        with factory() as db:
+            row = db.get(MicrosoftAccount, conn)
+            row.expires = 1
+            row.scopes = "Calendars.ReadBasic"
+            db.commit()
+
+    expire()
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        refresh = upstream.post(refresh_endpoint).respond(
+            json={"access_token": "renewed-fixture", "scope": "Calendars.ReadBasic Calendars.ReadWrite Files.ReadWrite"}
+        )
+        calendars = upstream.get(endpoint).respond(
+            json={"value": [{"id": "calendar-bound", "name": "Fixture", "canEdit": True, "owner": {"address": "redacted"}}]}
+        )
+        assert foreign.get(url, params={"kind": "calendars"}).status_code == 404
+        assert not upstream.calls
+        listed = client.get(url, params={"kind": "calendars"})
+        assert listed.json() == {"items": [{"id": "calendar-bound", "name": "Fixture", "writable": False}]}
+        request = calendars.calls.last.request
+        assert request.url.params["$select"] == "id,name,canEdit"
+        assert request.headers["authorization"] == "Bearer renewed-fixture"
+        assert client.get(url, params={"kind": "drive"}).status_code == 409
+        with factory() as db:
+            row = db.get(MicrosoftAccount, conn)
+            assert row.workspace_id == workspace and row.scopes.lower() == "calendars.readbasic"
+            assert not microsoft.can(row, "Calendars.ReadWrite")
+        assert calendars.call_count == refresh.call_count == 1
+
+        expire()
+        refresh.respond(json={"access_token": "narrowed-fixture", "scope": "User.Read"})
+        assert client.get(url, params={"kind": "calendars"}).status_code == 409
+        assert calendars.call_count == 1
+        with factory() as db:
+            assert not db.get(MicrosoftAccount, conn).scopes
+
+        expire()
+
+        def revoke_during_refresh(_request):
+            assert client.delete(f"{API}/accounts/{conn}", headers=headers(client)).is_success
+            return httpx.Response(200, json={"access_token": "racing-fixture", "scope": "Calendars.ReadBasic"})
+
+        refresh.mock(side_effect=revoke_during_refresh)
+        revoked = client.get(url, params={"kind": "calendars"})
+        assert revoked.status_code >= 400
+        assert client.get(url, params={"kind": "calendars"}).status_code == revoked.status_code
+        with factory() as db:
+            row = db.get(MicrosoftAccount, conn)
+            assert row.status == "disconnected" and not row.tokens and not row.scopes
+        assert calendars.call_count == 1 and refresh.call_count == 3

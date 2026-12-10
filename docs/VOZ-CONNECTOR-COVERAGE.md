@@ -5,10 +5,10 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 28 | 0 | 0 | 26 | 2 | 5 | 26 | 25 | 0 | 0 | 0 |
-| configuration | 76 | 9 | 67 | 0 | 0 | 5 | 5 | 3 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 4 | 4 | 0 | 3 | 0 | 0 |
+| configuration | 78 | 11 | 67 | 0 | 0 | 8 | 8 | 4 | 0 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 5 | 5 | 0 | 3 | 0 | 0 |
 
-Funciones distintas por conector, antes de contar superficies: 120.
+Funciones distintas por conector, antes de contar superficies: 122.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 
 ## Diferencias entre superficies
@@ -73,12 +73,14 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-calendar | composer-assignment | cleanup | assignment |  | Asignación Composer · cleanup |
 | google-calendar | composer-assignment | read | assignment |  | Asignación Composer · read |
 | google-calendar | composer-assignment | reschedule | assignment |  | Asignación Composer · reschedule |
+| google-calendar | configuration | approve-event | registered | contract · test_studio.py, postgres · test_studio.py, browser · scripts/check-studio-onboarding.py | Calendar Ajustes · approve-event |
 | google-calendar | configuration | availability | lab |  | Lab Google · availability |
 | google-calendar | configuration | cleanup | lab |  | Lab Google · cleanup |
+| google-calendar | configuration | configure-capabilities | registered | contract · test_studio.py, postgres · test_studio.py | Calendar Ajustes · configure-capabilities |
 | google-calendar | configuration | create-event | lab |  | Lab Google · book |
 | google-calendar | configuration | reschedule-event | lab | contract · test_google_lab_calendar.py, postgres · test_google_lab_calendar.py, browser · scripts/check-studio-onboarding.py | Lab Google · reschedule |
 | google-calendar | voice | availability | registered | contract · test_preview_budget.py, postgres · test_preview_budget.py, synthetic-voice · test_preview_budget.py | Voz /request · availability; Voz en Preview · consultar_disponibilidad |
-| google-calendar | voice | meeting | registered |  | Voz /request · meeting |
+| google-calendar | voice | meeting | registered | contract · test_studio.py, postgres · test_studio.py | Voz /request · meeting |
 | google-calendar | voice | reschedule-event | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
 | google-docs | composer | replace-line | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · replace-line; Fixture Composer · GET /drive/file-writes/reviews/{operation}; Fixture Composer · POST /drive/diffs; Fixture Composer · POST /drive/file-writes/confirm; Fixture Composer · POST /drive/file-writes/reviews |
 | google-docs | composer-assignment | read | assignment |  | Asignación Composer · read |
@@ -137,7 +139,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | notion | voice | create-child | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
 | onedrive | configuration | create-file | registered |  | Graph comercial · create-file |
 | onedrive | configuration | list-items | registered |  | Graph comercial · list-items |
-| outlook-calendar | configuration | list-calendars | registered |  | Graph comercial · list-calendars |
+| outlook-calendar | configuration | list-calendars | registered | contract · test_commerce.py, postgres · test_commerce.py | Graph comercial · list-calendars |
 | pipedrive | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | pipedrive | composer-assignment | read | assignment |  | Asignación Composer · read |
 | pipedrive | configuration | prepare · Negocio relacionado · Proponer el movimiento a cualificación tras verificar su vinculación | lab |  | Lab CRM · prepare |

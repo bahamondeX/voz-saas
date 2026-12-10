@@ -150,7 +150,9 @@ async def resources(
         graph = Graph(await access_token(db, workspace.id, account.id, permission))
         if kind == "calendars":
             rows = await graph.collection("/me/calendars", {"$select": "id,name,canEdit"})
-            return {"items": [{"id": r["id"], "name": r["name"], "writable": r.get("canEdit")} for r in rows]}
+            writable = can(account, "Calendars.ReadWrite")
+            return {"items": [{"id": r["id"], "name": r["name"],
+                               "writable": writable and r.get("canEdit") is True} for r in rows]}
         if kind == "drive":
             row = await graph.request("GET", "/me/drive", params={"$select": "id,name,driveType"})
             return {"drive": row["id"], "name": row.get("name"), "type": row.get("driveType")}

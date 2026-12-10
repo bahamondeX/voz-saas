@@ -2,7 +2,7 @@
 
 Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. Cada fila representa un registro, un despacho o un hueco identificado. Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.
 
-Entradas por superficie (264 en total): Apps (40), Asignación Composer (43), Catálogo (6), Contrato fixture Google (4), Fixture Composer (69), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
+Entradas por superficie (266 en total): Apps (40), Asignación Composer (43), Calendar Ajustes (2), Catálogo (6), Contrato fixture Google (4), Fixture Composer (69), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
 
 ## Inventario reproducible
 
@@ -19,8 +19,8 @@ Entradas por superficie (264 en total): Apps (40), Asignación Composer (43), Ca
 | asana | Lab CRM | prepare | Proyecto del caso | Crear la tarea Revisar solicitud. Responsable propuesto: Operador de laboratorio. Fecha propuesta: 2026-12-02; borrador local | STUDIO_CRM_LAB y aceptación | Consultar suites y recibos del conector |
 | asana | Lab CRM | read | Referencia del caso y recurso configurado | Fixture o lectura sandbox | STUDIO_CRM_LAB y aceptación | Consultar suites y recibos del conector |
 | bookings | Apps | listing | Reserva compartida compatible, licencia y consentimiento de la organización. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
-| calendar | Voz /request | availability | Conexión del workspace | Consulta | Credencial de herramienta, conexión y política del agente | Consultar suites y recibos del conector |
-| calendar | Voz /request | meeting | Conexión del workspace | Borrador para aprobación del propietario | Credencial de herramienta, conexión y política del agente | Consultar suites y recibos del conector |
+| calendar | Voz /request | availability | Conexión del workspace | Consulta | Credencial de herramienta, conexión y política del agente | PostgreSQL; política publicada, FreeBusy y solicitud de aprobación probados |
+| calendar | Voz /request | meeting | Conexión del workspace | Borrador para aprobación del propietario | Credencial de herramienta, conexión y política del agente | PostgreSQL; política publicada, FreeBusy y solicitud de aprobación probados |
 | calendly | Apps | listing | OAuth y plan compatible con consulta y creación de reservas. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | calendly | Asignación Composer | approval | Tipo de evento y cita | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | calendly | Asignación Composer | read | Tipo de evento y cita | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
@@ -72,6 +72,8 @@ Entradas por superficie (264 en total): Apps (40), Asignación Composer (43), Ca
 | google-calendar | Asignación Composer | cleanup | Calendario de prueba | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | google-calendar | Asignación Composer | read | Calendario de prueba | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | google-calendar | Asignación Composer | reschedule | Calendario de prueba | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| google-calendar | Calendar Ajustes | approve-event | Solicitud vigente del propietario; calendario autorizado | Revalida escritura; invitación mediante consentimiento explícito | Actor autenticado; grants efectivos y aprobación explícita | PostgreSQL y contrato interceptado de Calendar; Chromium verifica la opción de invitación |
+| google-calendar | Calendar Ajustes | configure-capabilities | Conexión exacta del workspace | Disponibilidad y propuesta de cita se muestran según scopes efectivos; publicación separada | Actor autenticado; grants efectivos y aprobación explícita | PostgreSQL y contrato interceptado de Calendar; Chromium verifica la opción de invitación |
 | google-calendar | Contrato fixture Google | reschedule-event | Evento privado del caso; inicio y fin | PATCH con If-Match y sendUpdates=none | Laboratorio y autorización de recurso; proveedor externo pendiente | PostgreSQL y PATCH interceptado; reagendamiento simulado en Composer Chromium |
 | google-calendar | Fixture Composer | GET /calendar/availability | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_CALENDAR_FIXTURE | Consultar suites y recibos del conector |
 | google-calendar | Fixture Composer | GET /calendar/calendars | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_CALENDAR_FIXTURE | Consultar suites y recibos del conector |
@@ -185,7 +187,7 @@ Entradas por superficie (264 en total): Apps (40), Asignación Composer (43), Ca
 | onedrive | Graph comercial | list-items | Cuenta, drive e item exactos; hasta 250 hijos | El código usa Files.ReadWrite; permiso mínimo de lectura por validar | MICROSOFT_COMMERCE_ENABLED y política de piloto | Consultar suites y recibos del conector |
 | onenote | Apps | listing | Bloc y sección autorizados por Microsoft Graph. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | outlook-calendar | Apps | listing | Outlook y el calendario usan la misma conexión de Microsoft 365. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
-| outlook-calendar | Graph comercial | list-calendars | /me/calendars; id, name, canEdit | Lectura Calendars.ReadBasic; política piloto | MICROSOFT_COMMERCE_ENABLED y política de piloto | Consultar suites y recibos del conector |
+| outlook-calendar | Graph comercial | list-calendars | /me/calendars; id, name, canEdit | Lectura Calendars.ReadBasic; política piloto | MICROSOFT_COMMERCE_ENABLED y política de piloto | PostgreSQL; respuesta de Graph y renovación de Entra interceptadas |
 | outlook-mail | Apps | listing | Outlook y el calendario usan la misma conexión de Microsoft 365. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | pipedrive | Apps | listing | OAuth de Marketplace y cuenta con permisos para cada objeto. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | pipedrive | Asignación Composer | approval | Prospecto de prueba | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |

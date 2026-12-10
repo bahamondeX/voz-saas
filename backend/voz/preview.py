@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
 from urllib.parse import urlencode, urlsplit
 
+from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from langgraph.graph import END, START, StateGraph
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -20,19 +21,15 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
 from . import servicedesk, servicedesk_voice
-from .actions import google_calendar_id
+from .actions import GOOGLE_CALENDAR_READ, GOOGLE_CALENDAR_WRITE, google_calendar_id
 from .config import settings
 from .db import Connection, Operation, PreviewBudgetLock, PreviewSession, SessionLocal, StudioEvent, uid
 from .providers import eleven
-from .security import current_user, digest, workspace_for
+from .security import current_user, digest, unseal, workspace_for
 
 router = APIRouter(prefix="/api/v1/agent/preview")
 TOOL = "consultar_disponibilidad"
 IN_USE = ("preparing", "issued", "started", "uncertain")
-CALENDAR_SCOPE = {
-    "https://www.googleapis.com/auth/" + suffix
-    for suffix in ("calendar", "calendar.readonly", "calendar.events.freebusy", "calendar.freebusy")
-}
 
 
 class PreviewPlan(BaseModel):
@@ -66,8 +63,19 @@ class Window(BaseModel):
         return self
 
 
+def calendar_scopes(connection):
+    if not connection or connection.provider != "calendar" or not connection.tokens:
+        return set()
+    try:
+        cached = unseal(connection.tokens)
+        effective = cached.get("scope", connection.scopes)
+    except (InvalidToken, ValueError, AttributeError):
+        return set()
+    return set(connection.scopes.split()).intersection(effective.split()) if isinstance(effective, str) else set()
+
+
 def calendar_permitted(row):
-    return bool(row and row.provider == "calendar" and CALENDAR_SCOPE.intersection(row.scopes.split()))
+    return bool(GOOGLE_CALENDAR_READ.intersection(calendar_scopes(row)))
 
 
 def permits_google_action(connection, action):
@@ -75,12 +83,10 @@ def permits_google_action(connection, action):
         return False
     if action == "availability":
         return calendar_permitted(connection)
-    scopes = set(connection.scopes.split())
     if action == "meeting":
-        return connection.provider == "calendar" and bool(scopes.intersection({
-            "https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events",
-        }))
-    return action == "email" and connection.provider == "gmail" and "https://www.googleapis.com/auth/gmail.send" in scopes
+        return bool(GOOGLE_CALENDAR_WRITE.intersection(calendar_scopes(connection)))
+    return (action == "email" and connection.provider == "gmail"
+            and "https://www.googleapis.com/auth/gmail.send" in connection.scopes.split())
 
 
 def compile_plan(db, workspace_id, profile, knowledge, calendar_enabled):

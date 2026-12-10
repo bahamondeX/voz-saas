@@ -690,7 +690,12 @@ def verify_effective_scope(token_data, expected):
         raise HTTPException(403, "Google cambió los permisos del laboratorio.")
 
 
-async def connection_token(db: DB, workspace_id: str, provider: str, *, exact_scopes=None):
+def require_any_scope(scope, allowed):
+    if allowed and (not isinstance(scope, str) or not allowed.intersection(scope.split())):
+        raise HTTPException(403, "La conexión ya no tiene el permiso requerido.")
+
+
+async def connection_token(db: DB, workspace_id: str, provider: str, *, exact_scopes=None, any_scope=None):
     row = db.scalar(
         select(Connection)
         .where(Connection.workspace_id == workspace_id, Connection.provider == provider)
@@ -700,7 +705,9 @@ async def connection_token(db: DB, workspace_id: str, provider: str, *, exact_sc
         raise HTTPException(409, "Conecta primero la herramienta desde el panel.")
     if exact_scopes is not None and set(row.scopes.split()) - GOOGLE_IDENTITY_SCOPES != exact_scopes:
         raise HTTPException(403, "La autorización no tiene los permisos exactos del laboratorio.")
+    require_any_scope(row.scopes, any_scope)
     tokens = unseal(row.tokens)
+    require_any_scope(tokens.get("scope", row.scopes), any_scope)
     verify_effective_scope(tokens, exact_scopes)
     if row.expires > time.time() + 90:
         return tokens["access_token"]
@@ -721,8 +728,14 @@ async def connection_token(db: DB, workspace_id: str, provider: str, *, exact_sc
         raise HTTPException(409, "La autorización venció. Vuelve a conectar la herramienta.")
     refreshed = response.json()
     verify_effective_scope(refreshed, exact_scopes)
+    if any_scope and "scope" in refreshed:
+        actual = refreshed["scope"]
+        if not isinstance(actual, str):
+            raise HTTPException(403, "La conexión ya no tiene el permiso requerido.")
+        row.scopes = " ".join(sorted(set(row.scopes.split()).intersection(actual.split())))
     tokens.update(refreshed)
     row.tokens = seal(tokens)
     row.expires = int(time.time()) + int(refreshed.get("expires_in", 3600))
     db.commit()
+    require_any_scope(row.scopes, any_scope)
     return tokens["access_token"]

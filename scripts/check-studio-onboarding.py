@@ -29,6 +29,7 @@ from test_platform import PRICE, env, headers  # noqa: F401
 from voz import studio_drive_fixture
 from voz.auth import GOOGLE_LAB_BASE_SCOPE
 from voz.config import settings
+from voz.db import Operation
 from voz.main import app
 
 
@@ -959,6 +960,34 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             final = client.get("/api/v1/state").json()
             assert final["balancePenCents"] == 0 and final["numbers"] == [] and not final["agentReady"]
             assert final["profile"]["calendarRead"] is connect
+            if width == 1280:
+                with env() as db:
+                    db.add(Operation(id="fixture-calendar-approval", workspace_id=workspace, kind="action",
+                                     status="approval", expires=int(time.time()) + 600, data=json.dumps({
+                                         "action": "meeting", "provider": "calendar", "title": "Cita de revisión",
+                                         "email": "fixture@example.com",
+                                     })))
+                    db.commit()
+                page.reload()
+                button("Conexiones").click()
+                card = page.locator(".approval-card").filter(has_text="Cita de revisión")
+                invite = card.get_by_label("Enviar invitación desde Google Calendar")
+                expect(invite).not_to_be_checked()
+                requests = []
+
+                def observe_calendar_choice(route):
+                    requests.append(route.request.post_data_json)
+                    route.fulfill(status=200, json={"ok": True})
+
+                page.route("**/actions/fixture-calendar-approval/execute", observe_calendar_choice)
+                approve = card.get_by_role("button", name="Confirmar y ejecutar")
+                with page.expect_response(lambda response: response.url.endswith("fixture-calendar-approval/execute")):
+                    approve.press("Enter")
+                invite.check()
+                with page.expect_response(lambda response: response.url.endswith("fixture-calendar-approval/execute")):
+                    approve.press("Enter")
+                assert requests == [{"confirm": True, "calendarInvite": False}, {"confirm": True, "calendarInvite": True}]
+                page.unroute("**/actions/fixture-calendar-approval/execute", observe_calendar_choice)
             monkeypatch.setattr(settings(), "studio_workspace_lab", True)
             page.reload()
             google_lab = page.locator(".workspace-lab")

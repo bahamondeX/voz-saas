@@ -511,3 +511,25 @@ scripts/check-studio-postgres.sh --tb=short tests/test_connector_inventory.py \
 ```
 
 El siguiente lote debe cubrir las operaciones registradas sin evidencia local antes de ampliar voz. Priorizar publicación de política y aprobación legada de Calendar, selección de destino y revocación en Microsoft, y prueba de nota Notion de Ajustes con transporte interceptado. Una futura propuesta de Notion o Zendesk iniciada desde voz requiere un despacho de laboratorio autorizado y una revisión explícita en Composer, con la ejecución ligada al actor y sin habilitación en producción.
+
+## Sprint de conectores · Calendar legado y Microsoft
+
+Base `72cda5a` en `review/notion-connected-pagination`. La [matriz](VOZ-CONNECTOR-COVERAGE.md) cuenta ahora 122 funciones distintas y 130 combinaciones por superficie. Las pruebas de este corte se atribuyen a Ajustes y voz de Calendar y a la lista de calendarios de Graph. El Composer mantiene sus capacidades y flags de laboratorio.
+
+- **Google Calendar.** Ajustes muestra disponibilidad y escritura por separado, considerando tanto el grant almacenado como el scope efectivo del token si está declarado. La voz con permiso de lectura puede consultar FreeBusy en el calendario autorizado. La prueba de política publicada y la prueba con token degradado comprobaron el rechazo de creación no autorizada, cambio de calendario y solicitud de reagendamiento. Una aprobación legada existente comprueba de nuevo escritura antes de consultar disponibilidad o insertar. Si la renovación reduce el grant, se conserva esa reducción y los reintentos posteriores ya no invocan el proveedor. La API requiere confirmación del titular. El formulario deja la invitación desmarcada y el cuerpo sin opt-in usa `sendUpdates=none` y omite asistentes. El laboratorio restringido sigue exigiendo la decisión explícita sin invitación. [FreeBusy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) · [Events.insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert)
+- **Microsoft.** Graph `GET /me/calendars` se limita a la cuenta delegada seleccionada y devuelve ID, nombre y capacidad efectiva de edición. `canEdit` del recurso requiere además `Calendars.ReadWrite` para presentar escritura en Voz. Una cuenta ajena fue rechazada antes de Graph. La renovación ficticia con scopes adicionales mantuvo la ACL local, una respuesta con permisos reducidos cerró la consulta y una revocación local durante la renovación impidió reactivar la conexión. No se extrapola esta evidencia a las rutas Outlook legadas ni a un tenant real. [Calendarios de Graph](https://learn.microsoft.com/en-us/graph/api/user-list-calendars?view=graph-rest-1.0) · [Renovación en Entra](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow#refresh-the-access-token)
+
+Primera aceptación verde: 37 pruebas PostgreSQL con Chromium móvil y escritorio, incluida la elección de invitación en Ajustes. Pasada final focalizada: 17 pruebas PostgreSQL, incluido el filtro efectivo de escritura de la lista de Graph, la regresión de reservas de Microsoft y snapshot de la matriz. Typecheck, generación estática, Ruff y cuatro pruebas Node aprobaron.
+
+Ejecutar con la base desechable existente y su directorio exacto. Compartir la DSN verificada con la fixture de comercio y seleccionar solo sus variantes PostgreSQL.
+
+```sh
+export TEST_COMMERCE_DATABASE_URL="$TEST_VOZ_PLATFORM_DATABASE_URL"
+scripts/check-studio-postgres.sh --tb=short tests/test_studio.py \
+  tests/test_google_lab_calendar.py tests/test_preview_budget.py \
+  'tests/test_commerce.py::test_calendar_resource_refresh_does_not_expand_grant_and_revocation_wins[postgres]' \
+  'tests/test_commerce.py::test_429_token_recovery_and_revoke_releases_reservation[postgres]' \
+  tests/test_studio_onboarding.py ../scripts/check-studio-onboarding.py
+```
+
+La candidata requiere revisión coordinada de API y frontend para que la casilla y la acción de aprobación se publiquen juntas. El frontend anterior puede enviar `calendarInvite: true` sin una elección separada. No hay migración ni flag nuevo. Staging e imagen siguen pendientes. Siguiente corte: validar la nota de Notion conectado desde Ajustes, con digest y vencimiento en una revisión visible, y probar que una renovación o revocación entre revisión y ejecución impide el PATCH. Mantener el contrato de notas ya existente y usar transporte interceptado.

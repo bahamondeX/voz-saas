@@ -12,6 +12,7 @@ SURFACES = {
     "Contrato fixture Google": "composer", "Lab Google": "configuration",
     "Lab CRM": "configuration", "Lab B2B": "configuration", "Lab retail": "configuration",
     "Notion web/fixture": "configuration", "Graph comercial": "configuration",
+    "Calendar Ajustes": "configuration",
     "Voz /request": "voice", "Voz comercial": "voice", "Voz en Preview": "voice",
 }
 LEVELS = ("contract", "postgres", "browser", "synthetic-voice", "staging", "real")
@@ -140,6 +141,14 @@ def witness(key, state):
         found.update(contract=test, postgres=test, **{"synthetic-voice": test})
     if key[:2] == ("stripe", "configuration") and operation in {"read", "prepare"}:
         found.update(contract="test_retail_lab.py", postgres="test_retail_lab.py")
+    if key[:2] == ("google-calendar", "configuration") and operation in {"configure-capabilities", "approve-event"}:
+        found.update(contract="test_studio.py", postgres="test_studio.py")
+        if operation == "approve-event":
+            found["browser"] = "scripts/check-studio-onboarding.py"
+    if key == ("google-calendar", "voice", "meeting"):
+        found.update(contract="test_studio.py", postgres="test_studio.py")
+    if key == ("outlook-calendar", "configuration", "list-calendars"):
+        found.update(contract="test_commerce.py", postgres="test_commerce.py")
     if key == ("gmail", "voice", "email"):
         found.update(contract="test_platform.py::test_agent_only_drafts_owner_approves_email",
                      postgres="test_platform.py::test_agent_only_drafts_owner_approves_email")

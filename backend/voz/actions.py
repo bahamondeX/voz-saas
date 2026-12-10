@@ -14,7 +14,7 @@ from urllib.parse import quote
 from uuid import NAMESPACE_URL, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, EmailStr, Field, ValidationError, model_validator
+from pydantic import BaseModel, EmailStr, Field, StrictBool, ValidationError, model_validator
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DB
@@ -26,6 +26,12 @@ from .providers import eleven, remote
 from .security import current_user, digest, seal, throttle, unseal, workspace_for
 
 router = APIRouter()
+GOOGLE_CALENDAR_READ = {
+    "https://www.googleapis.com/auth/" + suffix
+    for suffix in ("calendar", "calendar.readonly", "calendar.events.freebusy", "calendar.freebusy")
+}
+GOOGLE_CALENDAR_WRITE = {"https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events"}
+
 
 
 class Action(BaseModel):
@@ -155,7 +161,8 @@ def calendar_target(action):
 
 async def availability(db, w, a):
     target = calendar_target(a)
-    token = await connection_token(db, w.id, a.provider)
+    token = await connection_token(db, w.id, a.provider,
+                                   any_scope=GOOGLE_CALENDAR_READ if a.provider == "calendar" else None)
     headers = {"Authorization": "Bearer " + token}
     if a.provider == "calendar":
         data = await remote(
@@ -219,7 +226,8 @@ async def tool_request(workspace_id: str, body: Action, request: Request, db: DB
     if body.action == "availability":
         return await availability(db, w, body)
     # Verify current consent; no external mutation here.
-    await connection_token(db, w.id, body.provider)
+    await connection_token(db, w.id, body.provider,
+                           any_scope=GOOGLE_CALENDAR_WRITE if body.provider == "calendar" else None)
     # Preserve idempotency keys created before the optional target was introduced.
     payload = body.model_dump_json(exclude={"calendarId"} if body.calendarId is None else set())
     key = w.id + ":action:" + hashlib.sha256(payload.encode()).hexdigest()[:24]
@@ -269,7 +277,7 @@ def list_actions(user=Depends(current_user), db: DB = Depends(get_db)):
 
 class Approval(BaseModel):
     confirm: bool = False
-    calendarInvite: bool = True
+    calendarInvite: StrictBool | None = None
 
 
 @router.post("/api/v1/actions/{action_id}/execute")
@@ -295,7 +303,7 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
     except ValidationError:
         raise HTTPException(409, "Revisa la solicitud y el horario antes de aprobar.") from None
     if settings().restricted_calendar and a.action == "meeting" and (
-        a.provider != "calendar" or not a.calendarId or body.calendarInvite
+        a.provider != "calendar" or not a.calendarId or body.calendarInvite is not False
     ):
         raise HTTPException(403, "Aprueba una reserva de Voz Lab sin invitación de Calendar.")
     if settings().acceptance_environment and a.action == "email" and (
@@ -303,7 +311,8 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
     ):
         raise HTTPException(403, "El destinatario de laboratorio debe estar confirmado.")
     target = calendar_target(a)
-    token = await connection_token(db, w.id, a.provider)
+    token = await connection_token(db, w.id, a.provider,
+                                   any_scope=GOOGLE_CALENDAR_WRITE if a.provider == "calendar" else None)
     if a.action == "meeting" and not (await availability(db, w, a))["available"]:
         raise HTTPException(409, "El horario ya está ocupado. No se creó la cita.")
     if a.action == "meeting":
