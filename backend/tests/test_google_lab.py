@@ -1003,3 +1003,40 @@ def test_meet_settings_requires_effective_grant_and_confirms_only_issued_space(l
             assert review(owner, state, "meet-create").json()["status"] == "review"
         assert json.loads(create.calls.last.request.content) == {}
         assert create.call_count == verify.call_count == 1
+
+
+def test_gmail_settings_draft_and_readback_share_exact_effective_mailbox(lab, env):
+    owner, state = lab
+    foreign = account("outside-gmail-draft-review@example.com")
+    endpoint = "https://gmail.googleapis.com/gmail/v1/users/me/drafts"
+
+    def install(token):
+        with env() as db:
+            row = db.scalar(select(Connection).where(Connection.provider == "gmail"))
+            row.tokens = token
+            db.commit()
+
+    with env() as db:
+        grant = db.scalar(select(Connection).where(Connection.provider == "gmail"))
+        initial = grant.tokens
+    revoked = seal({"access_token": "fixture", "scope": PREFIX + "gmail.readonly"})
+    different = seal({"access_token": "different-fixture", "scope": PREFIX + "gmail.compose"})
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        created = upstream.post(endpoint).respond(json={"id": "synthetic-draft"})
+        obtained = upstream.get(endpoint + "/synthetic-draft").respond(json={"id": "synthetic-draft"})
+        proposal = review(owner, state, "draft").json()
+        assert run(foreign, proposal).status_code == 404
+        install(revoked)
+        assert run(owner, proposal).status_code == 403 and not upstream.calls
+        install(initial)
+        proposal = review(owner, state, "draft").json()
+        receipt = run(owner, proposal).json()
+        assert receipt["result"] == "Borrador sin enviar · synthetic-draft" and created.call_count == 1
+        install(different)
+        lookup = review(owner, state, "followup").json()
+        assert run(owner, lookup).status_code == 409 and not obtained.called
+        install(initial)
+        lookup = review(owner, state, "followup").json()
+        assert run(owner, lookup).json()["result"] == receipt["result"]
+        assert obtained.calls.last.request.url.params["fields"] == "id"
+        assert run(owner, proposal).json() == receipt and created.call_count == obtained.call_count == 1

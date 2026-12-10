@@ -576,3 +576,62 @@ def test_settings_document_and_meeting_drafts_require_exact_current_grant(env, p
         assert prepare(owner, observed["id"]).status_code == 409
         assert read(owner, provider, "sandbox").json()["status"] == "blocked"
         assert len(upstream.calls) == len(routes)
+
+
+def test_quickbooks_settings_binds_followup_to_exact_synthetic_invoice(env):
+    owner, outsider = account(), account("outside-invoice-review@example.com")
+    config = setup_lab(owner)
+    grant = {"realm": "41", "invoice": "42", "token": "accounting-fixture",
+             "scopes": ["com.intuit.quickbooks.accounting"]}
+    config["quickbooks_online"] = grant
+    settings().acceptance_crm_json = SecretStr(json.dumps(config))
+    endpoint = "https://sandbox-quickbooks.api.intuit.com/v3/company/41/invoice/42"
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        invoice = upstream.get(endpoint).respond(json={"Invoice": {
+            "Id": "42", "DocNumber": REF, "CurrencyRef": {"value": "USD"}, "TotalAmt": 80, "Balance": 25,
+            "BillEmail": {"Address": "private-fixture@example.com"},
+        }})
+        assert read(outsider, "QuickBooks Online", "sandbox").status_code == 409 and not invoice.called
+        source = read(owner, "QuickBooks Online", "sandbox").json()
+        assert source["status"] == "done" and source["outcome"] == "Factura USD 80.00 · saldo USD 25.00"
+        assert "private-fixture" not in json.dumps(source)
+        proposal = prepare(owner, source["id"]).json()
+        assert proposal["status"] == "pending_approval" and proposal["sent"] is proposal["executed"] is False
+        assert proposal["changes"] == [{
+            "target": "Factura del caso", "proposal": "Preparar el seguimiento del saldo consultado para revisión por cobranza.",
+        }]
+        assert prepare(outsider, source["id"]).status_code == 409
+        grant["invoice"] = "43"
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, source["id"]).status_code == 409
+        grant.update(invoice="42", scopes=[])
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, source["id"]).status_code == 409
+        assert read(owner, "QuickBooks Online", "sandbox").json()["status"] == "blocked"
+        assert invoice.call_count == 1
+
+
+def test_telegram_settings_binds_local_notification_to_the_current_callback(env):
+    owner, outsider = account(), account("outside-telegram-review@example.com")
+    config = setup_lab(owner)
+    grant = {"token": "123456:" + "a" * 32, "scopes": ["callback_query"], "chat_id": 10, "message_id": 20, "actor_id": 30}
+    config["telegram"] = grant
+    settings().acceptance_crm_json = SecretStr(json.dumps(config))
+    callback = {"id": "fixture", "from": {"id": 30}, "message": {"chat": {"id": 10}, "message_id": 20}, "data": "ack:" + REF}
+    with patch("voz.catalog_agenda.telegram_updates", return_value={
+        "ok": True, "result": [{"callback_query": callback}],
+    }) as fetch, patch.object(httpx.AsyncClient, "send", side_effect=AssertionError("Unexpected Telegram HTTP")):
+        source = read(owner, "Telegram", "sandbox").json()
+        assert source["status"] == "done" and source["outcome"] == "Solicitud reconocida mediante el botón de Telegram"
+        assert prepare(outsider, source["id"]).status_code == 409
+        proposal = prepare(owner, source["id"]).json()
+        assert proposal["status"] == "pending_approval" and proposal["executed"] is proposal["sent"] is False
+        assert prepare(owner, source["id"]).json() == proposal
+        grant["chat_id"] = 11
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, source["id"]).status_code == 409
+        grant.update(chat_id=10, scopes=[])
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, source["id"]).status_code == 409
+        assert read(owner, "Telegram", "sandbox").json()["status"] == "blocked"
+        fetch.assert_called_once()

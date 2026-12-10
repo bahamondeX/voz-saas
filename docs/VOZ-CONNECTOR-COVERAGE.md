@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 74 | 74 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 81 | 81 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 20 | 20 | 0 | 18 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -65,10 +65,10 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | gmail | composer | send | missing | reject-contract · test_connector_release_guards.py; sin ruta incluso con flags de borrador | Fixture Composer · send |
 | gmail | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | gmail | composer-assignment | read | assignment |  | Asignación Composer · read |
-| gmail | configuration | draft | lab |  | Lab Google · draft |
-| gmail | configuration | followup | lab |  | Lab Google · followup |
+| gmail | configuration | draft | lab | contract · test_google_lab.py::test_gmail_settings_draft_and_readback_share_exact_effective_mailbox, postgres · test_google_lab.py::test_gmail_settings_draft_and_readback_share_exact_effective_mailbox | Lab Google · draft |
+| gmail | configuration | followup | lab | contract · test_google_lab.py::test_gmail_settings_draft_and_readback_share_exact_effective_mailbox, postgres · test_google_lab.py::test_gmail_settings_draft_and_readback_share_exact_effective_mailbox | Lab Google · followup |
 | gmail | configuration | mail_reply | lab | contract · test_google_lab_gmail.py, postgres · test_google_lab_gmail.py | Lab Google · mail_reply |
-| gmail | configuration | mail_thread | lab |  | Lab Google · mail_thread |
+| gmail | configuration | mail_thread | lab | contract · test_google_lab_gmail.py::test_settings_mail_thread_receipt_needs_current_pin_and_read_only_grant, postgres · test_google_lab_gmail.py::test_settings_mail_thread_receipt_needs_current_pin_and_read_only_grant | Lab Google · mail_thread |
 | gmail | configuration | review-legacy-mail | registered | contract · test_platform.py, postgres · test_platform.py | Correo Ajustes · review-legacy-mail |
 | gmail | configuration | verify-thread | registered | contract · test_google_lab_gmail.py, postgres · test_google_lab_gmail.py | Verificación Ajustes · verify-thread |
 | gmail | voice | email | registered | contract · test_platform.py::test_agent_only_drafts_owner_approves_email, postgres · test_platform.py::test_agent_only_drafts_owner_approves_email | Voz /request · email |
@@ -153,8 +153,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | pipedrive | configuration | prepare · Nuevo prospecto · Proponer el alta de un prospecto de seguimiento, sujeto a comprobación de duplicados | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
 | pipedrive | configuration | prepare · Siguiente actividad · Programar una revisión comercial del prospecto | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
 | pipedrive | configuration | read | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · read |
-| quickbooks-online | configuration | prepare · Factura del caso · Preparar el seguimiento del saldo consultado para revisión por cobranza | lab |  | Lab CRM · prepare |
-| quickbooks-online | configuration | read | lab |  | Lab CRM · read |
+| quickbooks-online | configuration | prepare · Factura del caso · Preparar el seguimiento del saldo consultado para revisión por cobranza | lab | contract · test_crm_lab.py::test_quickbooks_settings_binds_followup_to_exact_synthetic_invoice, postgres · test_crm_lab.py::test_quickbooks_settings_binds_followup_to_exact_synthetic_invoice | Lab CRM · prepare |
+| quickbooks-online | configuration | read | lab | contract · test_crm_lab.py::test_quickbooks_settings_binds_followup_to_exact_synthetic_invoice, postgres · test_crm_lab.py::test_quickbooks_settings_binds_followup_to_exact_synthetic_invoice | Lab CRM · read |
 | salesforce | configuration | prepare · Nota interna · Registrar la revisión comercial del caso | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
 | salesforce | configuration | prepare · Oportunidad · Proponer la etapa de cualificación | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
 | salesforce | configuration | prepare · Tarea de cuenta · Revisar requisitos con el cliente | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
@@ -180,8 +180,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | slack | configuration | verify-channel | registered | contract · test_integration_catalog.py, postgres · test_integration_catalog.py | Verificación Ajustes · verify-channel |
 | stripe | configuration | prepare | lab | contract · test_retail_lab.py, postgres · test_retail_lab.py | Lab retail · prepare |
 | stripe | configuration | read | lab | contract · test_retail_lab.py, postgres · test_retail_lab.py | Lab retail · read |
-| telegram | configuration | prepare · Chat de prueba del caso · Preparar la notificación de solicitud recibida y próxima revisión | lab |  | Lab CRM · prepare |
-| telegram | configuration | read | lab |  | Lab CRM · read |
+| telegram | configuration | prepare · Chat de prueba del caso · Preparar la notificación de solicitud recibida y próxima revisión | lab | contract · test_crm_lab.py::test_telegram_settings_binds_local_notification_to_the_current_callback, postgres · test_crm_lab.py::test_telegram_settings_binds_local_notification_to_the_current_callback | Lab CRM · prepare |
+| telegram | configuration | read | lab | contract · test_crm_lab.py::test_telegram_settings_binds_local_notification_to_the_current_callback, postgres · test_crm_lab.py::test_telegram_settings_binds_local_notification_to_the_current_callback | Lab CRM · read |
 | whatsapp | configuration | prepare | lab |  | Lab retail · prepare |
 | whatsapp | configuration | read | lab |  | Lab retail · read |
 | woocommerce | composer | append-internal-note | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Fixture Composer · GET /woocommerce/reviews/{operation}; Fixture Composer · POST /woocommerce/review; Fixture Composer · POST /woocommerce/reviews/{operation}/cancel; Fixture Composer · POST /woocommerce/reviews/{operation}/confirm |

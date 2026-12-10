@@ -34,7 +34,7 @@ from .google_lab_gmail_mcp import DRAFT_SCOPE, Challenge
 from .google_lab_gmail_mcp import draft as mcp_draft
 from .google_lab_reads import doc_case, sheet_case
 from .providers import remote
-from .security import current_user, seal, unseal
+from .security import current_user, digest, seal, unseal
 from .workspaces import lock_draft, simulated_providers
 
 router = APIRouter(prefix="/api/v1/studio/google-lab")
@@ -570,11 +570,17 @@ async def real(db, wid, data, key):
         "slide": {PREFIX + "drive.file"},
         "create": {PREFIX + "drive.file"},
         "meet-create": {PREFIX + "meetings.space.created"},
+        "draft": {PREFIX + "gmail.compose"},
+        "followup": {PREFIX + "gmail.compose"},
     }.get(tool)
+    provider = grant(db, wid, tool)
     token = await connection_token(
-        db, wid, grant(db, wid, tool), exact_scopes=exact_scopes, any_scope=required_scope,
+        db, wid, provider, exact_scopes=exact_scopes, any_scope=required_scope,
     )
     headers = {"Authorization": "Bearer " + token}
+    if tool in {"draft", "followup"}:
+        connection = db.scalar(select(Connection).where(Connection.workspace_id == wid, Connection.provider == provider))
+        mailbox_revision = digest(f"{connection.id}/{connection.tokens}")
     if tool == "tasks-read":
         result = await remote(
             "GET",
@@ -612,7 +618,11 @@ async def real(db, wid, data, key):
             headers=headers,
             payload={"message": {"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}},
         )
+        if not isinstance(receipt.get("id"), str) or not receipt["id"]:
+            raise ValueError("Gmail no confirmó el borrador")
         data["draftId"] = receipt["id"]
+        db.add(Operation(id=key + ":mailbox", workspace_id=wid, kind="google-lab-mailbox",
+                         status="done", data=mailbox_revision))
         return "Borrador sin enviar · " + data["draftId"]
     if tool == "followup":
         prefix = write_prefix(wid, draft, "draft")
@@ -629,6 +639,9 @@ async def real(db, wid, data, key):
         prior = json.loads(row.data)
         if row.status != "done" or not prior.get("draftId") or prior["target"] != target:
             return "Creación sin verificar. Revisa el seguimiento en Gmail."
+        bound = db.get(Operation, row.id + ":mailbox")
+        if not bound or (bound.workspace_id, bound.kind, bound.data) != (wid, "google-lab-mailbox", mailbox_revision):
+            raise HTTPException(409, "La conexión del borrador cambió. Revisa el borrador en la cuenta de origen.")
         draft_id = prior["draftId"]
         receipt = await remote(
             "GET",

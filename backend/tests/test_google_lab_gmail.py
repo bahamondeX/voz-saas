@@ -281,3 +281,39 @@ def test_gmail_settings_pins_exact_message_and_expiry_even_with_same_recipient(m
         assert gmail["resources"] == []
         assert owner.post(endpoint, headers=headers(owner), json=payload).status_code == 409
         assert thread.call_count == search.call_count == message.call_count == 1
+
+
+def test_settings_mail_thread_receipt_needs_current_pin_and_read_only_grant(mail_lab, env, monkeypatch):
+    from voz.db import Operation
+    from voz.security import seal
+
+    owner, state = mail_lab
+    outsider = account("outside-thread-receipt@example.com")
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        thread = upstream.get(GMAIL + "/threads/" + THREAD).respond(json=thread_payload())
+        search = upstream.get(GMAIL + "/threads").respond(json={"threads": [{"id": THREAD}]})
+        message = upstream.get(GMAIL + "/messages/" + ANCHOR).respond(json=body_payload())
+        proposal = review(owner, state, "mail_thread").json()
+        assert run(outsider, proposal).status_code == 404
+        with monkeypatch.context() as changed:
+            changed.setattr(settings(), "acceptance_gmail_anchor", "different-message")
+            assert run(owner, proposal).status_code == 409
+        assert not upstream.calls
+        proposal = review(owner, state, "mail_thread").json()
+        with env() as db:
+            grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            valid_token = grant.tokens
+            grant.tokens = seal({"access_token": "fixture", "scope": PREFIX + "gmail.compose"})
+            db.commit()
+        assert run(owner, proposal).status_code == 403 and not upstream.calls
+        with env() as db:
+            db.scalar(select(Connection).where(Connection.provider == "calendar")).tokens = valid_token
+            db.get(Operation, proposal["id"]).expires = 1
+            db.commit()
+        assert run(owner, proposal).status_code == 409 and not upstream.calls
+        proposal = review(owner, state, "mail_thread").json()
+        receipt = run(owner, proposal).json()
+        assert receipt["status"] == "done" and "referencia verificada en el mensaje" in receipt["result"]
+        assert all(value not in json.dumps(receipt) for value in (THREAD, ANCHOR, MESSAGE_ID, "Prueba sintética privada"))
+        assert run(owner, proposal).json() == receipt
+        assert thread.call_count == search.call_count == message.call_count == 1

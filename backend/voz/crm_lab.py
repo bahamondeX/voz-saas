@@ -25,7 +25,7 @@ READ = "voz-crm-read"
 DRAFT = "voz-crm-draft"
 BOUND_CRM = {
     "Salesforce", "Pipedrive", "Intercom", "Freshdesk", "Asana", "Linear",
-    "Airtable", "WooCommerce", "Calendly", "DocuSign", "Zoom",
+    "Airtable", "WooCommerce", "Calendly", "DocuSign", "Zoom", "QuickBooks Online", "Telegram",
 }
 CHANGES = {
     **{key: value for batch in CATALOG_BATCHES for key, value in batch.CHANGES.items()},
@@ -88,7 +88,7 @@ def notion_grant(lab):
 
 
 def resource_grant(lab, provider):
-    grant = getattr(lab, provider.lower())
+    grant = getattr(lab, provider.lower().replace(" ", "_"))
     if grant is None:
         return None
     binding = grant.model_dump(mode="json", exclude={"token", "scopes"})

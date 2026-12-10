@@ -139,6 +139,18 @@ def witness(key, state):
             and (operation == "read" or operation.startswith("prepare · "))):
         source = "test_crm_lab.py::test_scoped_provider_contract"
         found.update(contract=source, postgres=source)
+    if surface == "configuration" and connector in {"quickbooks-online", "telegram"} and (
+        operation == "read" or operation.startswith("prepare · ")
+    ):
+        test = ("test_quickbooks_settings_binds_followup_to_exact_synthetic_invoice" if connector == "quickbooks-online"
+                else "test_telegram_settings_binds_local_notification_to_the_current_callback")
+        source = "test_crm_lab.py::" + test
+        found.update(contract=source, postgres=source)
+    if key[:2] == ("gmail", "configuration") and operation in {"draft", "followup", "mail_thread"}:
+        source = ("test_google_lab_gmail.py::test_settings_mail_thread_receipt_needs_current_pin_and_read_only_grant"
+                  if operation == "mail_thread" else
+                  "test_google_lab.py::test_gmail_settings_draft_and_readback_share_exact_effective_mailbox")
+        found.update(contract=source, postgres=source)
     if surface == "configuration" and connector == "calendly" and (operation == "read" or operation.startswith("prepare · ")):
         source = "test_crm_lab.py::test_calendly_settings_reviews_only_pinned_event_and_grant_window"
         found.update(contract=source, postgres=source)

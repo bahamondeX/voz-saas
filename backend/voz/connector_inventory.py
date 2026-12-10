@@ -273,6 +273,10 @@ def evidence(row):
     if (surface == "Lab CRM" and connector in {"salesforce", "pipedrive", "intercom", "freshdesk"}
             and operation in {"read", "prepare"}):
         return "PostgreSQL y HTTP interceptado; recurso fijado, grant vigente, borrador local"
+    if surface == "Lab CRM" and connector in {"quickbooks-online", "telegram"} and operation in {"read", "prepare"}:
+        return "PostgreSQL e interceptación; objeto y permiso exactos, propuesta local sin efecto"
+    if connector == "gmail" and surface == "Lab Google" and operation in {"draft", "followup", "mail_thread"}:
+        return "PostgreSQL y HTTP interceptado; grant vigente y comprobante ligado al buzón o hilo exacto"
     if surface == "Lab CRM" and connector in {"calendly", "docusign", "zoom"} and operation in {"read", "prepare"}:
         return "PostgreSQL y HTTP interceptado; recurso y grant exactos, borrador local sin efecto"
     if (connector, surface, operation) == ("google-meet", "Lab Google", "meet-create"):
