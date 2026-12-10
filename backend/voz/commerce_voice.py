@@ -372,7 +372,7 @@ def job_status(workspace_id: str, body: AgentStatus, request: Request, db: DB = 
     except GraphError as exc:
         raise commerce.failure(exc) from exc
     job = by_job(db, workspace.id, str(body.job_id))
-    if (job.call_id, job.agent_id) != (body.conversation_id, body.agent_id):
+    if job.recipe_id != recipe.id or (job.call_id, job.agent_id) != (body.conversation_id, body.agent_id):
         raise HTTPException(404, "Solicitud no encontrada en esta conversación.")
     result = unseal(job.result) if job.status in {"done", "approval", "verifying"} else {}
     return {**response(job), "requires_owner_approval": job.status == "approval", "result": result}

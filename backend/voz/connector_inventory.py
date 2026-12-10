@@ -256,6 +256,12 @@ def evidence(row):
         return "PostgreSQL y HTTP interceptado; recurso exacto, rol y borrador sin escritura"
     if (connector, surface, operation) == ("hubspot", "Voz /request", "contact"):
         return "PostgreSQL y voz sintética; propuesta, permiso separado y descarte sin tráfico"
+    if surface == "Fixture Composer" and operation in {"send", "publish"}:
+        return "Ausencia verificada en PostgreSQL; los flags de borrador no registran transporte"
+    if (connector, surface, operation) == ("commerce", "Voz comercial", "status"):
+        return "PostgreSQL y voz sintética; resultado de conversación y receta publicada exactas"
+    if surface == "Lab Google" and operation in {"availability", "tasks-read"}:
+        return "PostgreSQL y transporte interceptado; ventana o lista fijadas, scope de lectura"
     if surface == "Correo Ajustes" or operation == "review-mail-send":
         return "PostgreSQL y fakes HTTP; revisión, acuse incierto y ningún segundo envío"
     if surface == "Verificación Ajustes":

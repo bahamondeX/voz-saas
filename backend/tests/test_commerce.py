@@ -114,11 +114,11 @@ def template():
     return file.getvalue()
 
 
-def issue_account(factory, workspace, *, expires=None):
+def issue_account(factory, workspace, *, expires=None, object_id=OID):
     with factory() as db:
         work = db.get(Workspace, workspace)
         conn = MicrosoftAccount(
-            workspace_id=workspace, owner_id=work.owner_id, tenant_id=TENANT, object_id=OID,
+            workspace_id=workspace, owner_id=work.owner_id, tenant_id=TENANT, object_id=object_id,
             label="comercial@example.com",
             tokens=seal({"access_token": "access-test", "refresh_token": "refresh-test"}),
             scopes="Files.ReadWrite Mail.Send Mail.Read Calendars.ReadWrite Contacts.ReadWrite",
@@ -912,9 +912,30 @@ def test_voice_read_from_published_recipe_with_revocation(dbfx, tool):
                     )
                 wrong_call = {**identity, "conversation_id": "conv_other", "job_id": job}
                 assert client.post(route + "status", json=wrong_call, headers=credential).status_code == 404
+                if tool == "stock":
+                    current = {**identity, "job_id": job}
+                    status = client.post(route + "status", json=current, headers=credential)
+                    assert status.json() == {
+                        "job_id": job, "status": "done", "requires_owner_approval": False, "result": expected,
+                    }
+
                 revoked, rejected = await read_then_tick(saver, "conv_revoked_access", revoked=True)
                 assert revoked == {"job_id": rejected, "status": "failed"}
                 assert provider.call_count == 1
+
+                if tool == "stock":
+                    alternate = issue_account(factory, workspace, object_id=str(uuid4()))
+                    with factory() as db:
+                        replacement = CommerceRecipe(
+                            workspace_id=workspace, account_id=alternate, status="published",
+                            config=json.dumps(cfg(alternate)),
+                        )
+                        db.add(replacement)
+                        db.flush()
+                        db.get(CommercePolicy, workspace).published_id = replacement.id
+                        db.commit()
+                    assert client.post(route + "status", json=current, headers=credential).status_code == 404
+                    assert provider.call_count == 1
 
         asyncio.run(scenario())
 

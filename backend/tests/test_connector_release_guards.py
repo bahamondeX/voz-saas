@@ -58,3 +58,36 @@ def test_inactive_fixture_routes_and_panel_flags(env, monkeypatch, environment, 
         "confirmation": str(uuid4()), "digest": "0" * 64, "confirm": True,
     })
     assert file_write.status_code == 404
+
+
+@pytest.mark.parametrize(("provider", "action", "fixture_flag", "draft_flag", "payload"), [
+    ("gmail", "send", "studio_gmail_draft_fixture", "studio_gmail_draft_fixture_save",
+     {"to": "resumen-taller@example.test", "subject": "Fixture", "body": "Texto sintético"}),
+    ("slack", "publish", "studio_slack_draft_fixture", "studio_slack_draft_fixture_save",
+     {"channelId": "C-FIX-1", "text": "Texto sintético"}),
+])
+def test_composer_external_delivery_is_absent_even_with_draft_flags(
+    env, monkeypatch, provider, action, fixture_flag, draft_flag, payload,
+):
+    import respx
+    from sqlalchemy import select
+
+    from voz.db import Operation
+    from voz.main import app
+
+    with env() as db:
+        if db.get_bind().dialect.name != "postgresql":
+            pytest.skip("Run release guard acceptance through check-studio-postgres.sh.")
+    client = account()
+    monkeypatch.setattr(settings(), fixture_flag, True)
+    monkeypatch.setattr(settings(), draft_flag, True)
+    prefix = f"/api/v1/studio/fixtures/{provider}"
+    assert client.get("/api/v1/state").json()[{"gmail": "gmailDraftFixture", "slack": "slackDraftFixture"}[provider]]
+    assert not any(path.startswith(prefix) and path.rsplit("/", 1)[-1] == action for path in app.openapi()["paths"])
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        assert client.post(prefix + "/" + action, headers=headers(client), json=payload).status_code == 404
+        assert client.post(prefix + f"/reviews/{uuid4()}/{action}", headers=headers(client),
+                           json={"confirm": True}).status_code == 404
+        assert not upstream.calls
+    with env() as db:
+        assert not db.scalars(select(Operation).where(Operation.kind.like(f"%{provider}%"))).all()

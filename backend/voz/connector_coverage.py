@@ -123,6 +123,8 @@ WIRE = {("google-calendar", "reschedule-event"), ("google-drive", "rename-file")
 def witness(key, state):
     connector, surface, operation = key
     if state == "missing":
+        if key in {("gmail", "composer", "send"), ("slack", "composer", "publish")}:
+            return {"reject-contract": "test_connector_release_guards.py; sin ruta incluso con flags de borrador"}
         if surface == "voice":
             return {"reject-contract": "test_preview_budget.py; no equivale a implementación"}
         return {}
@@ -177,6 +179,9 @@ def witness(key, state):
         found["postgres"] = "test_studio_notion_mutations.py · selección, diff y cancelación"
     if key == ("gmail", "composer", "attach-fixture"):
         found["postgres"] = "test_studio_gmail_draft_fixture.py · revisión y cancelación de adjunto local"
+    if key == ("commerce", "voice", "status"):
+        source = "test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock]"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("microsoft", "voice", "availability"):
         source = "test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
@@ -207,6 +212,11 @@ def witness(key, state):
         ("google-drive", "configuration", "find"),
     }:
         source = "test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant"
+        found.update(contract=source, postgres=source)
+    if key in {("google-calendar", "configuration", "availability"), ("google-tasks", "configuration", "tasks-read")}:
+        test = ("test_calendar_settings_reviews_exact_window_without_publishing"
+                if connector == "google-calendar" else "test_settings_tasks_uses_exact_list_and_minimal_result")
+        source = "test_google_lab.py::" + test
         found.update(contract=source, postgres=source)
     if key == ("google-calendar", "configuration", "reschedule-event"):
         found.update(contract="test_google_lab_calendar.py", postgres="test_google_lab_calendar.py",

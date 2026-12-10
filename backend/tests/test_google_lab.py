@@ -729,3 +729,90 @@ def test_settings_google_selected_read_requires_current_pin_and_grant(lab, env, 
             assert json.loads(provider.calls.last.request.content)["dataFilters"] == [{"gridRange": grid}]
         assert run(client, proposal).json() == response.json()
         assert provider.call_count == 1
+
+
+@pytest.mark.parametrize(("minutes", "busy"), [(5, False), (15, True)])
+def test_calendar_settings_reviews_exact_window_without_publishing(lab, env, monkeypatch, minutes, busy):
+    from datetime import datetime, timedelta
+
+    owner, state = lab
+    foreign = account("different-calendar-settings@example.com")
+    payload = {**state["draft"], "availabilityMinutes": minutes, "revision": state["revision"]}
+    changed = owner.put(BASE, headers=headers(owner), json=payload).json()
+    calendar = settings().acceptance_calendar_id
+    start = datetime.fromisoformat(changed["draft"]["start"])
+    end = start + timedelta(minutes=minutes)
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        free_busy = upstream.post("https://www.googleapis.com/calendar/v3/freeBusy").respond(json={
+            "calendars": {
+                calendar: {"busy": [{"start": start.isoformat(), "end": end.isoformat()}] if busy else []},
+                "unrelated-calendar": {"busy": [{"start": start.isoformat(), "end": end.isoformat()}]},
+            },
+        })
+        assert review(owner, changed, "availability", target="different-calendar").status_code == 403
+        pending = review(owner, changed, "availability").json()
+        assert end.isoformat() in pending["change"]
+        assert run(foreign, pending).status_code == 404 and not upstream.calls
+        with monkeypatch.context() as switched:
+            switched.setattr(settings(), "acceptance_calendar_id", "other@group.calendar.google.com")
+            assert run(owner, pending).status_code == 409
+            assert not upstream.calls
+        with env() as db:
+            grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            grant.scopes = PREFIX + "drive.file"
+            db.commit()
+        assert run(owner, pending).status_code == 403 and not upstream.calls
+        with env() as db:
+            grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            grant.scopes = PREFIX + "calendar.freebusy"
+            db.commit()
+        response = run(owner, pending)
+        assert response.json()["result"] == ("Horario ocupado" if busy else "Horario disponible")
+        request = json.loads(free_busy.calls.last.request.content)
+        assert request["items"] == [{"id": calendar}]
+        assert datetime.fromisoformat(request["timeMin"]) == start
+        assert datetime.fromisoformat(request["timeMax"]) == end
+        assert "unrelated-calendar" not in response.text
+        assert run(owner, pending).json() == response.json()
+        assert free_busy.call_count == 1
+        with env() as db:
+            assert not db.scalars(select(Operation).where(
+                Operation.kind.in_(("google-lab-booking", "published-tools"))
+            )).all()
+
+
+@pytest.mark.parametrize("changed", ["scope", "list"])
+def test_settings_tasks_uses_exact_list_and_minimal_result(lab, env, monkeypatch, changed):
+    owner, _ = lab
+    monkeypatch.setattr(settings(), "acceptance_google_tasks_list", "lista-fijada")
+    with env() as db:
+        grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+        grant.scopes = PREFIX + "tasks.readonly"
+        db.commit()
+    state = save(owner, "real")
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        tasks = upstream.get("https://tasks.googleapis.com/tasks/v1/lists/lista-fijada/tasks",
+                             params={"maxResults": 100}).respond(json={
+            "items": [{"id": "tarea-fixture", "title": "private task", "notes": "private notes"},
+                      {"id": "otra-tarea", "title": "another task"}],
+        })
+        assert review(owner, state, "tasks-read", target="lista-distinta").status_code == 403
+        proposal = review(owner, state, "tasks-read").json()
+        if changed == "scope":
+            with env() as db:
+                db.scalar(select(Connection).where(Connection.provider == "calendar")).scopes = PREFIX + "drive.file"
+                db.commit()
+            assert run(owner, proposal).status_code == 403
+            with env() as db:
+                db.scalar(select(Connection).where(Connection.provider == "calendar")).scopes = PREFIX + "tasks.readonly"
+                db.commit()
+        else:
+            with monkeypatch.context() as move:
+                move.setattr(settings(), "acceptance_google_tasks_list", "lista-distinta")
+                assert run(owner, proposal).status_code == 409
+        assert not upstream.calls
+        response = run(owner, proposal)
+        assert response.json()["result"] == "Tarea de la lista verificada · tarea-fixture"
+        assert all(value not in response.text for value in ("private task", "private notes", "otra-tarea"))
+        assert run(owner, proposal).json() == response.json()
+        assert tasks.call_count == 1 and tasks.calls.last.request.method == "GET"

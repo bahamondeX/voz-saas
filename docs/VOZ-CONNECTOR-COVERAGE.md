@@ -5,8 +5,8 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 44 | 44 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 13 | 13 | 0 | 11 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 46 | 46 | 4 | 0 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 14 | 14 | 0 | 12 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -45,7 +45,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | commerce | voice | meeting_update | registered |  | Voz comercial · meeting_update |
 | commerce | voice | price | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · price |
 | commerce | voice | quote | registered |  | Voz comercial · quote |
-| commerce | voice | status | registered |  | Voz comercial · status |
+| commerce | voice | status | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock], postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock], synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock] | Voz comercial · status |
 | commerce | voice | stock | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · stock |
 | docusign | configuration | prepare · Plantilla del caso · Preparar el sobre de revisión con la plantilla consultada. Destinatarios pendientes de aprobación | lab |  | Lab CRM · prepare |
 | docusign | configuration | read | lab |  | Lab CRM · read |
@@ -60,7 +60,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | gmail | composer | attach-fixture | fixture | postgres · test_studio_gmail_draft_fixture.py · revisión y cancelación de adjunto local, browser · scripts/check-studio-onboarding.py | Fixture Composer · attach-fixture |
 | gmail | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/reviews/{operation}; Fixture Composer · POST /gmail/reviews; Fixture Composer · POST /gmail/reviews/{operation}/cancel; Fixture Composer · POST /gmail/reviews/{operation}/confirm |
 | gmail | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/recipients |
-| gmail | composer | send | missing |  | Fixture Composer · send |
+| gmail | composer | send | missing | reject-contract · test_connector_release_guards.py; sin ruta incluso con flags de borrador | Fixture Composer · send |
 | gmail | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | gmail | composer-assignment | read | assignment |  | Asignación Composer · read |
 | gmail | configuration | draft | lab |  | Lab Google · draft |
@@ -77,7 +77,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-calendar | composer-assignment | read | assignment |  | Asignación Composer · read |
 | google-calendar | composer-assignment | reschedule | assignment |  | Asignación Composer · reschedule |
 | google-calendar | configuration | approve-event | registered | contract · test_studio.py, postgres · test_studio.py, browser · scripts/check-studio-onboarding.py | Calendar Ajustes · approve-event |
-| google-calendar | configuration | availability | lab |  | Lab Google · availability |
+| google-calendar | configuration | availability | lab | contract · test_google_lab.py::test_calendar_settings_reviews_exact_window_without_publishing, postgres · test_google_lab.py::test_calendar_settings_reviews_exact_window_without_publishing | Lab Google · availability |
 | google-calendar | configuration | cleanup | lab |  | Lab Google · cleanup |
 | google-calendar | configuration | configure-capabilities | registered | contract · test_studio.py, postgres · test_studio.py | Calendar Ajustes · configure-capabilities |
 | google-calendar | configuration | create-event | lab |  | Lab Google · book |
@@ -107,7 +107,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-slides | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | google-slides | configuration | slide | lab |  | Lab Google · slide |
 | google-tasks | composer-assignment | read | assignment |  | Asignación Composer · read |
-| google-tasks | configuration | tasks-read | lab |  | Lab Google · tasks-read |
+| google-tasks | configuration | tasks-read | lab | contract · test_google_lab.py::test_settings_tasks_uses_exact_list_and_minimal_result, postgres · test_google_lab.py::test_settings_tasks_uses_exact_list_and_minimal_result | Lab Google · tasks-read |
 | hubspot | composer | create-contact-note | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /hubspot/reviews/{operation}; Fixture Composer · POST /hubspot/review; Fixture Composer · POST /hubspot/reviews/{operation}/cancel; Fixture Composer · POST /hubspot/reviews/{operation}/confirm |
 | hubspot | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /hubspot/choose; Fixture Composer · POST /hubspot/search |
 | hubspot | composer-assignment | approval | assignment |  | Asignación Composer · approval |
@@ -167,7 +167,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | shopify | composer-assignment | read | assignment |  | Asignación Composer · read |
 | shopify | configuration | prepare | lab | contract · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant, postgres · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant | Lab retail · prepare |
 | shopify | configuration | read | lab | contract · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant, postgres · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant | Lab retail · read |
-| slack | composer | publish | missing |  | Fixture Composer · publish |
+| slack | composer | publish | missing | reject-contract · test_connector_release_guards.py; sin ruta incluso con flags de borrador | Fixture Composer · publish |
 | slack | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /slack/reviews/{operation}; Fixture Composer · POST /slack/reviews; Fixture Composer · POST /slack/reviews/{operation}/cancel; Fixture Composer · POST /slack/reviews/{operation}/confirm |
 | slack | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /slack/channels; Fixture Composer · POST /slack/channels/choose |
 | slack | composer-assignment | approval | assignment |  | Asignación Composer · approval |
