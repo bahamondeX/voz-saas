@@ -82,6 +82,31 @@ El comando Chromium de la demo anterior reproduce el lote con ambas capturas y e
 "$PY_VOZ" -m pytest -q tests/test_studio_drive_fixture.py -k 'batch or confirmation'
 ```
 
+### Cuarto corte de la ventana 2 · recibos entre sesiones
+
+El commit `38c0690` separa la lectura histórica de una operación de los permisos actuales sobre archivo, pestaña y rango. Con ambas banderas habilitadas en la base descartable, el plan de Sheets devuelve `operationId` y `digest` antes de confirmar. Si se pierde la respuesta, una sesión autenticada del mismo propietario consulta:
+
+```text
+GET /api/v1/studio/fixtures/drive/sheets/fixture-receipts/{operationId}?digest={digest}
+```
+
+La respuesta contiene únicamente `fixture`, `status`, `operationId`, `digest` y `recordedAt`. No incluye archivo, rango, celdas ni valores. El recibo se compromete junto a la copia de fixture y se vincula al actor y a su espacio. Un ID inexistente, ajeno, malformado, con huella distinta o con evidencia que no coincide devuelve la misma respuesta 404. Un fallo de almacenamiento devuelve 503 y se vuelve a intentar el GET. Un 404 deja el resultado sin evidencia para el solicitante y nunca desencadena otra confirmación. Los registros locales anteriores sin actor y operación vinculados carecen de recibo histórico verificable.
+
+| Contrato común | Calendar | Docs y Sheets |
+| --- | --- | --- |
+| Revisión previa | Identidad, calendario, intervalo, versión y guardas de autorización. | Identidad, selección exacta, archivo, revisión, pestaña, rango y permisos de celdas según la operación. |
+| Confirmación | Un intento sobre el payload revisado. `done` mantiene su nombre en el panel de Calendar. | Docs se queda en un diff. Sheets sólo confirma la copia desechable bajo la segunda bandera. La proyección histórica usa `confirmed`. |
+| Conciliación | GET consulta evidencia de esa operación. `uncertain` conserva la franja. | GET devuelve el recibo mínimo tras el commit, incluso si venció la confirmación o se revocaron los grants de contenido. |
+| Ausencia y errores | Una consulta sin evidencia conserva el estado incierto. | Un 404 uniforme o un 503 deja pendiente la verificación. Se vuelve a leer, sin reenviar una escritura. |
+
+`studio_receipts.py` define el vocabulario de estados de revisión y la forma mínima de recibo. El JSON anterior de Calendar conserva el campo `status` y su propio comprobante. No se unifican las autorizaciones ni los adaptadores. Un proveedor futuro debe demostrar cómo entrega evidencia de la misma operación antes de implementar reconciliación automática.
+
+Se verificó una respuesta perdida después del commit, dos sesiones auténticamente separadas del mismo usuario ficticio, vencimiento y revocación, ausencia y colisiones, digest incorrecto y fallo de lectura. La recuperación emitió un solo POST de confirmación y las consultas siguientes fueron GET. Pasaron 47 pruebas focalizadas en SQLite, 47 en PostgreSQL descartable y dos recorridos Chromium con los assets existentes. Ambos flags permanecen apagados por defecto. El panel sigue sin una acción pública de escritura, y Twilio queda intacto como único proveedor de telefonía.
+
+```sh
+(cd backend && "$PY_VOZ" -m pytest -q tests/test_studio_drive_fixture.py -k receipt)
+```
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
@@ -248,4 +273,4 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Siguiente prompt
 
-> Siguiente hito pequeño. Añade consulta de recibos ficticios de solo lectura para recuperar una confirmación tras perder la respuesta o cambiar de sesión. Usa ID opaco, actor y workspace, sin volver a enviar el lote y sin exponer valores del contenido. Prueba recibo ajeno, ausencia de recibo y confirmación vencida. Mantén la segunda bandera apagada, el botón público deshabilitado y conserva el mismo almacén descartable.
+> Siguiente hito propuesto. Implementa la lectura de una sola página Notion ficticia, elegida explícitamente y ligada a actor, workspace y revisión. Muestra título mínimo y fragmentos con referencia al bloque autorizado. Traspasa las pruebas de revocación y de ticket ajeno de Drive, trata el texto de bloque como datos y conserva la bandera apagada. Mantén fuera del corte la búsqueda global, propiedades de base de datos, mutaciones y cuentas reales.
