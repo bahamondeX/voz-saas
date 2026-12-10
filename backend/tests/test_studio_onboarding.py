@@ -185,3 +185,50 @@ def test_usage_estimate_uses_configured_tariff_without_wallet_entries(env, monke
         ])
         db.commit()
     assert client.get(billing).json()["recordedUsage"] == {"seconds": 300, "chargedCents": 40}
+
+
+def test_intake_resumes_in_independent_session_and_rejects_stale_edits(env):
+    import time
+
+    from test_platform import ORIGIN, PASSWORD
+
+    from voz.db import Operation
+
+    path = "/api/v1/studio/onboarding/intake"
+    a, b = account(), account("other@example.com")
+    second = type(a)(a.app)
+    assert second.post("/api/v1/auth/login", headers={"Origin": ORIGIN}, json={
+        "email": "one@example.com", "password": PASSWORD,
+    }).is_success
+    assert a.cookies["voz_session"] != second.cookies["voz_session"]
+    assert a.get(path).json() == {"intake": None}
+    assert a.put(path, json={"revision": None, "progress": {"step": 1, "goal": "Agenda"}}).status_code == 403
+
+    def save(client, revision, progress):
+        return client.put(path, headers=headers(client), json={"revision": revision, "progress": progress})
+
+    goal = {"step": 1, "goal": "Agendar mantenimientos"}
+    snapshot = save(a, None, goal).json()["intake"]
+    assert second.get(path).json()["intake"] == snapshot
+    assert b.get(path).json()["intake"] is None
+    assert save(b, snapshot["revision"], None).status_code == 409
+    complete = {"step": 4, **{key: INTAKE[key] for key in ("goal", "tasks", "rules", "escalation")}}
+    updated = save(second, snapshot["revision"], complete).json()["intake"]
+    assert save(a, snapshot["revision"], goal).status_code == 409
+    assert save(a, snapshot["revision"], None).status_code == 409
+    proposal = propose(second, source="guided", intake=INTAKE, intakeRevision=updated["revision"])
+    review = "/api/v1/studio/proposals/" + proposal["id"]
+    assert save(a, updated["revision"], None).json()["intake"] is None
+    assert second.post(review, headers=headers(second), json={"action": "apply"}).status_code == 409
+    assert second.post(review, headers=headers(second), json={"action": "cancel"}).is_success
+    assert a.get(path).json()["intake"] is None
+
+    expiring = save(a, None, goal).json()["intake"]
+    with env() as db:
+        row = db.scalars(select(Operation).where(Operation.kind == "studio-intake")).one()
+        row.expires = int(time.time()) - 1
+        db.commit()
+    assert second.get(path).json()["intake"] is None
+    assert save(a, expiring["revision"], goal).status_code == 409
+    with env() as db:
+        assert db.scalars(select(Operation).where(Operation.kind == "studio-intake")).first() is None

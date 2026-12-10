@@ -3,13 +3,14 @@
 import json
 import time
 from typing import Literal, Self
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import preview
@@ -60,6 +61,74 @@ class Intake(BaseModel):
     reviewCalendar: bool = Field(default=False, strict=True)
 
 
+class IntakeProgress(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    goal: str = Field(default="", max_length=400)
+    tasks: str = Field(default="", max_length=400)
+    rules: str = Field(default="", max_length=400)
+    escalation: str = Field(default="", max_length=400)
+    step: int = Field(ge=0, le=4)
+
+    @model_validator(mode="after")
+    def completed_answers(self) -> Self:
+        if not all((self.goal, self.tasks, self.rules, self.escalation)[:self.step]):
+            raise ValueError("Completa las respuestas anteriores.")
+        return self
+
+
+class IntakeSave(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: UUID | None
+    progress: IntakeProgress | None
+
+
+def intake_row(db, workspace_id):
+    return db.get(Operation, workspace_id + ":studio-intake")
+
+
+def intake_view(row):
+    if row and row.expires > time.time():
+        return {**json.loads(row.data), "expires": row.expires}
+    return None
+
+
+@router.get("/onboarding/intake")
+def recover_intake(user=Depends(current_user), db: Session = Depends(get_db)):
+    w = workspace_for(db, user)
+    row = intake_row(db, w.id)
+    saved = intake_view(row)
+    if row and not saved:
+        db.execute(delete(Operation).where(Operation.id == row.id, Operation.expires <= time.time()))
+        db.commit()
+    return {"intake": saved}
+
+
+@router.put("/onboarding/intake")
+def save_intake(body: IntakeSave, user=Depends(current_user), db: Session = Depends(get_db)):
+    w = lock_draft(db, user)
+    row = intake_row(db, w.id)
+    current = intake_view(row)
+    expected = str(body.revision) if body.revision else None
+    if expected != (current["revision"] if current else None):
+        raise HTTPException(409, "Otra sesión cambió el recorrido. Carga el avance guardado.")
+    payload = {"revision": str(uuid4()), "progress": body.progress.model_dump()} if body.progress else None
+    expiry = int(time.time()) + 86400
+    if row:
+        match = (Operation.id == row.id, Operation.data == row.data, Operation.expires == row.expires)
+        statement = update(Operation).where(*match).values(data=json.dumps(payload), expires=expiry) if payload else delete(Operation).where(*match)
+        if db.execute(statement).rowcount != 1:
+            raise HTTPException(409, "Otra sesión cambió el recorrido. Carga el avance guardado.")
+    elif payload:
+        db.add(Operation(id=w.id + ":studio-intake", workspace_id=w.id, kind="studio-intake",
+                         expires=expiry, data=json.dumps(payload)))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Otra sesión cambió el recorrido. Carga el avance guardado.") from None
+    return {"intake": {**payload, "expires": expiry} if payload else None}
+
+
 class Idea(BaseModel):
     model_config = ConfigDict(extra="forbid")
     requestId: UUID
@@ -67,6 +136,7 @@ class Idea(BaseModel):
     source: Literal["idea", "reception", "blank", "guided"]
     idea: str = Field(default="", max_length=1600)
     intake: Intake | None = None
+    intakeRevision: UUID | None = None
 
     @model_validator(mode="after")
     def match_source(self) -> Self:
@@ -239,7 +309,8 @@ def event(kind, data):
 
 
 def proposal_view(op):
-    return {"id": op.id, **json.loads(op.data), "status": op.status}
+    data = json.loads(op.data)
+    return {"id": op.id, "baseVersion": data["baseVersion"], "changes": data["changes"], "status": op.status}
 
 
 @router.get("/proposals")
@@ -289,12 +360,20 @@ async def propose(body: Idea, user=Depends(current_user), db: Session = Depends(
                 if not existing:
                     if draft_version(w_locked) != body.baseVersion:
                         raise ValueError("revision")
+                    intake_revision = str(body.intakeRevision) if body.intakeRevision else None
+                    if body.intake and intake_revision:
+                        saved = intake_view(intake_row(db, w_locked.id))
+                        if not saved or saved["revision"] != intake_revision or saved["progress"]["step"] != 4:
+                            raise ValueError("intake")
+                        if any(getattr(body.intake, key) != saved["progress"][key]
+                               for key in ("goal", "tasks", "rules", "escalation")):
+                            raise ValueError("intake")
                     existing = Operation(
                         id=key,
                         workspace_id=w_locked.id,
                         kind="studio-proposal",
                         expires=int(time.time()) + 86400,
-                        data=json.dumps({"baseVersion": body.baseVersion, "changes": changes}),
+                        data=json.dumps({"baseVersion": body.baseVersion, "changes": changes, "intakeRevision": intake_revision}),
                     )
                     db.add(existing)
                     db.commit()
@@ -335,6 +414,11 @@ async def decide(proposal_id: str, body: Decision, user=Depends(current_user), d
         if op.status != "pending" or op.expires <= time.time():
             raise HTTPException(409, "Esta propuesta ya terminó o venció.")
         if target == "applied":
+            revision = data.get("intakeRevision")
+            row = intake_row(db, w.id) if revision else None
+            saved = intake_view(row)
+            if revision and (not saved or saved["revision"] != revision):
+                raise HTTPException(409, "El recorrido guardado cambió. Descarta esta propuesta y prepara otra.")
             values = body.changes.model_dump(exclude_none=True) if body.changes else data["changes"]
             if not values or not values.keys() <= data["changes"].keys():
                 raise HTTPException(422, "Selecciona campos de la propuesta.")
@@ -344,6 +428,10 @@ async def decide(proposal_id: str, body: Decision, user=Depends(current_user), d
                 raise HTTPException(422, "Revisa el permiso de la herramienta antes de habilitarla.")
             profile = Profile.model_validate({**current, **values})
             await write_profile(db, w, profile, data["baseVersion"])
+            if row and db.execute(
+                delete(Operation).where(Operation.id == row.id, Operation.data == row.data)
+            ).rowcount != 1:
+                raise HTTPException(409, "El recorrido guardado cambió. Descarta esta propuesta y prepara otra.")
         op.status = target
         db.commit()
     return {"status": target, "profile": get_profile(w), "version": draft_version(w)}

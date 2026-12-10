@@ -4,6 +4,7 @@ import type { CatalogVoice } from '~/utils/voiceText';
 type Intake = Record<'goal' | 'tasks' | 'rules' | 'escalation', string> & {
   language: 'es' | 'en' | 'pt'; reviewCalendar: boolean;
 };
+type Snapshot = {revision: string; expires: number; progress: Omit<Intake, 'language' | 'reviewCalendar'> & {step: number}};
 type Source = 'blank' | 'reception' | 'idea' | 'guided';
 type Field = 'business' | 'assistant' | 'greeting' | 'instructions' | 'language';
 type Tool = 'calendarRead' | 'allowMeeting' | 'allowMail';
@@ -28,7 +29,9 @@ function selectVoice(voice:CatalogVoice){
 defineExpose({begin,selectVoice});
 const route = useRoute();
 const idea = ref(''), message = ref(''), busy = ref(false), creating = ref(false), manual = ref(false);
-const guided = computed(() => !manual.value && (creating.value || props.version === 0 || !!route.query.studioOauth));
+const savedIntake = ref<Snapshot | null>(null);
+const intakeReady = ref(false);
+const guided = computed(() => !manual.value && (creating.value || !!savedIntake.value || props.version === 0 || !!route.query.studioOauth));
 const proposal = ref<Proposal>(), edits = ref<Changes>({});
 const responseConflict = ref(false);
 const obsolete = computed(() => !!proposal.value && (props.version !== proposal.value.baseVersion || responseConflict.value));
@@ -73,16 +76,16 @@ async function recover() {
   const data = await api<{proposal?:Proposal}>('studio/proposals');
   show(data.proposal);
 }
-async function propose(source:Source, intake?:Intake) {
+async function propose(source:Source, intake?:Intake, intakeRevision?:string | null) {
   if (busy.value) return;
   busy.value = true;
   message.value = '';
   try {
     await props.flush();
-    const key = JSON.stringify([source, props.version, intake ?? idea.value]);
+    const key = JSON.stringify([source, props.version, intake ?? idea.value, intakeRevision]);
     if (attempt?.key !== key) attempt = {key,id:crypto.randomUUID()};
     abort.value = new AbortController();
-    const res = await apiResponse('studio/proposals',{signal:abort.value.signal,body:{source,baseVersion:props.version,requestId:attempt.id,idea:idea.value,intake}});
+    const res = await apiResponse('studio/proposals',{signal:abort.value.signal,body:{source,baseVersion:props.version,requestId:attempt.id,idea:idea.value,intake,intakeRevision}});
     const reader = res.body?.pipeThrough(new TextDecoderStream()).getReader();
     if (!reader) throw new Error('Vuelve a abrir la propuesta guardada.');
     let buffer = '', done = false;
@@ -132,6 +135,7 @@ async function decide(action:'apply'|'cancel') {
       try { sessionStorage.removeItem('voz.studio.intake.' + props.workspace); } catch { /* Storage may be disabled. */ }
       manual.value = false;
       creating.value = false;
+      if (savedIntake.value) await recoverIntake().catch(() => { savedIntake.value = null; });
     }
     show(); attempt=undefined;
     message.value = action==='apply'?'Cambios guardados en el borrador.':'Propuesta descartada.';
@@ -141,20 +145,28 @@ async function decide(action:'apply'|'cancel') {
   }
   finally { busy.value = false; emit('locking',false); }
 }
-onMounted(() => {
+async function recoverIntake() {
+  const data = await api<{intake: Snapshot | null}>('studio/onboarding/intake');
+  savedIntake.value = data.intake;
+}
+onMounted(async () => {
   if (route.query.studioOauth) creating.value = true;
-  else {
-    try { creating.value = !!sessionStorage.getItem('voz.studio.intake.' + props.workspace); } catch { /* Use the default entry. */ }
+  try {
+    await Promise.all([recover(), recoverIntake()]);
+  } catch (e) {
+    message.value = (e as Error).message;
+  } finally {
+    intakeReady.value = true;
   }
-  recover().catch(e => { message.value = e.message; });
 });
 onBeforeUnmount(()=>abort.value?.abort());
 const { t } = useStudioPreferences();
 </script><template>
 <section class="card form-card composer">
   <div class="card-heading"><h2 ref="title" tabindex="-1">{{ t('Diseña la conversación') }}</h2><span class="micro">{{ t('Borrador v{version}', { version }) }}</span></div>
-  <StudioIntake v-if="!proposal && guided" :workspace="workspace" :language="current.language" :busy="busy"
-    @review="propose('guided', $event)" @connections="emit('connections')"/>
+  <StudioIntake v-if="!proposal && guided && intakeReady" :workspace="workspace" :language="current.language" :busy="busy"
+    :initial="savedIntake" @saved="savedIntake=$event" @review="(intake, revision) => propose('guided', intake, revision)"
+    @connections="emit('connections')"/>
   <div v-if="!proposal" class="studio-start">
     <button type="button" class="button outline small" :disabled="busy" @click="manual=guided;creating=true">
       {{ t(guided ? 'Usar editor manual o plantilla' : 'Empezar con el recorrido guiado') }}

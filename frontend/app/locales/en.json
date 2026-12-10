@@ -590,5 +590,10 @@
   "Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima).": "Viewing the quote is free. Valid until {date} (Lima time).",
   "Consumo telefónico registrado": "Recorded phone usage",
   "{seconds} s · {amount}": "{seconds} s · {amount}",
-  "Movimientos no disponibles": "Transactions unavailable"
+  "Movimientos no disponibles": "Transactions unavailable",
+  "No se pudo guardar el recorrido. Inténtalo de nuevo.": "The setup progress could not be saved. Try again.",
+  "Otra sesión cambió el recorrido. Carga el avance guardado.": "Another session changed the setup. Load the saved progress.",
+  "Cargar avance guardado": "Load saved progress",
+  "Descartar recorrido guardado": "Discard saved setup",
+  "El recorrido guardado cambió. Descarta esta propuesta y prepara otra.": "The saved setup changed. Discard this proposal and prepare a new one."
 }

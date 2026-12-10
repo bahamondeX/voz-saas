@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ApiError } from '~/composables/useApi';
 import { CalendarDays } from 'lucide-vue-next';
 
 type Language = 'es' | 'en' | 'pt';
@@ -10,8 +11,9 @@ type Card = {
   startUrl: string | null;
 };
 
-const props = defineProps<{workspace: string; language?: string; busy: boolean}>();
-const emit = defineEmits<{review: [intake: Intake]; connections: []}>();
+type Snapshot = {revision: string; expires: number; progress: Omit<Intake, 'language' | 'reviewCalendar'> & {step: number}};
+const props = defineProps<{workspace: string; language?: string; busy: boolean; initial: Snapshot | null}>();
+const emit = defineEmits<{review: [intake: Intake, revision: string | null]; connections: []; saved: [snapshot: Snapshot | null]}>();
 const { t, locale } = useStudioPreferences();
 const route = useRoute();
 const router = useRouter();
@@ -35,13 +37,17 @@ const details = ref<HTMLButtonElement>();
 const review = ref<HTMLButtonElement>();
 const storageKey = 'voz.studio.intake.' + props.workspace;
 let restored = false;
+const revision = ref<string | null>(props.initial?.revision ?? null);
+const syncing = ref(false);
+const conflict = ref(false);
+const saveError = ref(false);
 const question = computed(() => questions[index.value]);
 const calendarSuggested = computed(() => /\b(?:agend\w*|citas?|turnos?|reserv\w*|horarios?|schedul\w*|appointments?|book(?:ing|ings|ed)?|marcaç\w*)\b/i.test(answers.goal + ' ' + answers.tasks));
 const complete = computed(() => index.value === questions.length);
 
 function saveProgress() {
   try {
-    sessionStorage.setItem(storageKey, JSON.stringify({ answers, index: index.value, input: input.value, choice: choice.value, oauth: oauth.value }));
+    sessionStorage.setItem(storageKey, JSON.stringify({ revision: revision.value, input: input.value, choice: choice.value, oauth: oauth.value }));
   } catch { /* Continue with in-memory progress. */ }
 }
 
@@ -58,10 +64,34 @@ async function loadCard() {
   finally { fetching.value = false; }
 }
 
+async function persist(progress: Snapshot['progress'] | null) {
+  if (syncing.value || conflict.value) return false;
+  syncing.value = true;
+  saveError.value = false;
+  try {
+    const data = await api<{intake: Snapshot | null}>('studio/onboarding/intake', {
+      method: 'PUT', body: {revision: revision.value, progress},
+    });
+    revision.value = data.intake?.revision ?? null;
+    emit('saved', data.intake);
+    return true;
+  } catch (error) {
+    conflict.value = error instanceof ApiError && error.status === 409;
+    saveError.value = !conflict.value;
+    return false;
+  } finally {
+    syncing.value = false;
+  }
+}
+
 async function accept() {
   if (!question.value || !input.value.trim()) return;
-  answers[question.value.key] = input.value.trim();
-  index.value += 1;
+  const key = question.value.key;
+  const answer = input.value.trim();
+  const step = index.value + 1;
+  if (!await persist({...answers, [key]: answer, step})) return;
+  answers[key] = answer;
+  index.value = step;
   input.value = question.value ? answers[question.value.key] : '';
   choice.value = undefined;
   saveProgress();
@@ -75,12 +105,31 @@ async function accept() {
 }
 
 async function back() {
-  index.value -= 1;
+  const step = index.value - 1;
+  if (!await persist({...answers, step})) return;
+  index.value = step;
   input.value = question.value ? answers[question.value.key] : '';
   choice.value = undefined;
   saveProgress();
   await nextTick();
   field.value?.focus();
+}
+
+async function discard() {
+  if (!await persist(null)) return;
+  Object.assign(answers, {goal: '', tasks: '', rules: '', escalation: ''});
+  index.value = 0;
+  input.value = '';
+  choice.value = undefined;
+  oauth.value = '';
+  card.value = undefined;
+  saveProgress();
+  await nextTick();
+  field.value?.focus();
+}
+
+function reloadProgress() {
+  window.location.reload();
 }
 
 function choose(value: 'skip' | 'use') {
@@ -106,7 +155,7 @@ async function connect() {
 
 function submitReview() {
   const language = props.language === 'pt' ? 'pt' : locale.value;
-  emit('review', {...answers, language, reviewCalendar: choice.value === 'use'});
+  emit('review', {...answers, language, reviewCalendar: choice.value === 'use'}, revision.value);
 }
 
 function resumeFromProvider(event: PageTransitionEvent) {
@@ -119,18 +168,19 @@ function resumeFromProvider(event: PageTransitionEvent) {
 onBeforeUnmount(() => window.removeEventListener('pageshow', resumeFromProvider));
 onMounted(() => {
   window.addEventListener('pageshow', resumeFromProvider);
+  const progress = props.initial?.progress;
+  if (progress) {
+    for (const {key} of questions) answers[key] = progress[key];
+    index.value = progress.step;
+  }
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-    if (saved && Number.isInteger(saved.index) && saved.index >= 0 && saved.index <= questions.length) {
-      for (const {key} of questions) {
-        if (typeof saved.answers?.[key] === 'string') answers[key] = saved.answers[key].slice(0, 400);
-      }
-      index.value = saved.index;
+    if (saved?.revision === revision.value) {
       if (typeof saved.input === 'string') input.value = saved.input.slice(0, 400);
       choice.value = ['skip', 'use'].includes(saved.choice) ? saved.choice : undefined;
       oauth.value = saved.oauth === 'pending' ? 'cancelled' : saved.oauth || '';
     }
-  } catch { /* Start a fresh intake if the tab has no usable progress. */ }
+  } catch { /* Server progress remains available. */ }
   if (question.value && !input.value) input.value = answers[question.value.key];
   restored = true;
   const result = route.query.studioOauth;
@@ -160,8 +210,8 @@ onMounted(() => {
       </label>
       <p id="intake-privacy" class="micro">{{ t('Describe el proceso sin datos de clientes, claves ni credenciales.') }}</p>
       <div class="intake-actions">
-        <button class="button primary small" :disabled="!input.trim() || busy">{{ t('Continuar') }}</button>
-        <button v-if="index" type="button" class="button outline small" @click="back">{{ t('Volver') }}</button>
+        <button class="button primary small" :disabled="!input.trim() || busy || syncing || conflict">{{ t('Continuar') }}</button>
+        <button v-if="index" type="button" class="button outline small" :disabled="syncing || conflict" @click="back">{{ t('Volver') }}</button>
       </div>
     </form>
 
@@ -195,10 +245,17 @@ onMounted(() => {
         <p v-if="choice==='use'" class="micro">{{ t('Puedes habilitar esta lectura para el agente al revisar el borrador.') }}</p>
       </template>
       <div class="intake-actions">
-        <button ref="review" type="button" class="button primary small" :disabled="busy || (calendarSuggested && !choice)" @click="submitReview">{{ t('Preparar borrador') }}</button>
-        <button type="button" class="button outline small" :disabled="busy" @click="back">{{ t('Volver a las respuestas') }}</button>
+        <button ref="review" type="button" class="button primary small" :disabled="busy || syncing || conflict || (calendarSuggested && !choice)" @click="submitReview">{{ t('Preparar borrador') }}</button>
+        <button type="button" class="button outline small" :disabled="busy || syncing || conflict" @click="back">{{ t('Volver a las respuestas') }}</button>
       </div>
     </div>
+
+    <p v-if="saveError" role="alert">{{ t('No se pudo guardar el recorrido. Inténtalo de nuevo.') }}</p>
+    <div v-if="conflict" class="intake-actions" role="alert">
+      <p>{{ t('Otra sesión cambió el recorrido. Carga el avance guardado.') }}</p>
+      <button type="button" class="button outline small" @click="reloadProgress">{{ t('Cargar avance guardado') }}</button>
+    </div>
+    <button v-if="revision" type="button" class="button outline small discard-intake" :disabled="busy || syncing || conflict" @click="discard">{{ t('Descartar recorrido guardado') }}</button>
 
     <dialog v-if="card" ref="dialog" class="permission" aria-labelledby="intake-permission-title" @close="details?.focus()">
       <h3 id="intake-permission-title">{{ card.name }}</h3>
@@ -222,6 +279,7 @@ onMounted(() => {
 .intake p{margin:0;color:var(--quiet)}.intake .field span,.intake h3{color:var(--ink)}
 .intake textarea{width:100%;box-sizing:border-box;background:var(--surface);color:var(--ink);border-color:var(--edge)}
 .intake textarea::placeholder{color:var(--quiet)}
+.discard-intake{margin-top:.85rem}
 .intake-actions{display:flex;gap:.55rem;flex-wrap:wrap;align-items:center}
 .intake .button.outline{color:var(--ink);background:transparent;border-color:var(--edge)}
 .intake .button.outline[aria-pressed="true"],.intake .button.primary{color:#211e21;background:var(--accent);border-color:var(--accent)}

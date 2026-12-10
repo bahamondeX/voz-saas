@@ -590,5 +590,10 @@
   "Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima).": "Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima).",
   "Consumo telefónico registrado": "Consumo telefónico registrado",
   "{seconds} s · {amount}": "{seconds} s · {amount}",
-  "Movimientos no disponibles": "Movimientos no disponibles"
+  "Movimientos no disponibles": "Movimientos no disponibles",
+  "No se pudo guardar el recorrido. Inténtalo de nuevo.": "No se pudo guardar el recorrido. Inténtalo de nuevo.",
+  "Otra sesión cambió el recorrido. Carga el avance guardado.": "Otra sesión cambió el recorrido. Carga el avance guardado.",
+  "Cargar avance guardado": "Cargar avance guardado",
+  "Descartar recorrido guardado": "Descartar recorrido guardado",
+  "El recorrido guardado cambió. Descarta esta propuesta y prepara otra.": "El recorrido guardado cambió. Descarta esta propuesta y prepara otra."
 }
