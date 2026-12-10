@@ -4,6 +4,7 @@ Run after frontend generate. VOZ_CAPTURE_DIR is optional. Use the local Chromium
 binary via VOZ_BROWSER_EXECUTABLE to avoid downloading a separate browser.
 """
 
+import json
 import os
 import socket
 import sys
@@ -105,8 +106,16 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             expect(page.get_by_label("¿Qué quieres que resuelva tu agente?")).to_be_visible()
             for cookie in context.cookies():
                 client.cookies.set(cookie["name"], cookie["value"], path=cookie["path"])
+            workspace = client.get("/api/v1/state").json()["workspaceId"]
+            if width == 1280:
+                monkeypatch.setattr(settings(), "studio_calendar_fixture_grants", json.dumps({
+                    workspace: {
+                        "calendar-fixture": {"revision": "v1", "availability": True, "create": True,
+                                             "fields": ["start", "end", "timezone", "summary"]},
+                        "calendar-overflow": {"revision": "v1", "availability": True, "create": False},
+                    },
+                }))
             if width == 390:
-                workspace = client.get("/api/v1/state").json()["workspaceId"]
                 page.evaluate("""workspace => sessionStorage.setItem('voz.studio.intake.' + workspace, JSON.stringify({
                   answers: {goal: 'Agenda previa del taller.'}, index: 1, input: 'Texto aún sin confirmar.'
                 }))""", workspace)
@@ -225,6 +234,13 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
                 assert client.get("/api/v1/studio/fixtures/calendar/availability").status_code == 404
             else:
                 expect(lab).to_be_visible()
+                calendar = page.get_by_label("Calendario del agente")
+                calendar.select_option("calendar-overflow")
+                expect(page.get_by_text("La revisión requiere acceso a disponibilidad", exact=False)).to_be_visible()
+                expect(button("Revisar cita de prueba")).to_be_disabled()
+                if out:
+                    page.locator(".calendar-fixture").screenshot(path=Path(out) / "cita-calendario-solo-lectura.png")
+                calendar.select_option("calendar-fixture")
                 picker = page.get_by_label("Inicio disponible")
                 picker.select_option(index=1)
                 page.get_by_label("Resumen de la cita de prueba").fill("Mantenimiento ficticio")

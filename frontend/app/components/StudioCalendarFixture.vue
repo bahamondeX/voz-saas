@@ -1,19 +1,25 @@
 <script setup lang="ts">
 import { ApiError } from '~/composables/useApi';
 
-type Availability = {resource: 'calendar-fixture'; slots: string[]; durationMinutes: number};
+type Calendar = {id: string; name: string; availability: boolean; create: boolean};
+type Availability = {resource: string; slots: string[]; durationMinutes: number};
 type Review = {
   id: string; digest: string; expires: number;
   payload: {resource: string; summary: string; start: string; end: string; timezone: string; baseVersion: number};
 };
 type Receipt = {fixture: true; eventId: string; chargeCents: 0};
-type Status = 'pending' | 'cancelled' | 'done' | 'uncertain' | 'expired' | 'stale' | 'sent' | 'revoked';
+type Status = 'pending' | 'cancelled' | 'done' | 'uncertain' | 'expired' | 'stale' | 'sent' | 'revoked' | 'rejected';
 
 const props = defineProps<{workspace: string; timezone: string; version: number; flush: () => Promise<void>}>();
 const { t, locale } = useStudioPreferences();
 const path = 'studio/fixtures/calendar';
 const storageKey = 'voz.studio.calendar-fixture.' + props.workspace;
 const availability = ref<Availability>();
+const calendars = ref<Calendar[]>([]);
+const selectedId = ref('');
+const selected = computed(() => calendars.value.find(item => item.id === selectedId.value));
+const canReview = computed(() => !!selected.value?.create && !!selected.value.availability &&
+  availability.value?.resource === selectedId.value && !!slot.value);
 const slot = ref('');
 const summary = ref('');
 const timezone = ref(props.timezone || 'America/Lima');
@@ -34,7 +40,7 @@ const statusLabels: Record<Status, string> = {
   pending: 'Pendiente de confirmación', sent: 'Enviado. Consultando el resultado…', done: 'Cita de prueba confirmada',
   uncertain: 'Resultado incierto. Pendiente de conciliación.', cancelled: 'Cita de prueba cancelada',
   expired: 'La revisión venció', stale: 'Cambió el borrador. Revisa de nuevo la cita.',
-  revoked: 'El laboratorio ya no está disponible.',
+  revoked: 'La autorización de la cita cambió.', rejected: 'El adaptador rechazó la cita de prueba.',
 };
 
 function format(value: string, zone: string) {
@@ -54,18 +60,46 @@ function remember(id: string) {
   } catch { /* The operation remains accessible in this tab. */ }
 }
 
-async function loadSlots() {
+async function loadCalendars() {
   try {
-    availability.value = await api<Availability>(path + '/availability');
-    if (!availability.value.slots.includes(slot.value)) slot.value = '';
+    const result = await api<{calendars: Calendar[]}>(path + '/calendars');
+    calendars.value = result.calendars;
+    if (!selected.value) selectedId.value = calendars.value[0]?.id || '';
+    await loadSlots();
   } catch (error) {
     availability.value = undefined;
     message.value = (error as Error).message;
   }
 }
 
+async function loadSlots() {
+  const resource = selectedId.value;
+  if (!selected.value?.availability) {
+    availability.value = undefined;
+    slot.value = '';
+    return;
+  }
+  try {
+    const result = await api<Availability>(path + '/availability?' + new URLSearchParams({resource}));
+    if (resource !== selectedId.value) return;
+    availability.value = result;
+    if (!result.slots.includes(slot.value)) slot.value = '';
+  } catch (error) {
+    if (resource !== selectedId.value) return;
+    availability.value = undefined;
+    message.value = (error as Error).message;
+  }
+}
+
+function changeCalendar() {
+  slot.value = '';
+  availability.value = undefined;
+  message.value = '';
+  void loadSlots();
+}
+
 async function prepare() {
-  if (busy.value || !availability.value || !slot.value || !summary.value.trim() || operation.value) return;
+  if (busy.value || !canReview.value || !availability.value || !slot.value || !summary.value.trim() || operation.value) return;
   busy.value = true;
   message.value = '';
   try {
@@ -126,7 +160,7 @@ async function confirm() {
     await loadSlots();
   } catch (error) {
     status.value = error instanceof ApiError && error.status === 404 ? 'revoked' : 'uncertain';
-    if (error instanceof ApiError && error.status === 409) {
+    if (error instanceof ApiError && [403, 409, 429].includes(error.status)) {
       message.value = error.message;
       await readStatus(true);
     }
@@ -155,7 +189,7 @@ function startAnother() {
   status.value = undefined;
   receipt.value = undefined;
   message.value = '';
-  void loadSlots();
+  void loadCalendars();
   nextTick(() => reviewButton.value?.focus());
 }
 
@@ -166,7 +200,7 @@ watch(review, (value, _, cleanup) => {
 });
 
 onMounted(() => {
-  void loadSlots();
+  void loadCalendars();
   try { operation.value = sessionStorage.getItem(storageKey) || ''; } catch { /* Storage may be disabled. */ }
   if (operation.value) void queryStatus();
 });
@@ -178,6 +212,16 @@ onMounted(() => {
     <p>{{ t('Calendario de prueba. Los eventos son ficticios y no generan cargos.') }}</p>
     <form v-if="!operation" @submit.prevent="prepare">
       <fieldset :disabled="busy">
+        <label class="field"><span>{{ t('Calendario del agente') }}</span>
+          <select v-model="selectedId" required @change="changeCalendar">
+            <option value="">{{ t('Selecciona un calendario') }}</option>
+            <option v-for="calendar in calendars" :key="calendar.id" :value="calendar.id">{{ t(calendar.name) }}</option>
+          </select>
+        </label>
+        <p v-if="!calendars.length" class="micro">{{ t('Este agente no tiene calendarios autorizados en el laboratorio.') }}</p>
+        <p v-else-if="selected && (!selected.create || !selected.availability)" class="micro">
+          {{ t('La revisión requiere acceso a disponibilidad y permiso de creación para este calendario.') }}
+        </p>
         <label class="field"><span>{{ t('Zona horaria IANA') }}</span><input v-model.trim="timezone" required maxlength="80"/></label>
         <label class="field"><span>{{ t('Inicio disponible') }}</span>
           <select v-model="slot" required>
@@ -186,7 +230,7 @@ onMounted(() => {
           </select>
         </label>
         <label class="field"><span>{{ t('Resumen de la cita de prueba') }}</span><input v-model.trim="summary" required maxlength="120"/></label>
-        <button ref="reviewButton" class="button primary small" :disabled="!availability?.slots.length">{{ t('Revisar cita de prueba') }}</button>
+        <button ref="reviewButton" class="button primary small" :disabled="!canReview">{{ t('Revisar cita de prueba') }}</button>
       </fieldset>
     </form>
 
@@ -203,7 +247,7 @@ onMounted(() => {
       <template v-if="review">
         <h3 :id="reviewTitle">{{ t('Revisión de la cita de prueba') }}</h3>
         <dl>
-          <div><dt>{{ t('Calendario') }}</dt><dd>{{ t('Calendario de prueba') }}</dd></div>
+          <div><dt>{{ t('Calendario') }}</dt><dd>{{ t(calendars.find(calendar => calendar.id === review?.payload.resource)?.name || review.payload.resource) }}</dd></div>
           <div><dt>{{ t('Zona horaria IANA') }}</dt><dd>{{ review.payload.timezone }}</dd></div>
           <div><dt>{{ t('Inicio') }}</dt><dd>{{ format(review.payload.start, review.payload.timezone) }}</dd></div>
           <div><dt>{{ t('Fin') }}</dt><dd>{{ format(review.payload.end, review.payload.timezone) }}</dd></div>

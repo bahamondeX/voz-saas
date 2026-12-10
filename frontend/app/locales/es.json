@@ -619,5 +619,12 @@
   "Inicio": "Inicio",
   "Fin": "Fin",
   "Cancelar revisión y corregir": "Cancelar revisión y corregir",
-  "Confirmar cita de prueba": "Confirmar cita de prueba"
+  "Confirmar cita de prueba": "Confirmar cita de prueba",
+  "Calendario del agente": "Calendario del agente",
+  "Selecciona un calendario": "Selecciona un calendario",
+  "Calendario de apoyo": "Calendario de apoyo",
+  "Este agente no tiene calendarios autorizados en el laboratorio.": "Este agente no tiene calendarios autorizados en el laboratorio.",
+  "La revisión requiere acceso a disponibilidad y permiso de creación para este calendario.": "La revisión requiere acceso a disponibilidad y permiso de creación para este calendario.",
+  "La autorización de la cita cambió.": "La autorización de la cita cambió.",
+  "El adaptador rechazó la cita de prueba.": "El adaptador rechazó la cita de prueba."
 }

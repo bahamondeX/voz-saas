@@ -619,5 +619,12 @@
   "Inicio": "Start",
   "Fin": "End",
   "Cancelar revisión y corregir": "Cancel review and make changes",
-  "Confirmar cita de prueba": "Confirm test appointment"
+  "Confirmar cita de prueba": "Confirm test appointment",
+  "Calendario del agente": "Agent calendar",
+  "Selecciona un calendario": "Choose a calendar",
+  "Calendario de apoyo": "Overflow calendar",
+  "Este agente no tiene calendarios autorizados en el laboratorio.": "This agent has no authorized calendars in the lab.",
+  "La revisión requiere acceso a disponibilidad y permiso de creación para este calendario.": "Reviewing a booking requires availability and creation permissions for this calendar.",
+  "La autorización de la cita cambió.": "The appointment authorization changed.",
+  "El adaptador rechazó la cita de prueba.": "The adapter rejected the test appointment."
 }
