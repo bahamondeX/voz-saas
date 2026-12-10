@@ -1,0 +1,177 @@
+"""Review and apply bounded changes to selected files in disposable PostgreSQL."""
+
+import json
+import time
+from typing import Literal
+from uuid import UUID, uuid4
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import Field, ValidationError
+from sqlalchemy.orm import Session
+
+from . import studio_google_write_wire as wire
+from .config import settings
+from .db import Operation, get_db
+from .security import current_user, digest, seal, unseal, workspace_for
+from .studio_drive_fixture import (
+    DRAFT_GRANTS,
+    PREFIX,
+    DiffRequest,
+    FixtureConfirmation,
+    Input,
+    boundary,
+    can_draft,
+    chosen,
+    metadata,
+    selection_row,
+    state,
+)
+from .studio_receipts import ReceiptSummary, finish_fixture_review
+from .workspaces import lock_draft
+
+router = APIRouter(prefix=PREFIX + "/file-writes")
+KIND = "google-file-fixture-review"
+MISSING = "Escritura ficticia no disponible."
+
+
+class Rename(Input):
+    operation: Literal["rename"]
+    ticket: str = Field(min_length=1, max_length=2000)
+    name: str = Field(min_length=1, max_length=120)
+
+
+class Edit(DiffRequest):
+    operation: Literal["replace-line"]
+
+
+def enabled(db):
+    config, url = settings(), db.get_bind().url
+    return (config.drive_fixture_enabled and config.studio_drive_fixture_file_write
+            and url.get_backend_name() == "postgresql" and url.host in ("127.0.0.1", "::1")
+            and url.database == "voz_platform_test")
+
+
+def scope(db):
+    if not enabled(db):
+        raise HTTPException(404, MISSING)
+
+
+def copy_key(workspace, file, operation):
+    return "file-fixture:" + digest(f"{workspace}/{file}/{operation}")
+
+
+def snapshot(db, w, doc, body):
+    file_id = doc.file_id(w.id)
+    key = copy_key(w.id, file_id, body.operation)
+    row = db.get(Operation, key)
+    data = unseal(row.data) if row else {}
+    if data.get("base") != doc.revision:
+        data = {"base": doc.revision, "revision": doc.revision, "name": doc.title, "lines": list(doc.text)}
+    if isinstance(body, Edit):
+        if doc.kind != "doc" or not can_draft(w, doc):
+            raise HTTPException(403, MISSING)
+        if body.line > len(data["lines"]):
+            raise HTTPException(422, "Selecciona una línea disponible.")
+        before, after = data["lines"][body.line - 1], body.replacement
+        start = 1 + sum(len((segment + "\n").encode("utf-16-le")) // 2 for segment in data["lines"][:body.line - 1])
+        fields = {"line": body.line, "start": start, "end": start + len(before.encode("utf-16-le")) // 2}
+    else:
+        try:
+            grants = DRAFT_GRANTS.validate_json(settings().studio_drive_fixture_rename_grants)
+        except ValidationError:
+            raise HTTPException(403, MISSING) from None
+        if UUID(file_id) not in grants.get(w.id, []):
+            raise HTTPException(403, MISSING)
+        before, after = data["name"], body.name.strip()
+        fields = {}
+        if not after or any(ord(char) < 32 or char in "/\\\x7f" for char in after):
+            raise HTTPException(422, "Usa un nombre de archivo de una sola línea.")
+    if before == after:
+        raise HTTPException(422, "El cambio coincide con el valor actual.")
+    change = {"file": metadata(doc, w.id), "before": before, "after": after, "revision": data["revision"], **fields}
+    return key, row, data, change
+
+
+@router.post("/reviews", status_code=201)
+def review(body: Rename | Edit, user=Depends(current_user), db: Session = Depends(get_db)):
+    scope(db)
+    w, binding, doc = chosen(db, user, body.ticket, "read")
+    _, _, _, change = snapshot(db, w, doc, body)
+    operation = str(uuid4())
+    expires = int(time.time()) + 180
+    plan = {"actor": user.id, "binding": binding, "body": body.model_dump(), "change": change, "operation": operation, "expiresAt": expires}
+    fingerprint = digest(json.dumps(plan, sort_keys=True))
+    db.add(Operation(id="file-review:" + operation, workspace_id=w.id, kind=KIND, status="pending",
+                     data=seal({**plan, "digest": fingerprint}), expires=expires))
+    db.commit()
+    return {"fixture": True, "operationId": operation, "confirmation": operation,
+            "digest": fingerprint, "expiresAt": expires, "change": change}
+
+
+def protected_review(db, user, workspace, operation):
+    row = db.get(Operation, "file-review:" + str(operation))
+    if not row or row.workspace_id != workspace or row.kind != KIND:
+        raise HTTPException(404, MISSING)
+    data = unseal(row.data)
+    if data["actor"] != user.id:
+        raise HTTPException(404, MISSING)
+    return row, data
+
+
+def view_receipt(operation, row, data):
+    if row.status != "confirmed":
+        return {"fixture": True, "operationId": str(operation), "status": row.status}
+    return ReceiptSummary(operationId=str(operation), digest=data["digest"], recordedAt=data["recordedAt"])
+
+
+@router.get("/reviews/{operation}")
+def receipt(operation: UUID, user=Depends(current_user), db: Session = Depends(get_db)):
+    scope(db)
+    return view_receipt(operation, *protected_review(db, user, workspace_for(db, user).id, operation))
+
+
+@router.post("/confirm")
+def confirm(body: FixtureConfirmation, user=Depends(current_user), db: Session = Depends(get_db),
+            transport=Depends(wire.fixture_transport)):
+    scope(db)
+    w = lock_draft(db, user)
+    try:
+        operation = UUID(body.confirmation)
+    except ValueError:
+        raise HTTPException(404, MISSING) from None
+    row, plan = protected_review(db, user, w.id, operation)
+    if plan["digest"] != body.digest or row.status != "pending" or row.expires <= time.time():
+        raise HTTPException(409, "La revisión cambió, venció o ya fue procesada.")
+    if plan["binding"] != boundary(w, user, state(selection_row(db, w))):
+        raise HTTPException(409, "Cambió la selección del archivo.")
+    action = Edit if plan["body"]["operation"] == "replace-line" else Rename
+    selected = action.model_validate(plan["body"])
+    _, _, doc = chosen(db, user, selected.ticket, "read")
+    key, copy_row, copy, change = snapshot(db, w, doc, selected)
+    if change != plan["change"]:
+        raise HTTPException(409, "Cambió la revisión del archivo.")
+    try:
+        response = wire.request("docs" if isinstance(selected, Edit) else "drive", change["file"]["id"],
+                                change, transport)
+    except (httpx.HTTPError, ValueError):
+        finish_fixture_review(row, plan, "uncertain")
+        db.commit()
+        raise HTTPException(502, "Consulta el comprobante antes de decidir.") from None
+    if not isinstance(response, dict) or response.get("fixture") is not True:
+        finish_fixture_review(row, plan, "uncertain")
+        db.commit()
+        raise HTTPException(502, MISSING)
+    if isinstance(selected, Edit):
+        copy["lines"][selected.line - 1] = change["after"]
+    else:
+        copy["name"] = change["after"]
+    copy["revision"] = str(uuid4())
+    if copy_row:
+        copy_row.data = seal(copy)
+    else:
+        db.add(Operation(id=key, workspace_id=w.id, kind="google-file-fixture-copy", status="done", data=seal(copy)))
+    now = int(time.time())
+    finish_fixture_review(row, plan, "confirmed", recorded_at=now)
+    db.commit()
+    return ReceiptSummary(operationId=str(operation), digest=body.digest, recordedAt=now)

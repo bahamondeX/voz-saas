@@ -145,6 +145,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             }))
             if width == 1280:
                 south = next(doc for doc in studio_drive_fixture.FILES if doc.key == "02")
+                monkeypatch.setattr(settings(), "studio_drive_fixture_file_write", True)
                 monkeypatch.setattr(settings(), "studio_drive_fixture_draft_grants",
                                     json.dumps({workspace: [south.file_id(workspace)]}))
                 monkeypatch.setattr(settings(), "studio_calendar_fixture_grants", json.dumps({
@@ -335,11 +336,28 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                 drive.get_by_label("Texto de reemplazo").fill("Usa la lista ficticia de repuestos.")
                 drive.get_by_role("button", name="Revisar cambio local").click()
                 expect(drive.get_by_role("heading", name="Cambio propuesto · sin aplicar")).to_be_focused()
-                expect(drive.get_by_role("button", name="Aplicar cambio")).to_be_disabled()
+                apply_docs = drive.get_by_role("button", name="Aplicar cambio", exact=True)
+                expect(apply_docs).to_be_enabled()
                 expect(drive.locator("del")).to_have_text("Entrega la lista de repuestos al responsable.")
                 expect(drive.locator("ins")).to_have_text("Usa la lista ficticia de repuestos.")
                 if out:
                     drive.locator(".drive-diff").screenshot(path=Path(out) / "drive-diff-local.png")
+                writes = []
+
+                def drop_docs_ack(route):
+                    assert not writes
+                    response = route.fetch()
+                    assert response.ok
+                    writes.append(response.json()["operationId"])
+                    route.fulfill(status=504, json={"detail": "Fixture: se perdió la respuesta"})
+
+                page.route("**/fixtures/drive/file-writes/confirm", drop_docs_ack)
+                apply_docs.press("Enter")
+                expect(drive.get_by_role("heading", name="Resultado incierto.", exact=False)).to_be_focused()
+                drive.get_by_role("button", name="Consultar estado", exact=True).press("Enter")
+                expect(drive.get_by_role("heading", name="Cambio Docs guardado en el laboratorio")).to_be_focused()
+                expect(drive.get_by_text("Usa la lista ficticia de repuestos.", exact=True)).to_have_count(1)
+                assert len(writes) == 1
             else:
                 expect(drive.get_by_role("button", name="Revisar cambio local")).to_have_count(0)
             drive_selection = client.get("/api/v1/studio/fixtures/drive/state").json()

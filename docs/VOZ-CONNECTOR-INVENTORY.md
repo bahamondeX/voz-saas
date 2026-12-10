@@ -2,7 +2,7 @@
 
 Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. Cada fila representa un registro, un despacho o un hueco identificado. Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.
 
-Entradas por superficie (245 en total): Apps (40), Asignación Composer (43), Catálogo (6), Fixture Composer (54), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
+Entradas por superficie (252 en total): Apps (40), Asignación Composer (43), Catálogo (6), Contrato fixture Google (4), Fixture Composer (57), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
 
 ## Inventario reproducible
 
@@ -72,6 +72,7 @@ Entradas por superficie (245 en total): Apps (40), Asignación Composer (43), Ca
 | google-calendar | Asignación Composer | cleanup | Calendario de prueba | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | google-calendar | Asignación Composer | read | Calendario de prueba | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | google-calendar | Asignación Composer | reschedule | Calendario de prueba | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| google-calendar | Contrato fixture Google | reschedule-event | Evento privado del caso; inicio y fin | PATCH con If-Match y sendUpdates=none | Laboratorio y autorización de recurso; proveedor externo pendiente | PostgreSQL y contrato HTTP ficticio; proveedor pendiente |
 | google-calendar | Fixture Composer | GET /calendar/availability | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_CALENDAR_FIXTURE | Consultar suites y recibos del conector |
 | google-calendar | Fixture Composer | GET /calendar/calendars | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_CALENDAR_FIXTURE | Consultar suites y recibos del conector |
 | google-calendar | Fixture Composer | GET /calendar/proposals/{proposal_id} | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_CALENDAR_FIXTURE | Consultar suites y recibos del conector |
@@ -87,15 +88,20 @@ Entradas por superficie (245 en total): Apps (40), Asignación Composer (43), Ca
 | google-contacts | Apps | listing | People API y revisión de permisos de contactos. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | google-docs | Apps | listing | Selección de documentos y permisos para crearlos o editarlos. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | google-docs | Asignación Composer | read | Documento autorizado | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| google-docs | Contrato fixture Google | replace-line | Documento y línea elegidos | batchUpdate con requiredRevisionId y offsets UTF-16; drive.file | Laboratorio y autorización de recurso; proveedor externo pendiente | PostgreSQL, HTTP ficticio y Composer Chromium |
 | google-docs | Fixture Composer | POST /drive/diffs | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |
 | google-docs | Lab Google | note | doc: Editar resumen | Revisión antes de ejecutar; scope drive.file | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
 | google-docs | Lab Google | read-doc | doc: Verificar referencia del documento | Consulta; scope drive.file | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
 | google-drive | Apps | listing | Selección por archivo con Google Picker y permiso drive.file. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | google-drive | Asignación Composer | read | Carpeta autorizada | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| google-drive | Contrato fixture Google | rename-file | Archivo elegido y permiso de renombre separado | PATCH solo name; drive.file | Laboratorio y autorización de recurso; proveedor externo pendiente | PostgreSQL y contrato HTTP ficticio; proveedor pendiente |
+| google-drive | Fixture Composer | GET /drive/file-writes/reviews/{operation} | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE + STUDIO_DRIVE_FIXTURE_FILE_WRITE y permiso | Consultar suites y recibos del conector |
 | google-drive | Fixture Composer | GET /drive/picker | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |
 | google-drive | Fixture Composer | GET /drive/state | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |
 | google-drive | Fixture Composer | POST /drive/choose | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |
 | google-drive | Fixture Composer | POST /drive/connect | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |
+| google-drive | Fixture Composer | POST /drive/file-writes/confirm | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE + STUDIO_DRIVE_FIXTURE_FILE_WRITE y permiso | Consultar suites y recibos del conector |
+| google-drive | Fixture Composer | POST /drive/file-writes/reviews | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE + STUDIO_DRIVE_FIXTURE_FILE_WRITE y permiso | Consultar suites y recibos del conector |
 | google-drive | Fixture Composer | POST /drive/read | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |
 | google-drive | Fixture Composer | POST /drive/search | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |
 | google-drive | Fixture Composer | PUT /drive/selection | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |
@@ -108,6 +114,7 @@ Entradas por superficie (245 en total): Apps (40), Asignación Composer (43), Ca
 | google-sheets | Apps | listing | Selección de hoja y rango, y permiso de lectura o escritura correspondiente. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | google-sheets | Asignación Composer | approval | Hoja y pestaña autorizadas | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | google-sheets | Asignación Composer | read | Hoja y pestaña autorizadas | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| google-sheets | Contrato fixture Google | edit-range | Libro, pestaña y celdas concedidas | values.batchUpdate con RAW y celdas exactas; drive.file | Laboratorio y autorización de recurso; proveedor externo pendiente | PostgreSQL y contrato HTTP ficticio; proveedor pendiente |
 | google-sheets | Fixture Composer | GET /drive/sheets/fixture-receipts/{operation} | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE + STUDIO_DRIVE_FIXTURE_SHEET_CONFIRM | Consultar suites y recibos del conector |
 | google-sheets | Fixture Composer | POST /drive/sheets | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |
 | google-sheets | Fixture Composer | POST /drive/sheets/diffs | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_DRIVE_FIXTURE | Consultar suites y recibos del conector |

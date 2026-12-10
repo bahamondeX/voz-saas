@@ -34,6 +34,7 @@ from . import (
     studio_calendar_fixture,
     studio_crm_note_fixture,
     studio_drive_fixture,
+    studio_file_write_fixture,
     studio_gmail_draft_fixture,
     studio_notion_fixture,
     studio_notion_mutations,
@@ -84,6 +85,7 @@ app.include_router(workspaces.router)
 app.include_router(studio.router)
 app.include_router(studio_calendar_fixture.router)
 app.include_router(studio_drive_fixture.router)
+app.include_router(studio_file_write_fixture.router)
 app.include_router(studio_notion_fixture.router)
 app.include_router(studio_notion_mutations.router)
 app.include_router(studio_gmail_draft_fixture.router)

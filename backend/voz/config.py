@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     studio_notion_fixture: bool = False
     studio_notion_fixture_write: bool = False
     studio_notion_fixture_grants: str = "{}"
+    studio_drive_fixture_file_write: bool = False
+    studio_drive_fixture_rename_grants: str = "{}"
     studio_drive_fixture_draft_grants: str = "{}"
     studio_drive_fixture_sheet_grants: str = "{}"
     studio_drive_fixture_sheet_confirm: bool = False

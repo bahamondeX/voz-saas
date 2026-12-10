@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
+import httpx
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
@@ -15,6 +16,7 @@ from sqlalchemy import delete, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from . import studio_google_write_wire as wire
 from .config import settings
 from .db import Operation, get_db
 from .security import current_user, digest, seal, unseal, workspace_for
@@ -274,9 +276,23 @@ def choose(body: Ticket, user=Depends(current_user), db: Session = Depends(get_d
 def read(body: Ticket, user=Depends(current_user), db: Session = Depends(get_db)):
     w, _, doc = chosen(db, user, body.ticket, "read")
     require_type(doc, "doc")
-    return {"file": metadata(doc, w.id), "revision": doc.revision, "canDraft": can_draft(w, doc), "fragments": [
-        {"line": number, "text": text} for number, text in enumerate(doc.text[:2], 1)
-    ]}
+    from . import studio_file_write_fixture as writes
+
+    selected_file = metadata(doc, w.id)
+    revision, lines = doc.revision, doc.text
+    if writes.enabled(db):
+        for action in ("rename", "replace-line"):
+            row = db.get(Operation, writes.copy_key(w.id, doc.file_id(w.id), action))
+            copy = unseal(row.data) if row else {}
+            if copy.get("base") == doc.revision:
+                if action == "rename":
+                    selected_file["title"] = copy["name"]
+                else:
+                    revision, lines = copy["revision"], copy["lines"]
+    return {"file": selected_file, "revision": revision, "canDraft": can_draft(w, doc),
+            "canWriteFixture": writes.enabled(db) and can_draft(w, doc), "fragments": [
+                {"line": number, "text": text} for number, text in enumerate(lines[:2], 1)
+            ]}
 
 
 @router.post("/diffs")
@@ -470,7 +486,8 @@ def prepare_sheet_diff(body: SheetDiff | SheetBatchDiff, user=Depends(current_us
 
 
 @router.post("/sheets/fixture-confirm")
-def confirm_sheet_fixture(body: FixtureConfirmation, user=Depends(current_user), db: Session = Depends(get_db)):
+def confirm_sheet_fixture(body: FixtureConfirmation, user=Depends(current_user), db: Session = Depends(get_db),
+                          transport=Depends(wire.fixture_transport)):
     if not confirmation_enabled(db):
         raise HTTPException(404, "Confirmación ficticia no disponible.")
     w = lock_draft(db, user)
@@ -488,6 +505,12 @@ def confirm_sheet_fixture(body: FixtureConfirmation, user=Depends(current_user),
     plan = review_sheet_diff(db, user, evidence["rangeTicket"], edits)
     if plan["digest"] != body.digest:
         raise HTTPException(409, "La huella no coincide con la revisión confirmada.")
+    try:
+        response = wire.request("sheets", plan["file"]["id"], plan, transport)
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(502, "El transporte ficticio no confirmó el cambio.") from None
+    if not isinstance(response, dict) or response.get("fixture") is not True:
+        raise HTTPException(502, "El transporte ficticio no confirmó el cambio.")
     return apply_fixture_copy(db, w.id, user.id, plan, SHEETS[plan["sheet"]].revision)
 
 

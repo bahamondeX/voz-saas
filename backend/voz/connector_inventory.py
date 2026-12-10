@@ -15,6 +15,7 @@ from . import (
     studio_calendar_fixture,
     studio_crm_note_fixture,
     studio_drive_fixture,
+    studio_file_write_fixture,
     studio_gmail_draft_fixture,
     studio_notion_fixture,
     studio_notion_mutations,
@@ -126,6 +127,7 @@ def rows():
     for connector, router in (
         ("google-calendar", studio_calendar_fixture.router),
         ("google-drive", studio_drive_fixture.router),
+        ("google-drive", studio_file_write_fixture.router),
         ("notion", studio_notion_fixture.router),
         ("notion", studio_notion_mutations.router),
         ("zendesk", studio_crm_note_fixture.router),
@@ -147,10 +149,21 @@ def rows():
                   "Sin ruta ni transporte de envío en el fixture"))
     items.append(("slack", "Fixture Composer", "publish", "Fuera del alcance del borrador",
                   "Sin ruta ni transporte de publicación en el fixture"))
+    items.extend((
+        ("google-calendar", "Contrato fixture Google", "reschedule-event", "Evento privado del caso; inicio y fin",
+         "PATCH con If-Match y sendUpdates=none"),
+        ("google-drive", "Contrato fixture Google", "rename-file", "Archivo elegido y permiso de renombre separado",
+         "PATCH solo name; drive.file"),
+        ("google-docs", "Contrato fixture Google", "replace-line", "Documento y línea elegidos",
+         "batchUpdate con requiredRevisionId y offsets UTF-16; drive.file"),
+        ("google-sheets", "Contrato fixture Google", "edit-range", "Libro, pestaña y celdas concedidas",
+         "values.batchUpdate con RAW y celdas exactas; drive.file"),
+    ))
     return sorted(items)
 
 
 GATES = {
+    "Contrato fixture Google": "Laboratorio y autorización de recurso; proveedor externo pendiente",
     "Apps": "Registro del producto",
     "Catálogo": "Registro anunciado",
     "Asignación Composer": "Recurso y recibo de verificación",
@@ -195,6 +208,8 @@ def gate(row):
         return "STUDIO_SLACK_DRAFT_FIXTURE y actor autorizado"
     if connector == "google-calendar":
         return "STUDIO_CALENDAR_FIXTURE"
+    if "/file-writes/" in operation:
+        return "STUDIO_DRIVE_FIXTURE + STUDIO_DRIVE_FIXTURE_FILE_WRITE y permiso"
     if "fixture-confirm" in operation or "fixture-receipts" in operation:
         return "STUDIO_DRIVE_FIXTURE + STUDIO_DRIVE_FIXTURE_SHEET_CONFIRM"
     return "STUDIO_DRIVE_FIXTURE"
@@ -202,6 +217,10 @@ def gate(row):
 
 def evidence(row):
     connector, surface, operation, *_ = row
+    if surface == "Contrato fixture Google":
+        if connector == "google-docs":
+            return "PostgreSQL, HTTP ficticio y Composer Chromium"
+        return "PostgreSQL y contrato HTTP ficticio; proveedor pendiente"
     if connector in {"zendesk", "hubspot"} and surface == "Fixture Composer":
         if operation.endswith("/cancel"):
             return "API PostgreSQL desechable; cancelación sin efecto"

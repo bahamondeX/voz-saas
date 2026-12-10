@@ -104,3 +104,18 @@ def test_changed_event_and_uncertain_mutation_fail_closed(lab, env):
         with env() as db:
             assert db.get(Operation, p["id"]).status == "review"
             assert len(list(db.scalars(select(MeetingClaim)))) == 2
+
+
+def test_reschedule_precondition_conflict_disallows_second_patch(lab):
+    c, state = lab
+    with respx.mock(assert_all_called=False) as mock:
+        state, event, endpoint, _ = create_booking(mock, c, state)
+        mock.get(endpoint).respond(200, json=event)
+        patch = mock.patch(endpoint).respond(412)
+        proposal = review(c, state, "reschedule").json()
+        assert not patch.called
+        assert run(c, proposal).status_code == 409
+        assert run(c, proposal).status_code == 409
+        assert patch.call_count == 1
+        assert patch.calls.last.request.headers["If-Match"] == '"before"'
+        assert patch.calls.last.request.url.params["sendUpdates"] == "none"

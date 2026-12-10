@@ -4,7 +4,7 @@ type FileMetadata = {id: string; title: string; folder: string; type: 'doc' | 's
 type Candidate = FileMetadata & {ticket: string};
 type Selection = {connected: boolean; revision: string; files: string[]};
 type Picker = Selection & {options: FileMetadata[]};
-type Preview = {file: FileMetadata; revision: string; canDraft: boolean; fragments: {line: number; text: string}[]};
+type Preview = {file: FileMetadata; revision: string; canDraft: boolean; canWriteFixture?: boolean; fragments: {line: number; text: string}[]};
 const { t } = useStudioPreferences();
 const path = 'studio/fixtures/drive';
 const selection = ref<Selection>();
@@ -19,7 +19,11 @@ const chosen = ref<{file: FileMetadata; ticket: string}>();
 const preview = ref<Preview>();
 const line = ref(1);
 const replacement = ref('');
-const diff = ref<{line: number; before: string; after: string; digest: string; applyAvailable: false}>();
+type Diff = {line: number; before: string; after: string; digest: string; confirmation?: string};
+const diff = ref<Diff>();
+const fileOperation = ref<string>();
+const fileOutcome = ref('');
+const fileOutcomeHeading = ref<HTMLElement>();
 const diffHeading = ref<HTMLElement>();
 watch([line, replacement], () => { diff.value = undefined; });
 const busy = ref(false);
@@ -138,11 +142,63 @@ function readSelected() {
 
 function prepareDiff() {
   const ticket = chosen.value?.ticket;
-  if (!ticket || !preview.value?.canDraft || !replacement.value.trim()) return;
+  if (!ticket || !preview.value?.canDraft || !replacement.value.trim() || fileOperation.value) return;
   diff.value = undefined;
   return run(async () => {
-    diff.value = await api(path + '/diffs', {body: {ticket, line: line.value, replacement: replacement.value}});
+    fileOutcome.value = '';
+    const body = {ticket, line: line.value, replacement: replacement.value};
+    if (preview.value?.canWriteFixture) {
+      const result = await api<{change: Diff; digest: string; confirmation: string}>(path + '/file-writes/reviews', {
+        body: {...body, operation: 'replace-line'},
+      });
+      diff.value = {...result.change, digest: result.digest, confirmation: result.confirmation};
+    } else {
+      diff.value = await api(path + '/diffs', {body});
+    }
   }, () => diffHeading.value?.focus());
+}
+
+async function refreshFileReceipt(receipt: {status: string}) {
+  if (receipt.status === 'confirmed') {
+    fileOperation.value = undefined;
+    fileOutcome.value = 'Cambio Docs guardado en el laboratorio';
+    if (chosen.value) {
+      const ticket = chosen.value.ticket;
+      preview.value = await api<Preview>(path + '/read', {body: {ticket}}).catch(() => undefined);
+    }
+  } else {
+    fileOutcome.value = 'Resultado incierto. Consulta el recibo antes de decidir.';
+  }
+}
+
+function checkFileReceipt() {
+  return run(async () => {
+    const id = fileOperation.value;
+    if (!id) return;
+    await refreshFileReceipt(await api(path + '/file-writes/reviews/' + id, {signal: AbortSignal.timeout(8000)}));
+  }, () => fileOutcomeHeading.value?.focus());
+}
+
+function applyFileDiff() {
+  const review = diff.value;
+  if (!review?.confirmation || busy.value || fileOperation.value) return;
+  fileOperation.value = review.confirmation;
+  diff.value = undefined;
+  return run(async () => {
+    try {
+      const receipt = await api<{status: string}>(path + '/file-writes/confirm', {
+        body: {confirmation: review.confirmation, digest: review.digest, confirm: true},
+        signal: AbortSignal.timeout(8000),
+      });
+      await refreshFileReceipt(receipt);
+    } catch (cause) {
+      if (cause instanceof ApiError && [403, 404, 409].includes(cause.status)) {
+        fileOperation.value = undefined;
+        throw cause;
+      }
+      fileOutcome.value = 'Resultado incierto. Consulta el recibo antes de decidir.';
+    }
+  }, () => fileOutcomeHeading.value?.focus());
 }
 
 onMounted(() => run(async () => { selection.value = await api<Selection>(path + '/state'); }));
@@ -197,7 +253,7 @@ onMounted(() => run(async () => { selection.value = await api<Selection>(path + 
         <cite>{{ t('Línea {line}', {line: fragment.line}) }}</cite>
         <p>{{ fragment.text }}</p>
       </blockquote>
-      <form v-if="preview.canDraft" @submit.prevent="prepareDiff">
+      <form v-if="preview.canDraft && !fileOperation" @submit.prevent="prepareDiff">
         <h5>{{ t('Proponer un cambio local') }}</h5>
         <label class="field"><span>{{ t('Línea a cambiar') }}</span>
           <select v-model="line" :disabled="busy">
@@ -215,11 +271,19 @@ onMounted(() => run(async () => { selection.value = await api<Selection>(path + 
           <dt>{{ t('Antes · línea {line}', {line: diff.line}) }}</dt><dd><del>{{ diff.before }}</del></dd>
           <dt>{{ t('Después · línea {line}', {line: diff.line}) }}</dt><dd><ins>{{ diff.after }}</ins></dd>
         </dl>
-        <p class="micro">{{ t('La aplicación de cambios no está habilitada en el laboratorio.') }}</p>
-        <button type="button" class="button outline small" disabled>{{ t('Aplicar cambio') }}</button>
+        <p v-if="!diff.confirmation" class="micro">{{ t('La aplicación de cambios no está habilitada en el laboratorio.') }}</p>
+        <button type="button" class="button outline small" :disabled="busy || !diff.confirmation" @click="applyFileDiff">
+          {{ t('Aplicar cambio') }}
+        </button>
       </div>
     </div>
 
+    <div v-if="fileOutcome" aria-live="polite">
+      <h5 ref="fileOutcomeHeading" tabindex="-1">{{ t(fileOutcome) }}</h5>
+      <button v-if="fileOperation" type="button" class="button outline small" :disabled="busy" @click="checkFileReceipt">
+        {{ t('Consultar estado') }}
+      </button>
+    </div>
     <dialog ref="dialog" class="drive-dialog" :aria-labelledby="pickerId" @close="pickerButton?.focus()" @cancel="busy && $event.preventDefault()">
       <h4 :id="pickerId">{{ t('Selector ficticio de archivos') }}</h4>
       <p>{{ t('Elige qué archivos puede encontrar y abrir Studio.') }}</p>

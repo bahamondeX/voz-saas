@@ -842,5 +842,6 @@
   "No hay texto visible en esta página de resultados.": "There is no visible text on this results page.",
   "Cargar más texto de Notion": "Load more Notion text",
   "La consulta o el acceso de Notion cambió. Empieza de nuevo.": "The Notion query or access changed. Start again.",
-  "Notion no devolvió la revisión de la página.": "Notion did not return the page revision."
+  "Notion no devolvió la revisión de la página.": "Notion did not return the page revision.",
+  "Cambio Docs guardado en el laboratorio": "Docs change saved in the fixture"
 }

@@ -7,7 +7,7 @@ from test_platform import account, env, headers  # noqa: F401
 from voz.config import settings
 
 FLAGS = (
-    "studio_calendar_fixture", "studio_drive_fixture", "studio_drive_fixture_sheet_confirm",
+    "studio_calendar_fixture", "studio_drive_fixture", "studio_drive_fixture_file_write", "studio_drive_fixture_sheet_confirm",
     "studio_notion_fixture", "studio_notion_fixture_write",
     "studio_gmail_draft_fixture", "studio_gmail_draft_fixture_save",
     "studio_slack_draft_fixture", "studio_slack_draft_fixture_save",
@@ -53,3 +53,7 @@ def test_inactive_fixture_routes_and_panel_flags(env, monkeypatch, environment, 
         assert response.status_code == 404, provider
     sheets = client.post(prefix + "/drive/sheets/fixture-confirm", headers=headers(client), json={})
     assert sheets.status_code == 404
+    file_write = client.post(prefix + "/drive/file-writes/confirm", headers=headers(client), json={
+        "confirmation": str(uuid4()), "digest": "0" * 64, "confirm": True,
+    })
+    assert file_write.status_code == 404
