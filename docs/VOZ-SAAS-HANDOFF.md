@@ -97,6 +97,21 @@ PYTHONPATH="$BROWSER_DEPS" \
 | Dos recorridos Chromium con alta, onboarding, prueba, cotización, [calendario solo de lectura sin confirmación habilitada](evidence/studio/window-1/cita-calendario-solo-lectura.png) y confirmación en calendario autorizado. ManageEngine aprobado por su suite focalizada. | La prueba de escritorio pierde la respuesta de un POST ficticio y recupera el recibo con GET. No usa credenciales reales. |
 | Números y cotizaciones siguen sobre la integración existente de Twilio y sus fixtures. | Twilio es el único proveedor de telefonía hasta nuevo aviso. No se ejecutaron compras, llamadas, cargos, cambios externos, push ni despliegue. |
 
+## Frontera tipada del adaptador Calendar
+
+El commit `6fd46f7` introduce en `backend/voz/calendar_booking.py` disponibilidad, reserva de un solo intento y conciliación de solo lectura. El adaptador local devuelve `Reserved`, `Rejected` o `Uncertain`. La API conserva las respuestas del panel. El adaptador simulado puede devolver 403, 409 o 429 como rechazos definitivos, o un resultado incierto con evidencia disponible o ausente. Esos resultados no reejecutan la escritura.
+
+El identificador del evento nuevo deriva del espacio y la operación. El recibo queda ligado a ese identificador, al calendario y a la huella del payload autorizado. La conciliación verifica tanto el recibo como los datos de la fila de evidencia. Se rechazan divergencias de operación, calendario, ID de evento, huella y contenido. Los recibos locales anteriores mantienen su ID cuando una fila del mismo espacio y operación contiene los mismos campos. Una conciliación sin evidencia coincidente conserva la franja y la incertidumbre.
+
+- Pasaron 37 pruebas focalizadas en SQLite y 37 en PostgreSQL desechable para Studio, Calendar, onboarding y ManageEngine, incluidos permisos revocados, colisión concurrente, 429, timeout con y sin evidencia, y metadatos de recibo cruzados. La UI mantiene su contrato de respuesta y los dos recorridos de Chromium aprobados conservan el onboarding y comprueban un solo POST seguido por consulta de estado.
+- El smoke test desde `backend` usa las pruebas locales y configura la bandera y los grants en memoria. No requiere cuentas, secretos ni scopes de proveedor.
+
+```sh
+"$PY_VOZ" -m pytest -q tests/test_studio_calendar_fixture.py
+```
+
+La receta Chromium de la sección anterior arma el recorrido completo de forma aislada. Para una integración futura quedan por decidir la evidencia que entregará el proveedor, la política de retención y conciliación, y su validación en una cuenta de pruebas autorizada. La implementación actual carece de transporte de escritura real. La integración de Twilio se conserva.
+
 ## Caso recorrido
 
 1. Alta ficticia desde Acceder y entrada a Agentes. Studio pide objetivo, tareas, reglas y escalamiento en turnos separados.
