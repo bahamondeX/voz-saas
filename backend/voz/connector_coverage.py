@@ -137,6 +137,12 @@ def witness(key, state):
             and (operation == "read" or operation.startswith("prepare · "))):
         source = "test_crm_lab.py::test_scoped_provider_contract"
         found.update(contract=source, postgres=source)
+    if connector in {"hubspot", "zendesk"} and surface == "configuration" and operation in {"read", "prepare"}:
+        source = "test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant"
+        found.update(contract=source, postgres=source)
+    if key == ("hubspot", "voice", "contact"):
+        source = "test_platform.py::test_hubspot_voice_contact_is_only_owner_review_proposal"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("notion", "configuration", "append-note"):
         found.update(contract="test_notion_pinned_contract.py", postgres="test_notion_pinned_contract.py")
     if key[:2] == ("notion", "configuration") and operation in {"search", "read"}:

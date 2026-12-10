@@ -142,9 +142,9 @@ Entradas por superficie (272 en total): Apps (40), Asignación Composer (43), Ca
 | hubspot | Fixture Composer | POST /hubspot/reviews/{operation}/cancel | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_HUBSPOT_FIXTURE y permiso del actor | API PostgreSQL desechable; cancelación sin efecto |
 | hubspot | Fixture Composer | POST /hubspot/reviews/{operation}/confirm | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_HUBSPOT_FIXTURE + STUDIO_HUBSPOT_FIXTURE_NOTE y permiso | API PostgreSQL; Composer Chromium |
 | hubspot | Fixture Composer | POST /hubspot/search | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_HUBSPOT_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium |
-| hubspot | Lab B2B | prepare | Recibo de lectura del caso | Borrador local | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
-| hubspot | Lab B2B | read | Inventario exacto del workspace | Simulación/sandbox | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
-| hubspot | Voz /request | contact | Conexión del workspace | Borrador para aprobación del propietario | Credencial de herramienta, conexión y política del agente | Consultar suites y recibos del conector |
+| hubspot | Lab B2B | prepare | Recibo de lectura del caso | Borrador local | STUDIO_B2B_LAB y aceptación | PostgreSQL y HTTP interceptado; recurso exacto, rol y borrador sin escritura |
+| hubspot | Lab B2B | read | Inventario exacto del workspace | Simulación/sandbox | STUDIO_B2B_LAB y aceptación | PostgreSQL y HTTP interceptado; recurso exacto, rol y borrador sin escritura |
+| hubspot | Voz /request | contact | Conexión del workspace | Borrador para aprobación del propietario | Credencial de herramienta, conexión y política del agente | PostgreSQL y voz sintética; propuesta, permiso separado y descarte sin tráfico |
 | intercom | Asignación Composer | approval | Contacto y conversación | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | intercom | Asignación Composer | read | Contacto y conversación | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | intercom | Lab CRM | prepare | Derivación | Proponer la transferencia de la conversación a soporte de segundo nivel; borrador local | STUDIO_CRM_LAB y aceptación | PostgreSQL y HTTP interceptado; recurso fijado, grant vigente, borrador local |
@@ -273,8 +273,8 @@ Entradas por superficie (272 en total): Apps (40), Asignación Composer (43), Ca
 | zendesk | Fixture Composer | POST /zendesk/reviews/{operation}/cancel | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE y permiso del actor | API PostgreSQL desechable; cancelación sin efecto |
 | zendesk | Fixture Composer | POST /zendesk/reviews/{operation}/confirm | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE + STUDIO_ZENDESK_FIXTURE_NOTE y permiso | API PostgreSQL; Composer Chromium |
 | zendesk | Fixture Composer | POST /zendesk/search | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium |
-| zendesk | Lab B2B | prepare | Recibo de lectura del caso | Borrador local | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
-| zendesk | Lab B2B | read | Inventario exacto del workspace | Simulación/sandbox | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
+| zendesk | Lab B2B | prepare | Recibo de lectura del caso | Borrador local | STUDIO_B2B_LAB y aceptación | PostgreSQL y HTTP interceptado; recurso exacto, rol y borrador sin escritura |
+| zendesk | Lab B2B | read | Inventario exacto del workspace | Simulación/sandbox | STUDIO_B2B_LAB y aceptación | PostgreSQL y HTTP interceptado; recurso exacto, rol y borrador sin escritura |
 | zoom | Apps | listing | Aplicación OAuth de Zoom y permisos para gestionar reuniones. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | zoom | Asignación Composer | approval | Reunión privada | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | zoom | Asignación Composer | read | Reunión privada | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |

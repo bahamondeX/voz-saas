@@ -1165,3 +1165,46 @@ def test_legacy_dispatch_pause_transition_and_revocation(env, monkeypatch, provi
         assert standby.get(path + operation + "/status").json()["status"] == "accepted"
         assert standby.post(endpoint, json=approved, headers=headers(standby)).is_success
         assert dispatch.call_count == 1
+
+
+def test_hubspot_voice_contact_is_only_owner_review_proposal(env):
+    from voz.db import Operation, ToolCredential
+    from voz.security import digest, seal
+
+    owner, other = account(), account("other-contact@example.com")
+    workspace = activate(env)
+    foreign = activate(env, "other-contact@example.com")
+    with env() as db:
+        grant = Connection(workspace_id=workspace, provider="hubspot", tokens=seal({"access_token": "fixture"}),
+                           scopes="crm.objects.contacts.read", expires=int(time.time()) + 1800)
+        policy = Operation(id=workspace + ":published-tools", workspace_id=workspace, kind="published-tools",
+                           status="done", data="[]")
+        db.add_all([grant, policy, ToolCredential(workspace_id=workspace, token_hash=digest("synthetic-voice"),
+                                                  token=seal({"value": "synthetic-voice"}))])
+        db.commit()
+        grant_id = grant.id
+    payload = {"action": "contact", "provider": "hubspot", "name": "Contacto sintético", "email": "fixture@example.com"}
+    call_path = f"/agent-tools/{workspace}/request"
+    tool_key = {"X-VOZ-Tool-Key": "synthetic-voice"}
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        assert owner.post(f"/agent-tools/{foreign}/request", json=payload, headers=tool_key).status_code == 401
+        assert owner.post(call_path, json=payload, headers=tool_key).status_code == 403
+        with env() as db:
+            db.get(Operation, workspace + ":published-tools").data = '["legacy:hubspot"]'
+            db.commit()
+        assert owner.post(call_path, json=payload, headers=tool_key).status_code == 403
+        with env() as db:
+            db.get(Connection, grant_id).scopes = "crm.objects.contacts.write"
+            db.commit()
+        created = owner.post(call_path, json=payload, headers=tool_key)
+        assert created.is_success and created.json()["status"] == "approval"
+        action = created.json()["id"]
+        assert owner.post(call_path, json=payload, headers=tool_key).json()["id"] == action
+        assert "pendiente de aprobación" in created.json()["message"]
+        endpoint = f"/api/v1/actions/{action}"
+        assert other.post(endpoint + "/execute", json={"confirm": True}, headers=headers(other)).status_code == 404
+        assert owner.get(endpoint + "/status").json()["status"] == "pending"
+        assert owner.delete(endpoint, headers=headers(owner)).is_success
+        assert owner.get(endpoint + "/status").json()["status"] == "cancelled"
+        assert owner.post(endpoint + "/execute", json={"confirm": True}, headers=headers(owner)).status_code == 409
+        assert not upstream.calls

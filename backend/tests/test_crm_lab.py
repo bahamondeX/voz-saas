@@ -87,7 +87,8 @@ def test_authenticated_drafts_and_second_workspace(env, provider):
     (provider, scenario)
     for provider in ("Salesforce", "Pipedrive", "Intercom", "Freshdesk")
     for scenario in ("ready", "wrong-resource", "revoked", "changed-destination", "rotated")
-] + [("Pipedrive", "partial-page"), ("Pipedrive", "ambiguous")])
+] + [("Pipedrive", "partial-page"), ("Pipedrive", "ambiguous"),
+     ("Freshdesk", "role-denied"), ("Intercom", "role-denied")])
 def test_scoped_provider_contract(env, provider, scenario):
     with env() as db:
         if db.get_bind().dialect.name != "postgresql":
@@ -116,6 +117,7 @@ def test_scoped_provider_contract(env, provider, scenario):
                 json={"type": "contact", "id": CONTACT, "external_id": REF, "workspace_id": "vozlab123"}
             )
             mock.get("https://api.intercom.io/conversations/45").respond(
+                403 if scenario == "role-denied" else 200,
                 json={
                     "type": "conversation",
                     "id": "45",
@@ -125,19 +127,20 @@ def test_scoped_provider_contract(env, provider, scenario):
             )
         else:
             mock.get("https://voz-lab.freshdesk.com/api/v2/tickets/47").respond(
+                403 if scenario == "role-denied" else 200,
                 json={"id": 47, "subject": REF, "status": 2 if valid else 5, "description": "private content"}
             )
         assert read(foreign, provider, "sandbox").status_code == 409
         assert not mock.calls
         r = read(owner, provider, "sandbox")
         result = r.json()
-        assert (result["status"] == "done") == (valid and scenario not in {"partial-page", "ambiguous"})
+        assert (result["status"] == "done") == (valid and scenario not in {"partial-page", "ambiguous", "role-denied"})
         assert set(result) == {"id", "status", "provider", "mode", "case", "origin", "outcome"}
         assert all(secret not in r.text for secret in ("private content", "lab-fixture", "do-not-follow", CONTACT, LEAD))
         assert all(call.request.method == "GET" for call in mock.calls)
         count = len(mock.calls)
         assert prepare(foreign, result["id"]).status_code == 409
-        if scenario in {"wrong-resource", "partial-page", "ambiguous"}:
+        if scenario in {"wrong-resource", "partial-page", "ambiguous", "role-denied"}:
             assert prepare(owner, result["id"]).status_code == 409
         else:
             draft = prepare(owner, result["id"])

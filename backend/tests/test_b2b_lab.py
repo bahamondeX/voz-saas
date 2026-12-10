@@ -6,6 +6,7 @@ from urllib.parse import parse_qs
 from uuid import uuid4
 
 import httpx
+import pytest
 import respx
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -260,3 +261,51 @@ def test_provider_drafts_bind_verified_read_and_preserve_legacy_slack(env):
     assert draft == prepare(owner, verified["id"], "Slack").json()
     assert draft in owner.get(BASE).json()["history"]
     assert approve(owner, draft["id"]).json()["executed"] is False
+
+
+@pytest.mark.parametrize("provider", ["HubSpot", "Zendesk"])
+@pytest.mark.parametrize("scenario", ["changed-target", "revoked", "role-denied"])
+def test_settings_support_read_and_draft_keeps_exact_grant(env, provider, scenario):
+    with env() as db:
+        if db.get_bind().dialect.name != "postgresql":
+            pytest.skip("Requires disposable PostgreSQL.")
+    owner, other = account(), account("unbound-resource@example.com")
+    enable(owner)
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as mock:
+        hubspot = mock.get(HUBSPOT).mock(side_effect=hubspot_read)
+        zendesk = mock.get(ZENDESK).respond(json={"ticket": {"id": 101, "description": "synthetic private field"}})
+        slack = mock.get(SLACK).mock(side_effect=slack_read)
+        selected = hubspot if provider == "HubSpot" else zendesk
+        if scenario == "role-denied":
+            selected.respond(403, json={"error": "synthetic private field"})
+
+        assert read(other, "sandbox").status_code == 409 and not mock.calls
+        response = read(owner, "sandbox")
+        assert response.status_code == 201
+        receipt = response.json()
+        assert all(secret not in response.text for secret in ("read_bindings", "credential", "synthetic private field"))
+        status = next(row for row in receipt["receipts"] if row["provider"] == provider)
+        assert len(mock.calls) == 3 and all(call.request.method == "GET" for call in mock.calls)
+        assert hubspot.call_count == zendesk.call_count == slack.call_count == 1
+
+        if scenario == "role-denied":
+            assert status["provenance"] == "Sin ejecución verificada"
+            assert status["outcome"] == "El proveedor no autorizó esta consulta."
+            assert prepare(owner, receipt["id"], provider).status_code == 409
+        else:
+            assert status["outcome"] == "Encontrado"
+            draft = prepare(owner, receipt["id"], provider).json()
+            assert draft["provider"] == provider and draft["provenance"] == "Borrador local"
+            assert draft["status"] == "pending_approval" and draft["sent"] is draft["executed"] is False
+            assert prepare(owner, receipt["id"], provider).json() == draft
+            assert approve(owner, draft["id"]).status_code == 409
+            config = json.loads(settings().acceptance_b2b_json.get_secret_value())
+            key = "hubspot_contact" if provider == "HubSpot" else "zendesk_ticket"
+            if scenario == "changed-target":
+                config[key] = "102"
+            else:
+                del config["hubspot_contacts" if provider == "HubSpot" else "zendesk"]
+            settings().acceptance_b2b_json = SecretStr(json.dumps(config))
+            denied = prepare(owner, receipt["id"], provider)
+            assert denied.status_code == 409 and "permiso" in denied.json()["detail"]
+        assert len(mock.calls) == 3

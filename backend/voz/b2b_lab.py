@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .b2b_connectors import CONNECTORS, ConnectorFailure, ReadResult, Sandbox, SandboxOwner
 from .config import settings
 from .db import Operation, User, get_db
-from .security import current_user, workspace_for
+from .security import current_user, digest, workspace_for
 
 router = APIRouter(prefix="/api/v1/studio/b2b-lab")
 READ = "voz-b2b-read"
@@ -85,9 +85,26 @@ def load_grant(inventory):
 
 def public(row):
     data = json.loads(row.data)
+    data.pop("read_bindings", None)
     if row.kind == DRAFT:
         data.setdefault("executed", False)
     return {"id": row.id, "status": row.status, **data}
+
+
+def read_binding(lab, provider):
+    if not lab:
+        return None
+    if provider == "HubSpot":
+        target, grant = (lab.hubspot_portal, lab.hubspot_contact), lab.hubspot_contacts
+        if not grant or grant.portal != lab.hubspot_portal:
+            return None
+    elif provider == "Zendesk":
+        target, grant = (lab.zendesk_subdomain, lab.zendesk_ticket), lab.zendesk
+    else:
+        return None
+    if not grant or not all(target):
+        return None
+    return digest(json.dumps([target, sorted(grant.scopes), digest(grant.token.get_secret_value())]))
 
 
 def owned(db, wid, key, kind):
@@ -152,6 +169,7 @@ def state(user: User = Depends(current_user), db: Session = Depends(get_db)):
 async def read_case(body: Run, user: User = Depends(current_user), db: Session = Depends(get_db)):
     w = workspace(db, user)
     inventory = inventory_for(w.id, reject_foreign=True)
+    bindings = {}
     if body.mode == "simulation":
         receipts = [
             label(
@@ -166,6 +184,10 @@ async def read_case(body: Run, user: User = Depends(current_user), db: Session =
     else:
         grant = load_grant(inventory)
         receipts = await asyncio.gather(*(read_one(c, grant) for c in CONNECTORS))
+        bindings = {
+            provider: read_binding(grant, provider)
+            for provider in ("HubSpot", "Zendesk")
+        }
     ready = [receipt["outcome"] for receipt in receipts] == ["Encontrado", "Encontrado", "Canal habilitado"]
     row = Operation(
         id=uuid4().hex,
@@ -173,7 +195,7 @@ async def read_case(body: Run, user: User = Depends(current_user), db: Session =
         kind=READ,
         expires=int(time.time()) + 900,
         status="done" if ready else "incomplete",
-        data=json.dumps({"mode": body.mode, "kind": "read", "receipts": receipts, "case": CASE}),
+        data=json.dumps({"mode": body.mode, "kind": "read", "receipts": receipts, "case": CASE, "read_bindings": bindings}),
     )
     db.add(row)
     db.commit()
@@ -188,7 +210,7 @@ def prepare(
     provider: Provider = "Slack",
 ):
     w = workspace(db, user)
-    inventory_for(w.id, reject_foreign=True)
+    inventory = inventory_for(w.id, reject_foreign=True)
     source = owned(db, w.id, read_id, READ)
     data = json.loads(source.data)
     verified = (
@@ -203,6 +225,10 @@ def prepare(
     )
     if not verified or source.expires <= time.time():
         raise HTTPException(409, "Vuelve a consultar el caso antes de preparar el borrador.")
+    if data["mode"] == "sandbox" and provider in {"HubSpot", "Zendesk"}:
+        binding = read_binding(load_grant(inventory), provider)
+        if not binding or data.get("read_bindings", {}).get(provider) != binding:
+            raise HTTPException(409, "Cambió el recurso o su permiso. Vuelve a consultar el caso.")
     key = source.id + ":" + provider.lower()
     if row := db.get(Operation, key):
         return public(row)

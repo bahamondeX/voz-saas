@@ -158,3 +158,34 @@ def test_hubspot_timeout_and_atomic_rollback(pilot, env, monkeypatch, after_comm
         assert choose(first)["noteCount"] == 1
     else:
         assert copies(env) == {} and choose(first)["noteCount"] == 0
+
+
+def test_hubspot_fixture_role_is_rechecked_at_local_confirmation(pilot, env, monkeypatch):
+    client, _, workspace, _, grants = pilot
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        selected = choose(client)
+        assert selected["canNote"] is True
+        assert review(client, selected, owner="other-owner").status_code == 422
+        assert review(client, selected, send=True).status_code == 422
+        plan = review(client, selected).json()
+        assert not copies(env)
+
+        grants[workspace]["role"] = "viewer"
+        monkeypatch.setattr(settings(), "studio_hubspot_fixture_grants", json.dumps(grants))
+        viewer = choose(client)
+        assert viewer["canNote"] is False
+        assert review(client, viewer).status_code == 403
+        assert confirm(client, plan).status_code in {403, 409}
+        assert not copies(env)
+
+        grants[workspace]["role"] = "agent"
+        grants[workspace]["revision"] = "g2"
+        monkeypatch.setattr(settings(), "studio_hubspot_fixture_grants", json.dumps(grants))
+        assert confirm(client, plan).status_code == 409
+        new = review(client, choose(client)).json()
+        receipt = confirm(client, new).json()
+        assert receipt["status"] == "confirmed"
+        assert read(client, new["operationId"]).json() == receipt
+        assert len(copies(env)[workspace]) == 1
+        assert confirm(client, new).status_code == 409
+        assert not upstream.calls

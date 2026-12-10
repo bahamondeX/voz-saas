@@ -252,6 +252,10 @@ def gate(row):
 
 def evidence(row):
     connector, surface, operation, *_ = row
+    if connector in {"hubspot", "zendesk"} and surface == "Lab B2B" and operation in {"read", "prepare"}:
+        return "PostgreSQL y HTTP interceptado; recurso exacto, rol y borrador sin escritura"
+    if (connector, surface, operation) == ("hubspot", "Voz /request", "contact"):
+        return "PostgreSQL y voz sintética; propuesta, permiso separado y descarte sin tráfico"
     if surface == "Correo Ajustes" or operation == "review-mail-send":
         return "PostgreSQL y fakes HTTP; revisión, acuse incierto y ningún segundo envío"
     if surface == "Verificación Ajustes":

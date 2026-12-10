@@ -5,8 +5,8 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 35 | 35 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 8 | 8 | 0 | 6 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 39 | 39 | 4 | 0 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 9 | 9 | 0 | 7 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -112,9 +112,9 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | hubspot | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /hubspot/choose; Fixture Composer · POST /hubspot/search |
 | hubspot | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | hubspot | composer-assignment | read | assignment |  | Asignación Composer · read |
-| hubspot | configuration | prepare | lab |  | Lab B2B · prepare |
-| hubspot | configuration | read | lab |  | Lab B2B · read |
-| hubspot | voice | contact | registered |  | Voz /request · contact |
+| hubspot | configuration | prepare | lab | contract · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant, postgres · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant | Lab B2B · prepare |
+| hubspot | configuration | read | lab | contract · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant, postgres · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant | Lab B2B · read |
+| hubspot | voice | contact | registered | contract · test_platform.py::test_hubspot_voice_contact_is_only_owner_review_proposal, postgres · test_platform.py::test_hubspot_voice_contact_is_only_owner_review_proposal, synthetic-voice · test_platform.py::test_hubspot_voice_contact_is_only_owner_review_proposal | Voz /request · contact |
 | intercom | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | intercom | composer-assignment | read | assignment |  | Asignación Composer · read |
 | intercom | configuration | prepare · Derivación · Proponer la transferencia de la conversación a soporte de segundo nivel | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · prepare |
@@ -193,8 +193,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | zendesk | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /zendesk/choose; Fixture Composer · POST /zendesk/search |
 | zendesk | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | zendesk | composer-assignment | read | assignment |  | Asignación Composer · read |
-| zendesk | configuration | prepare | lab |  | Lab B2B · prepare |
-| zendesk | configuration | read | lab |  | Lab B2B · read |
+| zendesk | configuration | prepare | lab | contract · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant, postgres · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant | Lab B2B · prepare |
+| zendesk | configuration | read | lab | contract · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant, postgres · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant | Lab B2B · read |
 | zendesk | voice | append-internal-note | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
 | zoom | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | zoom | composer-assignment | read | assignment |  | Asignación Composer · read |
