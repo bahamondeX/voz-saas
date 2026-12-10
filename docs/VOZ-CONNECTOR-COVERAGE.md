@@ -6,7 +6,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
 | configuration | 83 | 16 | 67 | 0 | 0 | 54 | 54 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 15 | 15 | 0 | 13 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 16 | 16 | 0 | 14 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -128,7 +128,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | microsoft | configuration | review-legacy-mail | registered | contract · test_studio.py, postgres · test_studio.py | Correo Ajustes · review-legacy-mail |
 | microsoft | configuration | review-mail-send | registered | contract · test_commerce.py, postgres · test_commerce.py | Graph comercial · review-mail-send |
 | microsoft | voice | availability | registered | contract · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar, postgres · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar, synthetic-voice · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar | Voz /request · availability |
-| microsoft | voice | email | registered |  | Voz /request · email |
+| microsoft | voice | email | registered | contract · test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay, postgres · test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay, synthetic-voice · test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay | Voz /request · email |
 | microsoft | voice | meeting | registered |  | Voz /request · meeting |
 | notion | composer | create-child | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/child-proposal; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
 | notion | composer | read | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /notion/children; Fixture Composer · POST /notion/read |

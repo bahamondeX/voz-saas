@@ -291,6 +291,8 @@ def evidence(row):
         return "PostgreSQL y voz sintética; aprobación pendiente, revocación y cancelación sin tráfico"
     if connector == "commerce" and surface == "Voz comercial" and operation in {"availability", "contact_find", "price", "stock"}:
         return "PostgreSQL y voz sintética; receta publicada, lectura exacta y revocación sin tráfico"
+    if (connector, surface, operation) == ("microsoft", "Voz /request", "email"):
+        return "PostgreSQL y voz sintética; credencial del workspace, revisión exacta, Graph interceptado y acuse incierto sin reenvío"
     if (connector, surface, operation) == ("microsoft", "Voz /request", "availability"):
         return "PostgreSQL y voz sintética; calendario principal, permiso y proyección mínima"
     if connector == "slack" and surface == "Lab B2B" and operation in {"read", "prepare", "approve"}:

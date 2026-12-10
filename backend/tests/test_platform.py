@@ -1256,3 +1256,81 @@ def test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_c
             db.commit()
         assert client.post(path, json=payload, headers=key).status_code == 403
         assert calendar.call_count == 1
+
+
+@pytest.mark.parametrize("acknowledgement", ["accepted", "uncertain"])
+def test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay(env, acknowledgement):
+    from voz.db import Operation, ToolCredential
+    from voz.security import digest, seal
+
+    owner, foreign = account(), account("outside-outlook-voice@example.com")
+    workspace = activate(env)
+    outside = activate(env, "outside-outlook-voice@example.com")
+    with env() as db:
+        grant = Connection(workspace_id=workspace, provider="microsoft", scopes="Mail.Read",
+                           tokens=seal({"access_token": "outlook-fixture"}), expires=int(time.time()) + 1800)
+        db.add_all([
+            grant,
+            Operation(id=workspace + ":published-tools", workspace_id=workspace, kind="published-tools",
+                      status="done", data='["legacy:microsoft"]'),
+            ToolCredential(workspace_id=workspace, token_hash=digest("outlook-voice-fixture"),
+                           token=seal({"value": "outlook-voice-fixture"})),
+        ])
+        db.commit()
+        grant_id = grant.id
+    path = f"/agent-tools/{workspace}/request"
+    tool_key = {"X-VOZ-Tool-Key": "outlook-voice-fixture"}
+    payload = {"action": "email", "provider": "microsoft", "email": "customer@example.com",
+               "title": "Resumen de atención", "message": "Texto exacto de la atención."}
+
+    def propose(data):
+        return owner.post(path, json=data, headers=tool_key)
+
+    def grant_scope(scope):
+        with env() as db:
+            db.get(Connection, grant_id).scopes = scope
+            db.commit()
+
+    def action_path(operation):
+        return f"/api/v1/actions/{operation}"
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        provider = upstream.post("https://graph.microsoft.com/v1.0/me/sendMail").respond(202)
+        if acknowledgement == "uncertain":
+            provider.side_effect = httpx.ReadTimeout("fixture lost acknowledgement")
+        assert foreign.post(f"/agent-tools/{outside}/request", json=payload, headers=tool_key).status_code == 401
+        assert propose(payload).status_code == 403
+        grant_scope("Mail.Send")
+        proposal = propose(payload).json()
+        assert proposal["status"] == "approval" and propose(payload).json() == proposal
+        url = action_path(proposal["id"])
+        review = owner.get("/api/v1/actions").json()["actions"]
+        assert len(review) == 1 and all(review[0][key] == value for key, value in payload.items())
+        assert foreign.get(url + "/mail-status").status_code == 404
+        assert owner.post(url + "/execute", json={"confirm": True}, headers=headers(owner)).status_code == 409
+        proof = mail_approval(owner, proposal["id"])
+        changed = propose({**payload, "email": "another-customer@example.com", "message": "Otro mensaje."}).json()
+        changed_url = action_path(changed["id"])
+        assert changed["id"] != proposal["id"]
+        assert owner.post(changed_url + "/execute", json=proof, headers=headers(owner)).status_code == 409
+        assert owner.delete(changed_url, headers=headers(owner)).is_success
+        assert owner.get(changed_url + "/mail-status").json()["status"] == "cancelled"
+        assert "canceló" in propose({**payload, "email": "another-customer@example.com", "message": "Otro mensaje."}).json()["message"]
+        grant_scope("Mail.Read")
+        assert owner.post(url + "/execute", json=proof, headers=headers(owner)).status_code == 403
+        assert not upstream.calls
+        grant_scope("Mail.Send")
+        confirmation = owner.post(url + "/execute", json=proof, headers=headers(owner))
+        assert confirmation.status_code == (200 if acknowledgement == "accepted" else 502)
+        assert owner.get(url + "/mail-status").json()["status"] == acknowledgement
+        replay = owner.post(url + "/execute", json=proof, headers=headers(owner))
+        assert replay.status_code == (200 if acknowledgement == "accepted" else 409)
+        receipt = propose(payload).json()
+        assert receipt["id"] == proposal["id"]
+        assert receipt["status"] == ("done" if acknowledgement == "accepted" else "executing")
+        assert ("aceptó" if acknowledgement == "accepted" else "por verificar") in receipt["message"]
+        assert provider.call_count == 1
+        assert json.loads(provider.calls.last.request.content) == {
+            "message": {"subject": payload["title"], "body": {"contentType": "text", "content": payload["message"]},
+                        "toRecipients": [{"emailAddress": {"address": payload["email"]}}]},
+        }

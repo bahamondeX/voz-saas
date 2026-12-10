@@ -764,3 +764,24 @@ scripts/check-studio-postgres.sh --tb=short \
 ```
 
 La prueba focalizada pasó 12 casos en 4,36 s y la regresión pasó 110 en 25,00 s. En el primer intento, el validador de correo rechazó la dirección sintética con dominio `.test` y el selector comercial incluyó variantes SQLite por omisión. Se corrigió la dirección y se repitió con selectores `[postgres]` explícitos. La evidencia publicada cuenta solo PostgreSQL. La imagen y el Worker congelados de `b61dc84` siguen intactos. No se verificó staging ni producción. El siguiente gate de release sigue siendo el clic con el par exacto en un destino privado autorizado, con arquitectura y rollback verificados. Como corte local independiente, empezar por correo o citas de Outlook en voz con una receta sintética y revisión de permisos por operación.
+
+## Dos huecos de entrega en Composer y propuesta Outlook por voz
+
+Corte desde `5e2cea4`. El [contrato de release](VOZ-CONNECTOR-RELEASE.md#simulación-de-entrega-desde-composer) enumera ambas filas pendientes, `gmail / composer / send` y `slack / composer / publish`, con las rutas exactas de selección que sí existen y los requisitos de un piloto de entrega. Se repitieron en PostgreSQL los contratos de ausencia, selección y ensayo local. El ensayo conserva su recibo `simulation=true`, `sent=false`. Las dos filas de entrega siguen fuera de cobertura y Composer queda en 27/29.
+
+La ruta de cliente `microsoft / voice / email` ahora tiene evidencia funcional PostgreSQL y voz sintética. El agente propone el mensaje con su credencial de herramienta de workspace. Se exige `Mail.Send` vigente, se rechaza el acceso cruzado y el titular debe revisar el destinatario y texto exactos. Cambiar esos datos genera otra propuesta; el comprobante anterior no la autoriza. Se probó cancelar, revocar el scope antes de ejecutar, y recibir un 202 o un timeout en Graph interceptado. En ambos resultados se ejecuta una sola solicitud. La respuesta de voz ante el mismo payload distingue pendiente de aprobación, cancelada, aceptada por el proveedor y resultado por verificar. Un 202 representa aceptación de la solicitud; el estado no afirma entrega al buzón. La ruta legada tiene credencial de workspace y selección publicada, sin identidad independiente de conversación en su esquema. Este corte no le añade ese contrato.
+
+```sh
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay \
+  tests/test_connector_release_guards.py::test_composer_external_delivery_is_absent_even_with_draft_flags \
+  tests/test_studio_delivery_rehearsal.py
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_connector_inventory.py tests/test_connector_release_guards.py \
+  tests/test_platform.py::test_agent_only_drafts_owner_approves_email \
+  tests/test_platform.py::test_legacy_dispatch_pause_transition_and_revocation \
+  tests/test_platform.py::test_hubspot_voice_contact_is_only_owner_review_proposal \
+  tests/test_studio.py::test_legacy_calendar_approval_checks_scope_and_requires_invite_opt_in
+```
+
+Doce casos focalizados pasaron en 4,22 s y veinte regresiones en 4,19 s. Ajustes conserva 54/83 y voz sube a 16/24, con 14 recorridos sintéticos. El transporte fue interceptado y no hubo audio, correo real ni cambios en Twilio. La imagen y el Worker `b61dc84` siguen congelados. Para producción sigue pendiente el clic contra el par exacto en staging privado, la arquitectura y rollback, y, por separado, el contrato autorizado de cada entrega real en Composer. El siguiente corte local puede cubrir `microsoft / voice / meeting` con calendario sintético y verificación de permiso antes de crear una propuesta.

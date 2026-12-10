@@ -272,11 +272,12 @@ async def tool_request(workspace_id: str, body: Action, request: Request, db: DB
             op = db.get(Operation, key)
             if not op:
                 raise
-    return {
-        "id": op.id,
-        "status": op.status,
-        "message": "Solicitud recibida. Está pendiente de aprobación del propietario; todavía no se envió ni se agendó.",
-    }
+    message = {
+        "approval": "Solicitud recibida. Está pendiente de aprobación del propietario; todavía no se envió ni se agendó.",
+        "done": "El proveedor aceptó esta solicitud. Consulta su comprobante en el panel.",
+        "rejected": "El propietario canceló esta solicitud.",
+    }.get(op.status, "El resultado está por verificar. Consulta el panel; no se repetirá el envío ni la reserva.")
+    return {"id": op.id, "status": op.status, "message": message}
 
 
 @router.get("/api/v1/actions")

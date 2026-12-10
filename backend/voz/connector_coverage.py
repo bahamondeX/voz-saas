@@ -216,6 +216,9 @@ def witness(key, state):
         found.update(contract=source, postgres=source)
     if key == ("microsoft", "configuration", "review-mail-send"):
         found.update(contract="test_commerce.py", postgres="test_commerce.py")
+    if key == ("microsoft", "voice", "email"):
+        source = "test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("gmail", "voice", "email"):
         found.update(contract="test_platform.py::test_agent_only_drafts_owner_approves_email",
                      postgres="test_platform.py::test_agent_only_drafts_owner_approves_email")
