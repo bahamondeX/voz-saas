@@ -293,9 +293,12 @@ async def lead_row(graph, cfg, key, name, email, reason):
     match = [row for row in rows if row[cfg.key] == key]
     if len(match) > 1:
         raise GraphError("seguimiento_duplicado")
-    if match:
-        return None
     data = dict(zip(fields, [key, name, email, reason], strict=True))
-    values = [data.get(label, "") for label in labels]
     # User-supplied values must remain text in the workbook.
-    return ["'" + v if v.lstrip().startswith(("=", "+", "-", "@")) else v for v in values]
+    escaped = {field: "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
+               for field, value in data.items()}
+    if match:
+        if any(match[0][field] not in (data[field], escaped[field]) for field in fields):
+            raise GraphError("seguimiento_no_coincide")
+        return None
+    return [escaped.get(label, "") for label in labels]

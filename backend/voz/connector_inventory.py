@@ -299,6 +299,8 @@ def evidence(row):
         return "PostgreSQL y HTTP interceptado; revisión exacta y acuse ambiguo sin replay"
     if (connector, surface, operation) == ("notion", "Lab CRM", "read"):
         return "PostgreSQL; HTTP 2026-03-11 interceptado, hasta cuatro lotes directos y cita ligada al grant"
+    if (connector, surface, operation) == ("excel", "Graph comercial", "create-lead-row"):
+        return "PostgreSQL y Graph interceptado; cuadro exacto, texto literal y recibo con los cuatro campos"
     if surface == "Graph comercial" and operation in {"list-items", "list-tables-columns"}:
         return "PostgreSQL y Graph interceptado; colección exacta y solo cabecera para Excel"
     if (connector, surface, operation) == ("outlook-calendar", "Graph comercial", "list-calendars"):

@@ -1260,3 +1260,61 @@ def test_voice_appointment_approves_exact_source_without_duplicate_effect(dbfx, 
             assert json.loads(effect.calls.last.request.content)["start"]["timeZone"] == "UTC"
         else:
             assert observation.call_count == 2
+
+
+@pytest.mark.parametrize("correct_receipt", [False, True])
+def test_excel_settings_reconciles_exact_follow_up_row_without_replaying(dbfx, correct_receipt):
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    owner, workspace, recipe, connection_id = setup(dbfx)
+    outsider = account("outside-excel-followup@example.com")
+    make_published(factory, recipe, workspace)
+    payload = {"kind": "lead", "name": "Cliente sintético", "email": "reviewed@example.com",
+               "reason": "=Texto literal de seguimiento"}
+    table_url = GRAPH + "/drives/d/items/prospects/workbook/tables/follow"
+    fields = ["Motivo", "Ref", "Correo", "Nombre"]
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        lookup = upstream.get(table_url + "/range").respond(json={"values": [fields]})
+        append = upstream.post(table_url + "/rows/add").mock(side_effect=httpx.ReadTimeout("Fixture acknowledgement lost"))
+        job = submit(owner, recipe, payload)["id"]
+        assert get(owner, job)["status"] == "approval"
+        assert decide(outsider, job, "approve").status_code == 404 and not upstream.calls
+        assert decide(owner, job, "approve").json()["status"] == "queued"
+
+        async def scenario():
+            async with saver_for(dbfx) as saver:
+                assert await tick(saver, factory)
+                uncertain = get(owner, job)
+                assert uncertain["status"] == "uncertain" and uncertain["reconcilable"]
+                assert append.call_count == 1
+                row, = json.loads(append.calls.last.request.content)["values"]
+                assert len(row[1]) == 32 and [row[0], *row[2:]] == [
+                    "'" + payload["reason"], payload["email"], payload["name"],
+                ]
+                with factory() as db:
+                    account_row = db.get(MicrosoftAccount, connection_id)
+                    original = account_row.scopes
+                    account_row.scopes = "Files.Read"
+                    db.commit()
+                assert decide(owner, job, "reconcile").json()["status"] == "queued"
+                assert await tick(saver, factory)
+                assert get(owner, job)["status"] == "uncertain" and lookup.call_count == 1
+                with factory() as db:
+                    db.get(MicrosoftAccount, connection_id).scopes = original
+                    db.commit()
+                if not correct_receipt:
+                    lookup.respond(json={"values": [fields, [row[0], row[1], "wrong@example.com", row[3]]]})
+                    assert decide(owner, job, "reconcile").json()["status"] == "queued"
+                    assert await tick(saver, factory)
+                    assert get(owner, job)["status"] == "uncertain"
+                    assert append.call_count == 1
+                lookup.respond(json={"values": [fields, row]})
+                assert decide(owner, job, "reconcile").json()["status"] == "queued"
+                assert await tick(saver, factory)
+                assert get(owner, job)["result"]["excel"] == {"reference": row[1]}
+                assert get(owner, job)["status"] == "done" and append.call_count == 1
+                assert decide(owner, job, "reconcile").status_code == 409
+                assert not await tick(saver, factory)
+
+        asyncio.run(scenario())

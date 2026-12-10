@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 70 | 70 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 71 | 71 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 19 | 19 | 0 | 17 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -51,7 +51,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | commerce | voice | stock | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · stock |
 | docusign | configuration | prepare · Plantilla del caso · Preparar el sobre de revisión con la plantilla consultada. Destinatarios pendientes de aprobación | lab | contract · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant, postgres · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant | Lab CRM · prepare |
 | docusign | configuration | read | lab | contract · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant, postgres · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant | Lab CRM · read |
-| excel | configuration | create-lead-row | registered |  | Graph comercial · create-lead-row |
+| excel | configuration | create-lead-row | registered | contract · test_commerce.py::test_excel_settings_reconciles_exact_follow_up_row_without_replaying, postgres · test_commerce.py::test_excel_settings_reconciles_exact_follow_up_row_without_replaying | Graph comercial · create-lead-row |
 | excel | configuration | list-tables-columns | registered | contract · test_commerce.py::test_settings_resource_pagination_preserves_collection y test_settings_excel_columns_reads_exact_header_only, postgres · test_commerce.py::test_settings_resource_pagination_preserves_collection y test_settings_excel_columns_reads_exact_header_only | Graph comercial · list-tables-columns |
 | freshdesk | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | freshdesk | composer-assignment | read | assignment |  | Asignación Composer · read |
