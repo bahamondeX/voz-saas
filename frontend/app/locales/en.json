@@ -1,4 +1,13 @@
 {
+  "Simulación: no enviado": "Simulation: not sent",
+  "Revisar simulación de entrega": "Review delivery simulation",
+  "Confirmar solo la simulación": "Confirm simulation only",
+  "Simulación registrada. No se envió nada.": "Simulation recorded. Nothing was sent.",
+  "Simulación de entrega no disponible.": "Delivery simulation unavailable.",
+  "Este borrador no tiene permiso para simular la entrega.": "This draft has no delivery simulation permission.",
+  "El borrador cambió. Guarda y revisa el borrador vigente.": "The draft changed. Save and review the current draft.",
+  "Ya se registró una simulación para este proveedor.": "A simulation is already recorded for this provider.",
+  "Cambió el contenido, adjunto, destino o permiso.": "The content, attachment, destination, or permission changed.",
   "Sin adjunto": "No attachment",
   "Archivo ficticio autorizado": "Authorized fixture file",
   "Nombre o ID del canal": "Channel name or ID",

@@ -167,11 +167,15 @@ def choose(body: Choice, user=Depends(current_user), db: Session = Depends(get_d
                             channelId=channel.id, revision=channel.revision)}
 
 
+def active_review_key(workspace, actor):
+    return "slack-active:" + digest(f"{workspace}/{actor}")
+
+
 @router.post("/reviews", status_code=201)
 def preview(body: Draft, user=Depends(current_user), db: Session = Depends(get_db)):
     grant, binding = scope(db, user, lock=True)
     channel = selected(body.ticket, grant, binding)
-    active_key = "slack-active:" + digest(f"{binding['workspace']}/{binding['actor']}")
+    active_key = active_review_key(binding["workspace"], binding["actor"])
     active = db.get(Operation, active_key)
     if active:
         old, plan = get_review(db, binding, UUID(active.data), lock=True)

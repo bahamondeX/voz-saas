@@ -1,4 +1,13 @@
 {
+  "Simulación: no enviado": "Simulación: no enviado",
+  "Revisar simulación de entrega": "Revisar simulación de entrega",
+  "Confirmar solo la simulación": "Confirmar solo la simulación",
+  "Simulación registrada. No se envió nada.": "Simulación registrada. No se envió nada.",
+  "Simulación de entrega no disponible.": "Simulación de entrega no disponible.",
+  "Este borrador no tiene permiso para simular la entrega.": "Este borrador no tiene permiso para simular la entrega.",
+  "El borrador cambió. Guarda y revisa el borrador vigente.": "El borrador cambió. Guarda y revisa el borrador vigente.",
+  "Ya se registró una simulación para este proveedor.": "Ya se registró una simulación para este proveedor.",
+  "Cambió el contenido, adjunto, destino o permiso.": "Cambió el contenido, adjunto, destino o permiso.",
   "Sin adjunto": "Sin adjunto",
   "Archivo ficticio autorizado": "Archivo ficticio autorizado",
   "Nombre o ID del canal": "Nombre o ID del canal",

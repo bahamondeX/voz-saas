@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     acceptance_gmail_subject: str = ""
     studio_calendar_fixture: bool = False
     studio_drive_fixture: bool = False
+    studio_delivery_rehearsal_fixture: bool = False
+    studio_delivery_rehearsal_fixture_grants: str = "{}"
     studio_slack_draft_fixture: bool = False
     studio_slack_draft_fixture_save: bool = False
     studio_slack_draft_fixture_grants: str = "{}"

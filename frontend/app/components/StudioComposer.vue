@@ -15,7 +15,7 @@ type Capability = { key:Tool; label:string; available:boolean };
 type Proposal = {id:string;baseVersion:number;status:string;changes:Changes};
 type Frame = {type:'text.delta';text:string} | {type:'draft.proposed';proposal:Proposal}
   | {type:'error';message:string} | {type:'done'} | {type:'tool.status';text:string};
-const props = defineProps<{workspace:string;driveFixture?:boolean;notionFixture?:boolean;zendeskFixture?:boolean;woocommerceFixture?:boolean;shopifyFixture?:boolean;hubspotFixture?:boolean;gmailDraftFixture?:boolean;slackDraftFixture?:boolean;version:number;current:Changes;models:string[];tools:Capability[];numbers:string[];voice?:CatalogVoice;simulation?:boolean;flush:()=>Promise<void>}>();
+const props = defineProps<{workspace:string;driveFixture?:boolean;notionFixture?:boolean;zendeskFixture?:boolean;woocommerceFixture?:boolean;shopifyFixture?:boolean;hubspotFixture?:boolean;gmailDraftFixture?:boolean;slackDraftFixture?:boolean;deliveryRehearsalFixtures?:('gmail'|'slack')[];version:number;current:Changes;models:string[];tools:Capability[];numbers:string[];voice?:CatalogVoice;simulation?:boolean;flush:()=>Promise<void>}>();
 const emit = defineEmits<{applied:[version:number,changes:Changes]; locking:[locked:boolean]; catalog:[];reception:[];connections:[]}>();
 const labels:Record<Field,string> = {business:'Negocio',assistant:'Nombre',greeting:'Saludo',instructions:'Instrucciones',language:'Idioma'};
 const title=ref<HTMLElement>();
@@ -220,8 +220,8 @@ const { t } = useStudioPreferences();
   <StudioCrmNoteFixture v-if="shopifyFixture && !proposal" provider="shopify"/>
   <StudioCrmNoteFixture v-if="zendeskFixture && !proposal" provider="zendesk"/>
   <StudioCrmNoteFixture v-if="hubspotFixture && !proposal" provider="hubspot"/>
-  <StudioGmailDraftFixture v-if="gmailDraftFixture && !proposal"/>
-  <StudioSlackDraftFixture v-if="slackDraftFixture && !proposal"/>
+  <StudioGmailDraftFixture v-if="gmailDraftFixture && !proposal" :rehearsal="deliveryRehearsalFixtures?.includes('gmail')"/>
+  <StudioSlackDraftFixture v-if="slackDraftFixture && !proposal" :rehearsal="deliveryRehearsalFixtures?.includes('slack')"/>
   <StudioRehearsal v-if="!proposal && version > 0" :version="version" :flush="flush" :disabled="busy"/>
   <p v-if="busy || message" class="micro" role="status">{{ t(busy ? 'Preparando…' : message) }}</p>
 </section>

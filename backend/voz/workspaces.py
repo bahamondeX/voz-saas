@@ -120,7 +120,12 @@ def simulated_providers():
 @router.get("/state")
 def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request = None,
           simulation: bool = Depends(simulated_providers)):
-    from . import studio_crm_note_fixture, studio_gmail_draft_fixture, studio_slack_draft_fixture
+    from . import (
+        studio_crm_note_fixture,
+        studio_delivery_rehearsal,
+        studio_gmail_draft_fixture,
+        studio_slack_draft_fixture,
+    )
 
     w = workspace_for(db, user)
     connected = {c.provider:c for c in db.scalars(select(Connection).where(Connection.workspace_id == w.id))}
@@ -177,6 +182,11 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "hubspotFixture": studio_crm_note_fixture.enabled(db, "hubspot"),
         "gmailDraftFixture": studio_gmail_draft_fixture.enabled(db),
         "slackDraftFixture": studio_slack_draft_fixture.enabled(db),
+        "deliveryRehearsalFixtures": [
+            provider for provider in ("gmail", "slack")
+            if studio_delivery_rehearsal.enabled(db, provider)
+            and studio_delivery_rehearsal.configured_grant(w.id, user.id, provider)
+        ],
         "crmLab": settings().studio_crm_lab and settings().acceptance_environment and not settings().secure,
         "retailLab": settings().studio_retail_lab and settings().acceptance_environment and not settings().secure,
         "b2bLab": settings().studio_b2b_lab and not settings().secure,

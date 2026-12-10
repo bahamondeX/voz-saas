@@ -1,4 +1,5 @@
 <script setup lang="ts">
+defineProps<{rehearsal?: boolean}>();
 type Attachment = {id: string; name: string; mime: string; size: number; sha256: string};
 type Recipient = {address: string; canSave: boolean; attachments?: Attachment[]};
 type Draft = {to: string; subject: string; body: string};
@@ -170,6 +171,7 @@ function complete(action: 'confirm' | 'cancel') {
     <div v-if="state" aria-live="polite">
       <h4 ref="resultTitle" tabindex="-1">{{ t(messages[state]) }}</h4>
       <p v-if="receiptId">{{ t('Recibo de prueba') }} · {{ receiptId }}</p>
+      <StudioDeliveryRehearsal v-if="rehearsal && receiptId" :key="receiptId" provider="gmail" :draft-id="receiptId"/>
       <button v-if="operation" type="button" class="button outline small" :disabled="busy"
         @click="run(reconcile, () => resultTitle?.focus())">{{ t('Consultar recibo del borrador') }}</button>
     </div>

@@ -16,6 +16,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 - Crear subpáginas, actualizar títulos y actualizar bloques de Notion pertenecen al fixture de Composer. Ajustes ofrece búsqueda, lectura y la operación existente de añadir notas.
 - Las asignaciones del catálogo guardan una política de borrador. No registran herramientas nuevas en el agente ni prueban la operación anunciada.
 - Las herramientas sintéticas confirman despacho o rechazo local. No certifican audio de un cliente ni tráfico del proveedor. Las pruebas negativas se muestran aparte de la cobertura funcional.
+- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado (test_studio_delivery_rehearsal.py). Su recibo dice «Simulación: no enviado». Las dos filas de entrega siguen ausentes.
 
 ## Funciones y evidencia
 
