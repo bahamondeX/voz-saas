@@ -16,6 +16,31 @@ El checkout original en `/Users/oscarbahamonde/Desktop/voz` quedó en `review/vo
 | `2117bc4` | Conflicto visible al recibir 409, preservación de grants en carrera, consumo desde el ledger y cotización comprobada en navegador |
 | `294d7e9` | Regresión de navegador anterior actualizada para el panel y Chromium local |
 
+## Continuación de la ventana 1
+
+| Commit | Cambio verificado |
+| --- | --- |
+| `784a10d` | Respuestas confirmadas en servidor, recuperación en una sesión nueva, descarte y revisión independiente del intake. |
+| `dd35ee1` | El Composer exige la revisión guardada del intake y rechaza preparar o aplicar sobre un avance descartado, vencido o sustituido. |
+| `be9a032` | Contrato aislado de cita en Calendar con adaptador ficticio e idempotencia transaccional. |
+| `6772459` | Recuperación de avances de la versión anterior, guardados solo en la pestaña, y captura del conflicto entre sesiones. |
+
+La prueba de escritorio registra la cuenta desde el formulario, guarda el objetivo y abre un segundo contexto de Chromium con un login independiente. La segunda sesión retoma el avance. Una edición adelantada en esa sesión impide sobrescribirlo desde la primera hasta cargar la revisión guardada. Se repitieron la omisión y el retorno de OAuth, la edición y la simulación de texto. El navegador guarda solo la respuesta aún sin confirmar y el estado de interfaz en su pestaña. El servidor guarda respuestas confirmadas y el paso durante 24 horas desde la última edición. El descarte y la aplicación de una propuesta ligada borran el avance de forma explícita. El contenido vencido se elimina en la siguiente consulta. La conexión, sus secretos y los permisos del agente se gestionan por separado.
+
+El contrato de cita usa `/api/v1/studio/fixtures/calendar`. Está limitado al entorno local `development` con `STUDIO_CALENDAR_FIXTURE=true` y fuera del modo de aceptación con proveedores. La bandera viene apagada. El endpoint devuelve 404 fuera de ese entorno. El contrato ofrece franjas ficticias de 30 minutos, valida una zona IANA y devuelve un resumen junto a una huella de la propuesta, tenant, payload, revisión y vencimiento de cinco minutos. Confirmar hace una sola inserción ficticia en la base local. Un reintento da el mismo recibo con cargo cero. La API rechaza un intervalo ocupado, una revisión cambiada, una confirmación de otro tenant y un vínculo alterado o vencido. El fixture no tiene entrada en el panel ni utiliza OAuth de Google, credenciales o transporte de proveedor.
+
+### Evidencia de la continuación
+
+- **307 pruebas de backend aprobadas, 15 omitidas** en la suite normal. **16 aprobadas** en el conjunto focalizado de Studio, onboarding y cita ficticia, con SQLite y con PostgreSQL desechable. La variante PostgreSQL confirma desde dos solicitudes concurrentes y comprueba un solo evento.
+- **2 recorridos de Chromium aprobados**. Móvil migra y descarta un avance de la versión anterior. Escritorio prueba el [conflicto entre sesiones](evidence/studio/window-1/conflicto-sesiones.png). Los servicios externos fueron interceptados. También pasaron los tipos de Nuxt, la generación del panel, las cuatro verificaciones de locales, contraste y marca, y Ruff en los archivos Python nuevos o editados.
+- Comandos focalizados desde `backend` con Python de pruebas y, para la concurrencia PostgreSQL, `TEST_VOZ_PLATFORM_DATABASE_URL` apuntando solo a la base descartable `voz_platform_test`.
+
+```sh
+"$PY_VOZ" -m pytest -q tests/test_studio.py tests/test_studio_onboarding.py tests/test_studio_calendar_fixture.py
+```
+
+La recuperación se verificó con sesiones independientes de la cuenta ficticia y con aislamiento entre propietarios. El caso de cita cubre el contrato de confirmación y el efecto transaccional local. La validación con proveedor, el selector de calendario autorizado, la conciliación frente a timeout, la auditoría de producción y la interfaz de cita quedan pendientes. El primer ensayo de voz sigue siendo un guion de texto etiquetado.
+
 ## Caso recorrido
 
 1. Alta ficticia desde Acceder y entrada a Agentes. Studio pide objetivo, tareas, reglas y escalamiento en turnos separados.
@@ -69,7 +94,7 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Decisiones de alcance
 
-- Las respuestas previas a la propuesta y las ediciones sin aplicar se recuperan por espacio en la pestaña. La propuesta y la revisión aplicada permanecen en servidor. Se eligió un recorrido autenticado y se postergó la vista de invitado.
+- Las respuestas confirmadas del intake, la propuesta y la revisión aplicada permanecen en servidor. Las respuestas aún sin confirmar y las ediciones de revisión sin aplicar se recuperan en la pestaña. Se eligió un recorrido autenticado y se postergó la vista de invitado.
 - La detección de agenda parte de objetivo y tareas. La propuesta guiada compone instrucciones directamente desde las cuatro respuestas. La edición manual y las plantillas anteriores siguen disponibles.
 - Calendar solicita solo `calendar.freebusy` en el flujo nuevo. Se rechaza la acumulación de scopes más amplios que devuelva Google y se preservan conexiones existentes. El callback oficial coincide con el de Calendar del proyecto. El paso de revisar permite habilitar la lectura de forma explícita si el grant sigue vigente.
 - El estimado usa 30–60 llamadas entrantes de 5 minutos a un número estadounidense, con fecha de cálculo, tarifa de plataforma configurada y redondeo por llamada. La medición deshabilitada se muestra como estimación no disponible. El alquiler del número va separado. El consumo registrado sale de movimientos `usage` del workspace y muestra segundos y cargos contabilizados.
@@ -77,4 +102,4 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Siguiente prompt
 
-> Continúa en la rama local `studio/voz-saas-window-1` en el MacBook desde el último commit de esta entrega. Dentro de una ventana de hasta seis horas, consolida recuperación del intake y edición entre recargas y pestañas, con expiración y descarte, y vuelve a probar el alta. Implementa detrás de una bandera la primera propuesta de cita de Calendar para un calendario de fixture explícito. Liga la confirmación al calendario, zona IANA, intervalo, campos permitidos, payload y vencimiento. Bloquea doble clic, falta de scope, revocación, conflicto y timeout incierto. Valida el patrón con la regresión de ManageEngine sin cambiar su conducta. Usa solo fixtures. Actualiza este handoff y la matriz de la [hoja de ruta](VOZ-SAAS-ROADMAP.md).
+> Continúa en la rama local `studio/voz-saas-window-1` en el MacBook desde el último commit. Usa el contrato local de cita como base para un flujo de panel con selección explícita de recurso y campos. Conserva Calendar como fixture hasta validar revocación, doble confirmación, solapamiento, expiración y conciliación de resultado incierto. Valida el patrón con la regresión de ManageEngine sin cambiar su conducta. Si queda tiempo en esa ventana, reemplaza los turnos fijos del ensayo por una respuesta determinista que use la configuración guardada y conserve cero cargos y cero llamadas. Actualiza este handoff y la [hoja de ruta](VOZ-SAAS-ROADMAP.md).
