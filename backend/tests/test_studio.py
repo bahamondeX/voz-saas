@@ -375,8 +375,15 @@ def test_legacy_calendar_approval_checks_scope_and_requires_invite_opt_in(env, i
     endpoint = "/api/v1/actions/" + draft.json()["id"] + "/execute"
     assert outsider.post(endpoint, headers=headers(outsider), json={"confirm": True}).status_code == 404
     body = {"confirm": True}
-    if invite is not None:
-        body["calendarInvite"] = invite
+    proof_path = endpoint.removesuffix("/execute") + "/calendar-invitation"
+    assert client.post(endpoint, headers=headers(client), json={**body, "calendarInvite": True}).status_code == 409
+    assert outsider.post(proof_path, headers=headers(outsider), json={"invite": True}).status_code == 404
+    assert client.post(proof_path, headers=headers(client), json={"invite": False}).status_code == 409
+    if invite:
+        ticket = client.post(proof_path, headers=headers(client), json={"invite": True})
+        assert ticket.is_success
+        body["calendarInvitationProof"] = ticket.json()["proof"]
+        assert client.post(endpoint, headers=headers(client), json={**body, "calendarInvite": False}).status_code == 409
     with env() as db:
         conn = db.scalar(select(Connection).where(Connection.workspace_id == wid))
         conn.tokens = seal({"access_token": "read-only-fixture", "scope": read})
@@ -424,3 +431,38 @@ def test_legacy_calendar_approval_checks_scope_and_requires_invite_opt_in(env, i
     assert request.headers["authorization"] == "Bearer calendar-bound-fixture"
     event = json.loads(request.content)
     assert event.get("attendees", []) == ([{"email": payload["email"]}] if invite else [])
+
+
+
+@respx.mock
+def test_calendar_invitation_proof_rejects_changed_revision_and_expired_or_rejected_action(env, monkeypatch):
+    from voz import actions
+
+    client = account()
+    wid = activate(env)
+    start = datetime.now(UTC) + timedelta(days=1)
+    payload = {"provider": "calendar", "action": "meeting", "title": "Cita inicial", "email": "fixture@example.com",
+               "start": start.isoformat(), "end": (start + timedelta(minutes=30)).isoformat()}
+    with env() as db:
+        for identifier in ("changed", "expired", "discarded"):
+            db.add(Operation(id=identifier, kind="action", workspace_id=wid, status="approval",
+                             expires=int(time.time()) + 600, data=json.dumps(payload)))
+        db.commit()
+    base = "/api/v1/actions/"
+
+    def proof(identifier):
+        response = client.post(base + identifier + "/calendar-invitation", headers=headers(client), json={"invite": True})
+        assert response.is_success
+        return {"confirm": True, "calendarInvitationProof": response.json()["proof"]}
+
+    changed, expired, discarded = (proof(key) for key in ("changed", "expired", "discarded"))
+    with env() as db:
+        db.get(Operation, "changed").data = json.dumps({**payload, "title": "Cita revisada"})
+        db.commit()
+    client.delete(base + "discarded", headers=headers(client)).raise_for_status()
+    assert client.post(base + "changed/execute", headers=headers(client), json=changed).status_code == 409
+    assert client.post(base + "discarded/execute", headers=headers(client), json=discarded).status_code == 409
+    clock = time.time
+    monkeypatch.setattr(actions.time, "time", lambda: clock() + 121)
+    assert client.post(base + "expired/execute", headers=headers(client), json=expired).status_code == 409
+    assert not respx.calls

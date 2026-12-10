@@ -477,7 +477,17 @@ function disconnectCatalogAccount(id: string) {
   }, 'Acceso de VOZ retirado. Puedes revocarlo también desde el proveedor.');
 }
 
-async function approve(id: string) { await api('actions/' + encodeURIComponent(id) + '/execute', { body: { confirm: true, calendarInvite: !!calendarInvitation.value[id] } }); await loadActions(); }
+async function approve(id: string) {
+  const endpoint = 'actions/' + encodeURIComponent(id);
+  if (calendarInvitation.value[id]) {
+    const { proof } = await api<{proof: string}>(endpoint + '/calendar-invitation', { body: { invite: true } });
+    await api(endpoint + '/execute', { body: { confirm: true, calendarInvitationProof: proof } });
+  } else {
+    await api(endpoint + '/execute', { body: { confirm: true, calendarInvite: false } });
+  }
+  delete calendarInvitation.value[id];
+  await loadActions();
+}
 async function reject(id: string) { await api('actions/' + encodeURIComponent(id), { method: 'DELETE' }); await loadActions(); }
 async function refreshCalls() { calls.value = (await api<{ calls: Call[] }>('calls')).calls; }
 async function refreshLeads() { leads.value = (await api<{ leads: Lead[] }>('leads')).leads; }

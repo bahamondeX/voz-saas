@@ -108,7 +108,7 @@ def rows():
         ("google-calendar", "Calendar Ajustes", "configure-capabilities", "Conexión exacta del workspace",
          "Disponibilidad y propuesta de cita se muestran según scopes efectivos; publicación separada"),
         ("google-calendar", "Calendar Ajustes", "approve-event", "Solicitud vigente del propietario; calendario autorizado",
-         "Revalida escritura; invitación mediante consentimiento explícito"),
+         "Revalida escritura; invitación con comprobante de elección explícita ligado a solicitud y revisión"),
         ("google-calendar", "Voz en Preview", preview.TOOL, "Calendario vinculado, intervalo RFC3339",
          "Solo lectura; permiso de disponibilidad"),
         ("outlook-calendar", "Graph comercial", "list-calendars", "/me/calendars; id, name, canEdit",

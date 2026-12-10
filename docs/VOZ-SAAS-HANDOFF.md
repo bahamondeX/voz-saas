@@ -533,3 +533,13 @@ scripts/check-studio-postgres.sh --tb=short tests/test_studio.py \
 ```
 
 La candidata requiere revisión coordinada de API y frontend para que la casilla y la acción de aprobación se publiquen juntas. El frontend anterior puede enviar `calendarInvite: true` sin una elección separada. No hay migración ni flag nuevo. Staging e imagen siguen pendientes. Siguiente corte: validar la nota de Notion conectado desde Ajustes, con digest y vencimiento en una revisión visible, y probar que una renovación o revocación entre revisión y ejecución impide el PATCH. Mantener el contrato de notas ya existente y usar transporte interceptado.
+
+## Compatibilidad de publicación · invitación de Google Calendar
+
+Base `0311c7e`. El envío requiere un comprobante sellado de elección positiva emitido desde la solicitud en Ajustes, ligado a actor, workspace, acción, digest de revisión, calendario y vencimiento. Emitirlo no consulta Google. La ejecución revalida permisos y vigencia. Una solicitud cancelada, cambiada o caducada y cualquier comprobante faltante o incompatible bloquean el envío. La aprobación se registra una sola vez mediante el cambio condicional de estado y revisión.
+
+- **API nueva con frontend antiguo.** El `calendarInvite: true` sin comprobante recibe 409 con instrucción para volver a Ajustes. La aprobación sin invitación sigue funcionando, incluido el checkbox antiguo de «Reservar sin invitar».
+- **API nueva con frontend nuevo.** La casilla empieza desmarcada. Al marcarla y aprobar, el cliente solicita el comprobante y lo presenta al ejecutar. El día y destinatario quedan ligados a la revisión aprobada.
+- **Frontend nuevo con API anterior inmediata (`0311c7e`).** La casilla desmarcada envía el mismo `false`. El intento positivo se detiene si falta la ruta de comprobante. El cliente nuevo nunca manda `calendarInvite: true` como fallback. Para despliegue gradual, actualizar primero toda la API que recibe aprobaciones y después el frontend. No dejar réplicas antiguas detrás del mismo balanceador mientras clientes antiguos puedan pedir invitaciones con su valor por defecto.
+
+Aceptación local: 20 pruebas de PostgreSQL, incluidos Chromium móvil/escritorio, Calendar, Gmail legado, degradación de scope, expiración, cancelación, revisión cambiada y rechazo del cliente antiguo. El transporte estuvo interceptado. Typecheck y generación estática aprobados. Sin migraciones, OAuth real ni lanzamiento.

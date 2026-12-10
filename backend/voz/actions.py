@@ -13,6 +13,7 @@ from typing import Literal
 from urllib.parse import quote
 from uuid import NAMESPACE_URL, uuid5
 
+from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field, StrictBool, ValidationError, model_validator
 from sqlalchemy import select, update
@@ -278,6 +279,56 @@ def list_actions(user=Depends(current_user), db: DB = Depends(get_db)):
 class Approval(BaseModel):
     confirm: bool = False
     calendarInvite: StrictBool | None = None
+    calendarInvitationProof: str | None = Field(default=None, max_length=2500)
+
+
+class InvitationChoice(BaseModel):
+    invite: StrictBool
+
+
+INVITATION_REVIEW_REQUIRED = "Para invitar, vuelve a abrir Ajustes y confirma la invitación en el formulario actualizado."
+
+
+def invitation_binding(op, user, target):
+    return {"purpose": "calendar-invitation-v1", "operation": op.id, "actor": user.id,
+            "workspace": op.workspace_id, "revision": digest(op.data), "calendar": target}
+
+
+@router.post("/api/v1/actions/{action_id}/calendar-invitation")
+def calendar_invitation(action_id: str, body: InvitationChoice, user=Depends(current_user), db: DB = Depends(get_db)):
+    w = workspace_for(db, user)
+    op = db.get(Operation, action_id)
+    if not op or op.workspace_id != w.id or op.kind != "action":
+        raise HTTPException(404, "Solicitud no encontrada.")
+    if not body.invite or settings().restricted_calendar or op.status != "approval" or op.expires <= time.time():
+        raise HTTPException(409, INVITATION_REVIEW_REQUIRED)
+    try:
+        action = Action.model_validate_json(op.data)
+    except ValidationError:
+        raise HTTPException(409, INVITATION_REVIEW_REQUIRED) from None
+    if action.action != "meeting" or action.provider != "calendar":
+        raise HTTPException(409, INVITATION_REVIEW_REQUIRED)
+    target = google_calendar_id(action.calendarId)
+    expires = min(op.expires, int(time.time()) + 120)
+    return {"proof": seal({**invitation_binding(op, user, target), "expires": expires})}
+
+
+def invited(body, op, user, action, target, kind):
+    if action.provider != "calendar" or action.action != "meeting":
+        return False
+    proof = getattr(body, "calendarInvitationProof", None)
+    if not proof and body.calendarInvite is not True:
+        return False
+    if not (proof and kind == "action" and body.calendarInvite is not False and not settings().restricted_calendar):
+        raise HTTPException(409, INVITATION_REVIEW_REQUIRED)
+    try:
+        data = unseal(proof)
+        binding = invitation_binding(op, user, target)
+        if all(data.get(key) == value for key, value in binding.items()) and data["expires"] > time.time():
+            return True
+    except (InvalidToken, AttributeError, KeyError, TypeError, ValueError):
+        pass
+    raise HTTPException(409, INVITATION_REVIEW_REQUIRED)
 
 
 @router.post("/api/v1/actions/{action_id}/execute")
@@ -311,6 +362,8 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
     ):
         raise HTTPException(403, "El destinatario de laboratorio debe estar confirmado.")
     target = calendar_target(a)
+    revision_data = op.data
+    send_invitation = invited(body, op, user, a, target, kind)
     token = await connection_token(db, w.id, a.provider,
                                    any_scope=GOOGLE_CALENDAR_WRITE if a.provider == "calendar" else None)
     if a.action == "meeting" and not (await availability(db, w, a))["available"]:
@@ -325,10 +378,13 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
                             MeetingClaim.ends > starts).limit(1))
         if overlap:
             raise HTTPException(409, "Ya hay una reserva confirmada o en revisión para ese horario.")
+        if send_invitation:
+            invited(body, op, user, a, target, kind)
         db.add(MeetingClaim(action_id=op.id, workspace_id=w.id, provider=a.provider, starts=starts, ends=ends))
     changed = db.execute(
         update(Operation)
-        .where(Operation.id == op.id, Operation.status == "approval")
+        .where(Operation.id == op.id, Operation.status == "approval", Operation.data == revision_data,
+               Operation.expires > time.time())
         .values(status="executing")
     ).rowcount
     db.commit()
@@ -340,7 +396,7 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
             receipt = await remote(
                 "POST",
                 f"https://www.googleapis.com/calendar/v3/calendars/{quote(target, safe='')}/events?sendUpdates="
-                + ("all" if body.calendarInvite else "none"),
+                + ("all" if send_invitation else "none"),
                 headers=headers,
                 payload={
                     "id": hashlib.sha256(op.id.encode()).hexdigest(),
@@ -350,9 +406,9 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
                     "description": a.message,
                     "start": {"dateTime": a.start.isoformat()},
                     "end": {"dateTime": a.end.isoformat()},
-                    **({"attendees": [{"email": str(a.email)}]} if body.calendarInvite else {}),
+                    **({"attendees": [{"email": str(a.email)}]} if send_invitation else {}),
                     **({"visibility": "private", "reminders": {"useDefault": False, "overrides": []}}
-                       if settings().restricted_calendar and not body.calendarInvite else {}),
+                       if settings().restricted_calendar and not send_invitation else {}),
                 },
             )
         else:

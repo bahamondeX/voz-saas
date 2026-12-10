@@ -980,13 +980,21 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                     route.fulfill(status=200, json={"ok": True})
 
                 page.route("**/actions/fixture-calendar-approval/execute", observe_calendar_choice)
+
+                def invitation_choice(route):
+                    assert route.request.post_data_json == {"invite": True}
+                    route.fulfill(status=200, json={"proof": "reviewed-fixture"})
+
+                page.route("**/actions/fixture-calendar-approval/calendar-invitation", invitation_choice)
                 approve = card.get_by_role("button", name="Confirmar y ejecutar")
                 with page.expect_response(lambda response: response.url.endswith("fixture-calendar-approval/execute")):
                     approve.press("Enter")
                 invite.check()
                 with page.expect_response(lambda response: response.url.endswith("fixture-calendar-approval/execute")):
                     approve.press("Enter")
-                assert requests == [{"confirm": True, "calendarInvite": False}, {"confirm": True, "calendarInvite": True}]
+                assert requests == [
+                    {"confirm": True, "calendarInvite": False}, {"confirm": True, "calendarInvitationProof": "reviewed-fixture"},
+                ]
                 page.unroute("**/actions/fixture-calendar-approval/execute", observe_calendar_choice)
             monkeypatch.setattr(settings(), "studio_workspace_lab", True)
             page.reload()
