@@ -107,6 +107,30 @@ Se verificó una respuesta perdida después del commit, dos sesiones auténticam
 (cd backend && "$PY_VOZ" -m pytest -q tests/test_studio_drive_fixture.py -k receipt)
 ```
 
+### Quinto corte de la ventana 2 · Notion de laboratorio
+
+| Commit | Entrega |
+| --- | --- |
+| `b26e4b0` | Búsqueda acotada, paginación y lectura explícita de páginas o hijos con grants separados. |
+| `fb9961c` | Selección, lectura de bloques citados y navegación de hijos en Composer. |
+| `30243c0` | Propuesta local de subpágina con revisión del padre exacto y creación deshabilitada. |
+
+El panel **Páginas Notion de laboratorio** usa `STUDIO_NOTION_FIXTURE`, apagada por defecto y limitada a desarrollo. `STUDIO_NOTION_FIXTURE_GRANTS` vincula cada espacio de prueba con páginas sintéticas. El runner configura ambos en memoria. Cada grant tiene una revisión y permisos separados para metadatos, lectura, hijos y propuesta local. La autorización se resuelve por actor y espacio antes del ranking por título. El cursor queda ligado a ese conjunto, su contexto y revisiones. Una página que solo tiene metadatos se puede distinguir por su contexto, sin permitir abrirla.
+
+La lectura exige elegir la página y luego abrirla de forma explícita. Devuelve hasta dos fragmentos de texto con IDs de bloque. El panel renderiza las etiquetas y órdenes como texto literal. Un padre solo enumera hijos incluidos expresamente en su grant y con su propio grant. El cursor de hijos pertenece al padre exacto y la lectura posterior revalida también esa relación.
+
+En escritorio, Taller sur tiene autorización separada para preparar un título y hasta 400 caracteres de contenido mínimo. La revisión muestra el título, contexto y revisión del padre exacto y una huella vinculada a actor, espacio, grant y contenido propuesto. **Crear subpágina** queda deshabilitado y no existe una ruta para ejecutar la propuesta. En móvil, la demo conserva lectura sin permiso de propuesta.
+
+[Lectura móvil](evidence/studio/window-2/notion-pagina-390.png) · [Lectura y subpáginas en escritorio](evidence/studio/window-2/notion-pagina-1280.png) · [Propuesta sin crear](evidence/studio/window-2/notion-subpagina-propuesta.png)
+
+Pasaron 51 pruebas focalizadas con SQLite y 26 con PostgreSQL desechable (Notion, Calendar y ManageEngine). También pasaron los dos recorridos Chromium (390 y 1280 px), el chequeo de tipos y la generación de Nuxt, cuatro pruebas de locales, tema y marca, y Ruff.
+
+El mismo runner Chromium de la demo anterior comprueba los dos tamaños con teclado, foco, movimiento reducido, timeout y reintento, homónimos, páginas de solo metadatos, hijo no autorizado y revocación entre selección y apertura. Las pruebas de API añaden separación de espacios, cursores cruzados, cambios de revisión, límite de bloques y ausencia de una ruta de escritura. No se consultó Notion personal ni un proveedor real. Tampoco se verificó OAuth, permisos o paginación de la API real de Notion. Twilio se conserva como único proveedor de telefonía.
+
+```sh
+(cd backend && "$PY_VOZ" -m pytest -q tests/test_studio_notion_fixture.py tests/test_studio_drive_fixture.py tests/test_studio_calendar_fixture.py tests/test_studio_onboarding.py tests/test_studio.py tests/test_servicedesk.py)
+```
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
@@ -273,4 +297,4 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Siguiente prompt
 
-> Siguiente hito propuesto. Implementa la lectura de una sola página Notion ficticia, elegida explícitamente y ligada a actor, workspace y revisión. Muestra título mínimo y fragmentos con referencia al bloque autorizado. Traspasa las pruebas de revocación y de ticket ajeno de Drive, trata el texto de bloque como datos y conserva la bandera apagada. Mantén fuera del corte la búsqueda global, propiedades de base de datos, mutaciones y cuentas reales.
+> Siguiente hito pequeño. Agrega paginación de bloques al lector de Notion ya autorizado. Liga cada cursor al actor, espacio, página y revisión, y vuelve a comprobar el grant antes de cada página. Conserva fragmentos como texto literal y demuestra que revocar el permiso entre páginas impide seguir leyendo. Usa fixtures y deja la propuesta de subpágina sin ejecutar.
