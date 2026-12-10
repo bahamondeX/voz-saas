@@ -187,6 +187,21 @@ node --test frontend/tests/studio-preferences.test.mjs
 
 Pasaron 39 pruebas focalizadas de API e inventario y 2 recorridos Chromium sobre PostgreSQL desechable. También pasaron Nuxt typecheck y generate, cuatro pruebas de locales/tema/marca y Ruff. Los dos tamaños de Chromium prueban selección por teclado, foco al revisar y al terminar, cancelación, creación con pérdida de acuse y un solo POST, y ausencia de controles con el flag apagado. Móvil confirma un bloque y comprueba una revocación. Escritorio confirma un título y comprueba que una edición adelantada impide confirmar una revisión obsoleta. Sin staging ni proveedor real. [Candidata y checklist](VOZ-CONNECTOR-RELEASE.md) · [Siguiente contrato, Zendesk](VOZ-ZENDESK-FIXTURE-CONTRACT.md)
 
+## Tercer tramo de escritura · Zendesk
+
+Base `2bbdf21`, implementación y navegador en `40d29b2`. El [contrato Zendesk](VOZ-ZENDESK-FIXTURE-CONTRACT.md) enlaza las operaciones oficiales y delimita la copia local. El [inventario](VOZ-CONNECTOR-INVENTORY.md) suma seis entradas por ruta de fixture y anota evidencia independiente en búsqueda, elección, revisión, confirmación, cancelación y recibo.
+
+El Composer busca por referencia o asunto y devuelve hasta tres tickets después de filtrar por workspace, actor y cuenta ficticia. El usuario elige el ticket y revisa la nota con visibilidad privada fija, destino exacto y revisión. El servidor construye `public=false` y rechaza una propiedad de visibilidad en cualquier cuerpo del cliente. La nota y el recibo se guardan atómicamente en la copia de PostgreSQL. Ambas banderas siguen apagadas. La confirmación no puede cambiar visibilidad, destinatarios, adjuntos ni campos del ticket.
+
+Pasaron **45 pruebas sobre PostgreSQL desechable**, incluidas 4 de Zendesk y 2 recorridos Chromium. Escritorio ejercitó resultados homónimos, ticket de solo lectura, foco, confirmación privada, pérdida de acuse y recuperación por GET con un solo POST. Móvil verificó que Zendesk queda ausente cuando la bandera está apagada. Cancelación, concurrencia, separación de espacios, revocación y rollback antes de commit se probaron por API. Pasaron typecheck y generación acotada de Nuxt, cuatro pruebas de frontend y Ruff.
+
+```sh
+# Reusar las variables del primer tramo y Chromium local con frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_zendesk_fixture.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+```
+
+Pendientes de validación real: scopes y rol efectivos, concurrencia con `safe_update`, respuesta 429 y disparadores que puedan notificar en un tenant. Tampoco se verificó una escritura en el navegador móvil con el fixture encendido. La demo no usó credenciales, servicios externos ni datos reales. Twilio queda intacto. El próximo microcorte propuesto es [una nota de CRM ligada a un contacto HubSpot seleccionado](VOZ-HUBSPOT-NOTE-CONTRACT.md).
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |

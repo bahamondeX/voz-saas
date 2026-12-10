@@ -16,6 +16,7 @@ from . import (
     studio_drive_fixture,
     studio_notion_fixture,
     studio_notion_mutations,
+    studio_zendesk_fixture,
 )
 
 GOOGLE = dict(zip(
@@ -125,6 +126,7 @@ def rows():
         ("google-drive", studio_drive_fixture.router),
         ("notion", studio_notion_fixture.router),
         ("notion", studio_notion_mutations.router),
+        ("zendesk", studio_zendesk_fixture.router),
     ):
         for route in router.routes:
             suffix = route.path.removeprefix(router.prefix)
@@ -165,6 +167,10 @@ def gate(row):
         if "/mutations/" in operation:
             return "STUDIO_NOTION_FIXTURE + STUDIO_NOTION_FIXTURE_WRITE y permiso"
         return "STUDIO_NOTION_FIXTURE"
+    if connector == "zendesk":
+        if operation.endswith(("/review", "/confirm")):
+            return "STUDIO_ZENDESK_FIXTURE + STUDIO_ZENDESK_FIXTURE_NOTE y permiso"
+        return "STUDIO_ZENDESK_FIXTURE y permiso del actor"
     if connector == "google-calendar":
         return "STUDIO_CALENDAR_FIXTURE"
     if "fixture-confirm" in operation or "fixture-receipts" in operation:
@@ -174,6 +180,10 @@ def gate(row):
 
 def evidence(row):
     connector, surface, operation, *_ = row
+    if connector == "zendesk" and surface == "Fixture Composer":
+        if operation.endswith("/cancel"):
+            return "API PostgreSQL desechable; cancelación sin efecto"
+        return "API PostgreSQL; Composer Chromium (escritorio)"
     if connector != "notion":
         return "Consultar suites y recibos del conector"
     if surface == "Fixture Composer":
