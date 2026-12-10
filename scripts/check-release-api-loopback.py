@@ -1,4 +1,4 @@
-"""Smoke the candidate API process against disposable PostgreSQL, without a container."""
+"""Smoke the candidate API and optional local Worker against disposable PostgreSQL."""
 
 import json
 import os
@@ -64,7 +64,13 @@ def main():
                      if field.annotation is bool and name.startswith("studio_") and "fixture" in name]
     assert (version == "baseline" or fixture_flags) and all(not getattr(config, flag) for flag in fixture_flags)
     config.encryption_key = Fernet.generate_key().decode()
-    proxy = config.proxy_secret = uuid4().hex
+    worker = os.getenv("RELEASE_PROBE_VIA_WORKER") == "1"
+    if worker:
+        assert config.app_url == "https://voz-smoke.invalid"
+        assert len(config.proxy_secret) >= 32
+    else:
+        config.proxy_secret = uuid4().hex
+    proxy = config.proxy_secret
     email = f"release-{uuid4().hex}@example.com"
     password = fixture_password(email)
     with SessionLocal() as db:
@@ -144,7 +150,7 @@ def main():
     actions.remote = mock_calendar
 
     listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
+    listener.bind(("127.0.0.1", 8192 if worker else 0))
     url = f"http://127.0.0.1:{listener.getsockname()[1]}"
     server = uvicorn.Server(uvicorn.Config(app, access_log=False, proxy_headers=False, log_level="warning"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
@@ -155,10 +161,15 @@ def main():
                 break
             time.sleep(0.02)
         assert server.started
-        with httpx.Client(base_url=url, trust_env=False, timeout=5) as client:
-            assert client.get("/health").json() == {"ok": True, "service": "voz-api"}
-            assert client.get("/api/v1/state").status_code == 403
-            client.headers.update({"x-voz-proxy-secret": proxy, "Origin": config.app_url})
+        with httpx.Client(base_url=url, trust_env=False, timeout=5) as direct:
+            assert direct.get("/health").json() == {"ok": True, "service": "voz-api"}
+            assert direct.get("/api/v1/state").status_code == 403
+        with httpx.Client(base_url="http://127.0.0.1:8191" if worker else url, trust_env=False, timeout=5) as client:
+            if worker:
+                panel = client.get("/panel")
+                assert panel.is_success and panel.headers["x-robots-tag"] == "noindex, nofollow"
+                assert "_nuxt/" in panel.text and len(panel.content) > 100
+            client.headers.update({"x-voz-proxy-secret": "caller-override" if worker else proxy, "Origin": config.app_url})
             assert client.get("/api/v1/auth/me").status_code == 401
             # Forward the secure session cookie to the loopback as the trusted edge would.
             sign_in(client, email)
