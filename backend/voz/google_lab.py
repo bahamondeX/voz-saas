@@ -484,6 +484,31 @@ async def check_file(file_id, kind, folder, headers):
         raise HTTPException(403, "Cambió la carpeta, el tipo o la privacidad del recurso.")
 
 
+def slide_objects(key):
+    suffix = hashlib.sha256(key.encode()).hexdigest()[:32]
+    return "slide_" + suffix, "text_" + suffix
+
+
+def slide_content(data):
+    return data["case"] + " · " + data["draft"]["service"] + "\n" + data["change"].split("\n", 1)[1]
+
+
+async def verify_slide(data, key, headers):
+    slide_id, box_id = slide_objects(key)
+    target = data["target"]
+    page = await remote("GET", f"https://slides.googleapis.com/v1/presentations/{target}/pages/{slide_id}",
+                        headers=headers)
+    elements = [item for item in page.get("pageElements", []) if item.get("objectId") == box_id]
+    if page.get("objectId") != slide_id or len(elements) != 1:
+        raise ValueError("La relectura no identificó la diapositiva y el cuadro exactos")
+    runs = elements[0].get("shape", {}).get("text", {}).get("textElements", [])
+    text = "".join(run.get("textRun", {}).get("content", "") for run in runs)
+    expected = slide_content(data)
+    if text not in (expected, expected + "\n"):
+        raise ValueError("La relectura no confirmó el texto de la diapositiva")
+    return slide_id
+
+
 async def real(db, wid, data, key):
     tool, pins, draft = data["tool"], data["pins"], data["draft"]
     target = data["target"]
@@ -537,6 +562,7 @@ async def real(db, wid, data, key):
         any_scope={
             "mail_thread": {PREFIX + "gmail.readonly"},
             "mail_reply": {PREFIX + tool_scope(tool)},
+            "slide": {PREFIX + "drive.file"},
         }.get(tool),
     )
     headers = {"Authorization": "Bearer " + token}
@@ -666,8 +692,7 @@ async def real(db, wid, data, key):
         ]
         endpoint = "https://sheets.googleapis.com/v4/spreadsheets/" + target + ":batchUpdate"
     else:
-        suffix = hashlib.sha256(key.encode()).hexdigest()[:32]
-        slide_id, box_id = "slide_" + suffix, "text_" + suffix
+        slide_id, box_id = slide_objects(key)
         requests = [
             {"createSlide": {"objectId": slide_id}},
             {
@@ -690,23 +715,15 @@ async def real(db, wid, data, key):
                     },
                 }
             },
-            {"insertText": {"objectId": box_id, "text": title + "\n" + data["change"].split("\n", 1)[1]}},
+            {"insertText": {"objectId": box_id, "text": slide_content(data)}},
         ]
         presentation = "https://slides.googleapis.com/v1/presentations/" + target
         endpoint = presentation + ":batchUpdate"
-        slide_text = requests[-1]["insertText"]["text"]
     receipt = await remote("POST", endpoint, headers=headers, payload={"requests": requests})
     if len(receipt.get("replies", [])) != len(requests):
         raise ValueError("Acuse incompleto")
     if tool == "slide":
-        page = await remote("GET", f"{presentation}/pages/{slide_id}", headers=headers)
-        for element in page.get("pageElements", []):
-            if element.get("objectId") == box_id:
-                runs = element.get("shape", {}).get("text", {}).get("textElements", [])
-                text = "".join(run.get("textRun", {}).get("content", "") for run in runs)
-                if text.rstrip("\n") == slide_text:
-                    return "Diapositiva y texto verificados · " + slide_id
-        raise ValueError("La relectura no confirmó el texto de la diapositiva")
+        return "Diapositiva y texto verificados · " + await verify_slide(data, key, headers)
     return data["change"] + " · " + target
 
 
@@ -823,6 +840,8 @@ async def execute(
             data["mcpRoutingHeaders"] = True
         if data["tool"] == "create":
             data["driveOperation"] = hashlib.sha256(key.encode()).hexdigest()
+        elif data["tool"] == "slide":
+            data["slideOperation"] = slide_objects(key)[0]
         claimed = db.execute(
             update(Operation)
             .where(
@@ -943,16 +962,17 @@ async def reconcile_legacy_gmail(key: str, user=Depends(current_user), db: Sessi
 async def reconcile_document(
     key: str, user=Depends(current_user), db: Session = Depends(get_db), fixture=Depends(simulated_providers)
 ):
-    """Recover the existing file by reading Drive, including after a worker crash."""
+    """Recover an existing Drive file or Slides page by exact readback."""
     wid = lab_workspace(db, user, fixture).id
     row = db.get(Operation, key)
     if not row or row.workspace_id != wid or row.kind != "google-lab-run":
         raise HTTPException(404, "Propuesta desconocida.")
     data = json.loads(row.data)
-    if data["tool"] != "create" or data["mode"] != "real":
-        raise HTTPException(409, "La conciliación requiere una creación real de Drive.")
-    folder = destination(db, wid, "real", "create")
-    if folder != data["target"] or targets(wid, "real") != data["pins"]:
+    tool = data["tool"]
+    if tool not in {"create", "slide"} or data["mode"] != "real":
+        raise HTTPException(409, "La conciliación requiere una creación de Drive o Slides.")
+    target = destination(db, wid, "real", tool)
+    if target != data["target"] or targets(wid, "real") != data["pins"]:
         raise HTTPException(409, "Cambió el destino aprobado.")
     if row.status == "done":
         return {"id": key, "status": "done", **data}
@@ -960,6 +980,25 @@ async def reconcile_document(
         row.status == "review" or (row.status == "executing" and row.expires <= datetime.now(UTC).timestamp())
     ):
         raise HTTPException(409, "La operación todavía no está disponible para conciliación.")
+    if tool == "slide":
+        if data.get("slideOperation") != slide_objects(key)[0]:
+            raise HTTPException(409, "El intento no tiene una diapositiva verificable.")
+        token = await connection_token(db, wid, grant(db, wid, tool), any_scope={PREFIX + "drive.file"})
+        headers = {"Authorization": "Bearer " + token}
+        folder = data["pins"]["folder"]
+        await check_file(folder, "folder", folder, headers)
+        await check_file(target, "slides", folder, headers)
+        try:
+            page_id = await verify_slide(data, key, headers)
+        except (HTTPException, TypeError, ValueError) as exc:
+            raise HTTPException(409, "La diapositiva sigue en revisión. No se volvió a escribir.") from exc
+        data.update(reconciled=True, result="Diapositiva y texto verificados · " + page_id)
+        row.status = "done"
+        row.data = json.dumps(data)
+        db.commit()
+        return {"id": key, "status": "done", **data}
+
+    folder = target
     marker = hashlib.sha256(key.encode()).hexdigest()
     if data.get("driveOperation") != marker:
         raise HTTPException(409, "El intento anterior carece de identificador verificable en Drive.")

@@ -128,7 +128,7 @@ def test_google_requests_and_receipts(lab):
             assert request.url.path.endswith("/" + slide_id)
             return httpx.Response(
                 200,
-                json={"pageElements": [{
+                json={"objectId": slide_id, "pageElements": [{
                     "objectId": text["objectId"],
                     "shape": {"text": {"textElements": [{"textRun": {"content": text["text"] + "\n"}}]}},
                 }]},
@@ -876,3 +876,59 @@ def test_settings_google_append_requires_exact_review_and_never_replays(lab, env
             assert confirmed.status_code == run(client, proposal).status_code == 409
             assert review(client, state, tool).json()["status"] == "review"
         assert write.call_count == 1
+
+
+@pytest.mark.parametrize("observation", ["exact", "wrong-page", "wrong-text", "unknown"])
+def test_slides_settings_reconciles_exact_page_after_ambiguous_edit(lab, env, monkeypatch, observation):
+    owner, state = lab
+    foreign = account("outside-slides-reconciliation@example.com")
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        files(upstream)
+        root = "https://slides.googleapis.com/v1/presentations/slides"
+        write = upstream.post(root + ":batchUpdate").mock(side_effect=httpx.ReadTimeout("Fixture acknowledgement lost"))
+        assert review(owner, state, "slide", target="other").status_code == 403
+        pending = review(owner, state, "slide").json()
+        execute = BASE + "/" + pending["id"] + "/execute"
+        status = BASE + "/" + pending["id"] + "/reconcile"
+        assert owner.post(execute, headers=headers(owner), json={"confirm": False}).status_code == 422
+        assert owner.post(status, headers=headers(owner), json={}).status_code == 409
+        assert not upstream.calls
+        assert run(owner, pending).status_code == 409
+        batch = json.loads(write.calls.last.request.content)["requests"]
+        page_id = batch[0]["createSlide"]["objectId"]
+        box_id = batch[1]["createShape"]["objectId"]
+        text = batch[2]["insertText"]["text"]
+        assert batch[1]["createShape"]["elementProperties"]["pageObjectId"] == page_id
+        assert batch[2]["insertText"]["objectId"] == box_id and state["draft"]["case"] in text
+        page = upstream.get(root + "/pages/" + page_id).respond(
+            404 if observation == "unknown" else 200,
+            json={"objectId": "another" if observation == "wrong-page" else page_id, "pageElements": [{
+                "objectId": box_id, "shape": {"text": {"textElements": [{
+                    "textRun": {"content": text + ("\nExtra" if observation == "wrong-text" else "\n")},
+                }]}},
+            }]},
+        )
+        assert foreign.post(status, headers=headers(foreign), json={}).status_code == 404
+        with monkeypatch.context() as change:
+            change.setattr(settings(), "acceptance_google_slides", "other")
+            assert owner.post(status, headers=headers(owner), json={}).status_code == 409
+        with env() as db:
+            grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            old_token = grant.tokens
+            grant.tokens = seal({"access_token": "fixture", "scope": PREFIX + "calendar.freebusy"})
+            db.commit()
+        assert owner.post(status, headers=headers(owner), json={}).status_code == 403
+        assert not page.called
+        with env() as db:
+            db.scalar(select(Connection).where(Connection.provider == "calendar")).tokens = old_token
+            db.commit()
+        result = owner.post(status, headers=headers(owner), json={})
+        if observation == "exact":
+            assert result.json()["status"] == "done" and result.json()["reconciled"]
+            assert result.json()["result"].endswith(page_id)
+            assert owner.post(status, headers=headers(owner), json={}).json() == result.json()
+            assert run(owner, pending).json() == result.json()
+        else:
+            assert result.status_code == 409 and run(owner, pending).status_code == 409
+            assert review(owner, state, "slide").json()["status"] == "review"
+        assert page.call_count == write.call_count == 1

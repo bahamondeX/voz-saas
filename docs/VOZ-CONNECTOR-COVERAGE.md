@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 59 | 59 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 60 | 60 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 17 | 17 | 0 | 15 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -107,7 +107,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-sheets | configuration | read-row | lab | contract · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant, postgres · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant | Lab Google · read-row |
 | google-sheets | configuration | row | lab | contract · test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays, postgres · test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays | Lab Google · row |
 | google-slides | composer-assignment | approval | assignment |  | Asignación Composer · approval |
-| google-slides | configuration | slide | lab |  | Lab Google · slide |
+| google-slides | configuration | slide | lab | contract · test_google_lab.py::test_slides_settings_reconciles_exact_page_after_ambiguous_edit, postgres · test_google_lab.py::test_slides_settings_reconciles_exact_page_after_ambiguous_edit | Lab Google · slide |
 | google-tasks | composer-assignment | read | assignment |  | Asignación Composer · read |
 | google-tasks | configuration | tasks-read | lab | contract · test_google_lab.py::test_settings_tasks_uses_exact_list_and_minimal_result, postgres · test_google_lab.py::test_settings_tasks_uses_exact_list_and_minimal_result | Lab Google · tasks-read |
 | hubspot | composer | create-contact-note | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /hubspot/reviews/{operation}; Fixture Composer · POST /hubspot/review; Fixture Composer · POST /hubspot/reviews/{operation}/cancel; Fixture Composer · POST /hubspot/reviews/{operation}/confirm |

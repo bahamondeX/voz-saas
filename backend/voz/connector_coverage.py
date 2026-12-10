@@ -164,6 +164,9 @@ def witness(key, state):
     if key == ("commerce", "voice", "mail"):
         source = "test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
+    if key == ("google-slides", "configuration", "slide"):
+        source = "test_google_lab.py::test_slides_settings_reconciles_exact_page_after_ambiguous_edit"
+        found.update(contract=source, postgres=source)
     if key in {("google-docs", "configuration", "note"), ("google-sheets", "configuration", "row")}:
         source = "test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays"
         found.update(contract=source, postgres=source)

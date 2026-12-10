@@ -344,7 +344,7 @@ function labStatus(run: Run) {
           </dl>
           <button
             v-if="
-              proposal.tool === 'create' &&
+              ['create', 'slide'].includes(proposal.tool) &&
               proposal.mode === 'real' &&
               ['review', 'executing'].includes(proposal.status)
             "
@@ -352,7 +352,7 @@ function labStatus(run: Run) {
             :disabled="busy"
             @click="execute('reconcile')"
           >
-            Buscar documento de esta operación
+            {{ proposal.tool === "slide" ? "Buscar diapositiva de esta operación" : "Buscar documento de esta operación" }}
           </button>
           <button
             v-if="proposal.status === 'review' && proposal.mailTransport === 'gmail_mcp_draft'
