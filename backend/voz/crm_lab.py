@@ -23,7 +23,10 @@ from .security import current_user, digest
 router = APIRouter(prefix="/api/v1/studio/crm-lab")
 READ = "voz-crm-read"
 DRAFT = "voz-crm-draft"
-BOUND_CRM = {"Salesforce", "Pipedrive", "Intercom", "Freshdesk", "Asana", "Linear", "Airtable", "WooCommerce"}
+BOUND_CRM = {
+    "Salesforce", "Pipedrive", "Intercom", "Freshdesk", "Asana", "Linear",
+    "Airtable", "WooCommerce", "Calendly", "DocuSign", "Zoom",
+}
 CHANGES = {
     **{key: value for batch in CATALOG_BATCHES for key, value in batch.CHANGES.items()},
     "Salesforce": [

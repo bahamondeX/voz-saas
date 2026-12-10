@@ -15,7 +15,14 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from .actions import Action, Approval, availability, execute_reviewed_action, google_calendar_id
+from .actions import (
+    GOOGLE_CALENDAR_WRITE,
+    Action,
+    Approval,
+    availability,
+    execute_reviewed_action,
+    google_calendar_id,
+)
 from .auth import GOOGLE_IDENTITY_SCOPES, connection_token, workspace_lab_consent, workspace_lab_scopes
 from .config import settings
 from .db import Connection, Operation, User, Workspace, get_db
@@ -557,13 +564,14 @@ async def real(db, wid, data, key):
         if tool in MAIL_TOOLS and settings().acceptance_gmail_mcp_draft
         else None
     )
+    required_scope = GOOGLE_CALENDAR_WRITE if tool in MAINTENANCE | {"book"} else {
+        "mail_thread": {PREFIX + "gmail.readonly"},
+        "mail_reply": {PREFIX + tool_scope(tool)},
+        "slide": {PREFIX + "drive.file"},
+        "create": {PREFIX + "drive.file"},
+    }.get(tool)
     token = await connection_token(
-        db, wid, grant(db, wid, tool), exact_scopes=exact_scopes,
-        any_scope={
-            "mail_thread": {PREFIX + "gmail.readonly"},
-            "mail_reply": {PREFIX + tool_scope(tool)},
-            "slide": {PREFIX + "drive.file"},
-        }.get(tool),
+        db, wid, grant(db, wid, tool), exact_scopes=exact_scopes, any_scope=required_scope,
     )
     headers = {"Authorization": "Bearer " + token}
     if tool == "tasks-read":
@@ -1002,7 +1010,7 @@ async def reconcile_document(
     marker = hashlib.sha256(key.encode()).hexdigest()
     if data.get("driveOperation") != marker:
         raise HTTPException(409, "El intento anterior carece de identificador verificable en Drive.")
-    token = await connection_token(db, wid, grant(db, wid, "create"))
+    token = await connection_token(db, wid, grant(db, wid, "create"), any_scope={PREFIX + "drive.file"})
     headers = {"Authorization": "Bearer " + token}
     await check_file(folder, "folder", folder, headers)
     title = data["case"] + " · " + data["draft"]["service"]

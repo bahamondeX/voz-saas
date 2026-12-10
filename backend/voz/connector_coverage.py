@@ -139,6 +139,20 @@ def witness(key, state):
             and (operation == "read" or operation.startswith("prepare · "))):
         source = "test_crm_lab.py::test_scoped_provider_contract"
         found.update(contract=source, postgres=source)
+    if surface == "configuration" and connector == "calendly" and (operation == "read" or operation.startswith("prepare · ")):
+        source = "test_crm_lab.py::test_calendly_settings_reviews_only_pinned_event_and_grant_window"
+        found.update(contract=source, postgres=source)
+    if surface == "configuration" and connector in {"docusign", "zoom"} and (
+        operation == "read" or operation.startswith("prepare · ")
+    ):
+        source = "test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant"
+        found.update(contract=source, postgres=source)
+    if key == ("google-drive", "configuration", "create"):
+        source = "test_google_lab.py::test_drive_create_and_reconcile_use_effective_file_grant"
+        found.update(contract=source, postgres=source)
+    if key in {("google-calendar", "configuration", "create-event"), ("google-calendar", "configuration", "cleanup")}:
+        source = "test_google_lab_calendar.py::test_reviewed_private_booking_cleanup_keeps_claim_until_confirmed"
+        found.update(contract=source, postgres=source)
     if surface == "configuration" and connector == "woocommerce" and (operation == "read" or operation.startswith("prepare · ")):
         source = "test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku"
         found.update(contract=source, postgres=source)

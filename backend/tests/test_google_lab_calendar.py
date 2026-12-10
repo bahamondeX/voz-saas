@@ -2,13 +2,16 @@
 import json
 from datetime import datetime, timedelta
 
+import httpx
+import pytest
 import respx
 from sqlalchemy import select
 from test_google_lab import BASE, lab, review, run  # noqa: F401
 from test_platform import account, env, headers  # noqa: F401
 
 from voz.config import settings
-from voz.db import MeetingClaim, Operation
+from voz.db import Connection, MeetingClaim, Operation
+from voz.security import seal
 
 
 def create_booking(mock, c, state):
@@ -119,3 +122,44 @@ def test_reschedule_precondition_conflict_disallows_second_patch(lab):
         assert patch.call_count == 1
         assert patch.calls.last.request.headers["If-Match"] == '"before"'
         assert patch.calls.last.request.url.params["sendUpdates"] == "none"
+
+
+@pytest.mark.parametrize("lose_acknowledgement", [False, True])
+def test_reviewed_private_booking_cleanup_keeps_claim_until_confirmed(lab, env, lose_acknowledgement):
+    c, state = lab
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        state, event, target, _ = create_booking(upstream, c, state)
+        read = upstream.get(target).respond(json=event)
+        delete = upstream.delete(target).respond(204)
+        if lose_acknowledgement:
+            delete.side_effect = httpx.ReadTimeout("Fixture deletion acknowledgement lost")
+        insertion = next(call.request for call in upstream.calls if call.request.url.path.endswith("/events"))
+        booked = json.loads(insertion.content)
+        assert insertion.url.params["sendUpdates"] == "none"
+        assert booked["visibility"] == "private" and "attendees" not in booked
+        assert booked["id"] == booked["extendedProperties"]["private"]["vozLabBooking"]
+        pending = review(c, state, "cleanup").json()
+        assert pending["calendarSource"]["eventId"] == booked["id"]
+        assert c.post(f"{BASE}/{pending['id']}/execute", headers=headers(c), json={"confirm": False}).status_code == 422
+        with env() as db:
+            connection = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            original = connection.tokens
+            connection.tokens = seal({"access_token": "fixture", "scope": "https://www.googleapis.com/auth/calendar.readonly"})
+            db.commit()
+        assert run(c, pending).status_code == 403 and not read.called and not delete.called
+        with env() as db:
+            db.scalar(select(Connection).where(Connection.provider == "calendar")).tokens = original
+            db.commit()
+        pending = review(c, state, "cleanup").json()
+        first = run(c, pending)
+        retry = run(c, pending)
+        if lose_acknowledgement:
+            assert first.status_code == retry.status_code == 409
+            assert review(c, state, "cleanup").json()["status"] == "review"
+        else:
+            assert first.json()["status"] == "done" and retry.json() == first.json()
+        assert read.call_count == delete.call_count == 1
+        assert delete.calls.last.request.headers["If-Match"] == event["etag"]
+        assert delete.calls.last.request.url.params["sendUpdates"] == "none"
+        with env() as db:
+            assert len(list(db.scalars(select(MeetingClaim)))) == (1 if lose_acknowledgement else 0)

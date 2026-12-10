@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 60 | 60 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 70 | 70 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 19 | 19 | 0 | 17 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -34,9 +34,9 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | asana | configuration | read | lab | contract · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource, postgres · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource | Lab CRM · read |
 | calendly | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | calendly | composer-assignment | read | assignment |  | Asignación Composer · read |
-| calendly | configuration | prepare · Cita del caso · Ofrecer la reprogramación como alternativa a la reserva | lab |  | Lab CRM · prepare |
-| calendly | configuration | prepare · Horario del tipo de evento consultado · Proponer una reserva en el horario disponible | lab |  | Lab CRM · prepare |
-| calendly | configuration | read | lab |  | Lab CRM · read |
+| calendly | configuration | prepare · Cita del caso · Ofrecer la reprogramación como alternativa a la reserva | lab | contract · test_crm_lab.py::test_calendly_settings_reviews_only_pinned_event_and_grant_window, postgres · test_crm_lab.py::test_calendly_settings_reviews_only_pinned_event_and_grant_window | Lab CRM · prepare |
+| calendly | configuration | prepare · Horario del tipo de evento consultado · Proponer una reserva en el horario disponible | lab | contract · test_crm_lab.py::test_calendly_settings_reviews_only_pinned_event_and_grant_window, postgres · test_crm_lab.py::test_calendly_settings_reviews_only_pinned_event_and_grant_window | Lab CRM · prepare |
+| calendly | configuration | read | lab | contract · test_crm_lab.py::test_calendly_settings_reviews_only_pinned_event_and_grant_window, postgres · test_crm_lab.py::test_calendly_settings_reviews_only_pinned_event_and_grant_window | Lab CRM · read |
 | commerce | voice | availability | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · availability |
 | commerce | voice | contact_create | registered | contract · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, postgres · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, synthetic-voice · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked | Voz comercial · contact_create |
 | commerce | voice | contact_find | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · contact_find |
@@ -49,8 +49,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | commerce | voice | quote | registered |  | Voz comercial · quote |
 | commerce | voice | status | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock], postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock], synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock] | Voz comercial · status |
 | commerce | voice | stock | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · stock |
-| docusign | configuration | prepare · Plantilla del caso · Preparar el sobre de revisión con la plantilla consultada. Destinatarios pendientes de aprobación | lab |  | Lab CRM · prepare |
-| docusign | configuration | read | lab |  | Lab CRM · read |
+| docusign | configuration | prepare · Plantilla del caso · Preparar el sobre de revisión con la plantilla consultada. Destinatarios pendientes de aprobación | lab | contract · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant, postgres · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant | Lab CRM · prepare |
+| docusign | configuration | read | lab | contract · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant, postgres · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant | Lab CRM · read |
 | excel | configuration | create-lead-row | registered |  | Graph comercial · create-lead-row |
 | excel | configuration | list-tables-columns | registered | contract · test_commerce.py::test_settings_resource_pagination_preserves_collection y test_settings_excel_columns_reads_exact_header_only, postgres · test_commerce.py::test_settings_resource_pagination_preserves_collection y test_settings_excel_columns_reads_exact_header_only | Graph comercial · list-tables-columns |
 | freshdesk | composer-assignment | approval | assignment |  | Asignación Composer · approval |
@@ -80,9 +80,9 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-calendar | composer-assignment | reschedule | assignment |  | Asignación Composer · reschedule |
 | google-calendar | configuration | approve-event | registered | contract · test_studio.py, postgres · test_studio.py, browser · scripts/check-studio-onboarding.py | Calendar Ajustes · approve-event |
 | google-calendar | configuration | availability | lab | contract · test_google_lab.py::test_calendar_settings_reviews_exact_window_without_publishing, postgres · test_google_lab.py::test_calendar_settings_reviews_exact_window_without_publishing | Lab Google · availability |
-| google-calendar | configuration | cleanup | lab |  | Lab Google · cleanup |
+| google-calendar | configuration | cleanup | lab | contract · test_google_lab_calendar.py::test_reviewed_private_booking_cleanup_keeps_claim_until_confirmed, postgres · test_google_lab_calendar.py::test_reviewed_private_booking_cleanup_keeps_claim_until_confirmed | Lab Google · cleanup |
 | google-calendar | configuration | configure-capabilities | registered | contract · test_studio.py, postgres · test_studio.py | Calendar Ajustes · configure-capabilities |
-| google-calendar | configuration | create-event | lab |  | Lab Google · book |
+| google-calendar | configuration | create-event | lab | contract · test_google_lab_calendar.py::test_reviewed_private_booking_cleanup_keeps_claim_until_confirmed, postgres · test_google_lab_calendar.py::test_reviewed_private_booking_cleanup_keeps_claim_until_confirmed | Lab Google · book |
 | google-calendar | configuration | reschedule-event | lab | contract · test_google_lab_calendar.py, postgres · test_google_lab_calendar.py, browser · scripts/check-studio-onboarding.py | Lab Google · reschedule |
 | google-calendar | voice | availability | registered | contract · test_preview_budget.py, postgres · test_preview_budget.py, synthetic-voice · test_preview_budget.py | Voz /request · availability; Voz en Preview · consultar_disponibilidad |
 | google-calendar | voice | meeting | registered | contract · test_studio.py, postgres · test_studio.py | Voz /request · meeting |
@@ -96,7 +96,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-drive | composer | search | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /drive/choose; Fixture Composer · POST /drive/search |
 | google-drive | composer | select-files | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /drive/picker; Fixture Composer · GET /drive/state; Fixture Composer · POST /drive/connect; Fixture Composer · PUT /drive/selection |
 | google-drive | composer-assignment | read | assignment |  | Asignación Composer · read |
-| google-drive | configuration | create | lab |  | Lab Google · create |
+| google-drive | configuration | create | lab | contract · test_google_lab.py::test_drive_create_and_reconcile_use_effective_file_grant, postgres · test_google_lab.py::test_drive_create_and_reconcile_use_effective_file_grant | Lab Google · create |
 | google-drive | configuration | find | lab | contract · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant, postgres · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant | Lab Google · find |
 | google-meet | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | google-meet | configuration | meet-create | lab |  | Lab Google · meet-create |
@@ -200,5 +200,5 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | zendesk | voice | append-internal-note | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
 | zoom | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | zoom | composer-assignment | read | assignment |  | Asignación Composer · read |
-| zoom | configuration | prepare · Reunión del caso · Proponer una reunión de seguimiento de 15 minutos y solicitar su enlace al aprobar | lab |  | Lab CRM · prepare |
-| zoom | configuration | read | lab |  | Lab CRM · read |
+| zoom | configuration | prepare · Reunión del caso · Proponer una reunión de seguimiento de 15 minutos y solicitar su enlace al aprobar | lab | contract · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant, postgres · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant | Lab CRM · prepare |
+| zoom | configuration | read | lab | contract · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant, postgres · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant | Lab CRM · read |

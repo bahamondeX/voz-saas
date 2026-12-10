@@ -483,3 +483,96 @@ def test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku(env, d
         if drift == "scope":
             assert read(owner, "WooCommerce", "sandbox").json()["status"] == "blocked"
         assert order.call_count == product.call_count == 1
+
+
+def test_calendly_settings_reviews_only_pinned_event_and_grant_window(env):
+    owner, outsider = account(), account("outside-calendly-review@example.com")
+    config = setup_lab(owner)
+    event, kind = str(UUID(int=31)), str(UUID(int=32))
+    root = "https://api.calendly.com"
+    event_uri, kind_uri = f"{root}/scheduled_events/{event}", f"{root}/event_types/{kind}"
+    config["calendly"] = {"event": event, "event_type": kind, "token": "calendly-fixture",
+                          "scopes": ["scheduled_events:read", "event_types:read"], "start": "2026-12-11T09:00:00-05:00"}
+    settings().acceptance_crm_json = SecretStr(json.dumps(config))
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        upstream.get(kind_uri).respond(json={"resource": {"uri": kind_uri, "name": REF, "secret": True}})
+        upstream.get(event_uri).respond(json={"resource": {
+            "uri": event_uri, "name": REF, "status": "active", "event_type": kind_uri,
+            "start_time": "2026-12-11T14:00:00Z", "invitees": ["private-fixture"],
+        }})
+        slots = upstream.get(root + "/event_type_available_times").respond(json={
+            "collection": [{"status": "available", "start_time": "2026-12-11T15:00:00Z"}],
+        })
+        assert read(outsider, "Calendly", "sandbox").status_code == 409 and not upstream.calls
+        verified = read(owner, "Calendly", "sandbox").json()
+        assert verified["status"] == "done"
+        assert verified["outcome"] == (
+            "Cita activa · próximo horario disponible: 2026-12-11 15:00 UTC · inicio de la cita: 2026-12-11 14:00 UTC"
+        )
+        assert "private-fixture" not in json.dumps(verified)
+        assert dict(slots.calls.last.request.url.params) == {
+            "event_type": kind_uri, "start_time": "2026-12-11T14:00:00+00:00", "end_time": "2026-12-12T14:00:00+00:00",
+        }
+        draft = prepare(owner, verified["id"]).json()
+        assert draft["status"] == "pending_approval" and draft["sent"] is draft["executed"] is False
+        assert [item["target"] for item in draft["changes"]] == ["Horario del tipo de evento consultado", "Cita del caso"]
+        count = len(upstream.calls)
+        config["calendly"]["scopes"] = ["scheduled_events:read"]
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, verified["id"]).status_code == 409
+        assert read(owner, "Calendly", "sandbox").json()["status"] == "blocked"
+        assert len(upstream.calls) == count
+        config["calendly"]["scopes"] = ["scheduled_events:read", "event_types:read"]
+        config["calendly"]["start"] = "2026-12-12T14:00:00Z"
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, verified["id"]).status_code == 409
+        assert read(owner, "Calendly", "sandbox").json()["status"] == "blocked"
+        assert slots.call_count == 2
+
+
+@pytest.mark.parametrize("provider", ["DocuSign", "Zoom"])
+def test_settings_document_and_meeting_drafts_require_exact_current_grant(env, provider):
+    owner, outsider = account(), account("outside-review-target@example.com")
+    config = setup_lab(owner)
+    scopes, field, replacement = ["signature"], "template", str(UUID(int=44))
+    account_id, envelope, template = (str(UUID(int=n)) for n in (41, 42, 43))
+    root = f"https://demo.docusign.net/restapi/v2.1/accounts/{account_id}"
+    if provider == "DocuSign":
+        settings_fields = {"account": account_id, "envelope": envelope, "template": template}
+        routes = [(root + f"/envelopes/{envelope}", {
+            "envelopeId": envelope, "emailSubject": REF, "status": "created", "recipients": ["private-fixture"],
+        }), (root + f"/templates/{template}", {"templateId": template, "name": REF})]
+        expected, selected = "Sobre en borrador · plantilla de laboratorio verificada", "Plantilla del caso"
+    else:
+        scopes, field, replacement = ["meeting:read:meeting"], "host", "another-host"
+        settings_fields = {"meeting": "123456789", "host": "fixture-host"}
+        routes = [("https://api.zoom.us/v2/meetings/123456789", {
+            "id": 123456789, "host_id": "fixture-host", "topic": REF, "type": 2, "status": "waiting", "duration": 15,
+            "join_url": "https://example.invalid/private-fixture",
+        })]
+        expected, selected = "Reunión programada · en espera · 15 min", "Reunión del caso"
+    grant = {"token": "resource-fixture", "scopes": scopes, **settings_fields}
+    config[provider.lower()] = grant
+    settings().acceptance_crm_json = SecretStr(json.dumps(config))
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        for endpoint, data in routes:
+            upstream.get(endpoint).respond(json=data)
+        assert read(outsider, provider, "sandbox").status_code == 409 and not upstream.calls
+        observed = read(owner, provider, "sandbox").json()
+        assert observed["status"] == "done" and observed["outcome"] == expected
+        assert "private-fixture" not in json.dumps(observed)
+        assert len(upstream.calls) == len(routes)
+        draft = prepare(owner, observed["id"]).json()
+        assert draft["status"] == "pending_approval" and draft["sent"] is draft["executed"] is False
+        assert [item["target"] for item in draft["changes"]] == [selected]
+        assert prepare(outsider, observed["id"]).status_code == 409
+        original = grant[field]
+        grant[field] = replacement
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, observed["id"]).status_code == 409
+        grant[field], grant["scopes"] = original, []
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, observed["id"]).status_code == 409
+        assert read(owner, provider, "sandbox").json()["status"] == "blocked"
+        assert len(upstream.calls) == len(routes)

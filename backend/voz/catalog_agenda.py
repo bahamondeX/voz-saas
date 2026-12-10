@@ -104,10 +104,14 @@ async def telegram(_client, grant, reference):
             return telegram_status(reference, callback)
     raise ConnectorFailure("protocol")
 
-def schedule_status(reference, event, times, event_type):
+def schedule_status(reference, event, times, event_type, *, window=None):
     require(event["name"] == reference and event["event_type"] == event_type)
     status = {"active": "activa", "canceled": "cancelada"}[event["status"]]
     available = [datetime.fromisoformat(t["start_time"]) for t in times if t["status"] == "available"]
+    require(all(time.utcoffset() is not None for time in available))
+    if window:
+        start, end = window
+        require(all(start <= time < end for time in available))
     slot = min(available).astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC") if available else "sin horarios"
     return f"Cita {status} · próximo horario disponible: {slot}"
 
@@ -137,7 +141,7 @@ async def calendly(client, grant, reference):
             "end_time": (start + timedelta(days=1)).isoformat(),
         },
     )
-    outcome = schedule_status(reference, event, result["collection"], kind)
+    outcome = schedule_status(reference, event, result["collection"], kind, window=(start, start + timedelta(days=1)))
     booked = booked_start.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
     return f"{outcome} · inicio de la cita: {booked}"
 

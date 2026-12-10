@@ -932,3 +932,35 @@ def test_slides_settings_reconciles_exact_page_after_ambiguous_edit(lab, env, mo
             assert result.status_code == 409 and run(owner, pending).status_code == 409
             assert review(owner, state, "slide").json()["status"] == "review"
         assert page.call_count == write.call_count == 1
+
+
+def test_drive_create_and_reconcile_use_effective_file_grant(lab, env):
+    owner, state = lab
+    proposal = review(owner, state, "create").json()
+    reconcile = BASE + "/" + proposal["id"] + "/reconcile"
+
+    def replace_token(scope):
+        with env() as db:
+            row = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            row.tokens = seal({"access_token": "synthetic-drive", "scope": PREFIX + scope})
+            db.commit()
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        files(upstream)
+        create = upstream.post(DRIVE).mock(side_effect=httpx.ReadTimeout("Fixture acknowledgement lost"))
+        replace_token("calendar.freebusy")
+        assert run(owner, proposal).status_code == 403 and not upstream.calls
+        replace_token("drive.file")
+        pending = review(owner, state, "create").json()
+        assert run(owner, pending).status_code == 409 and create.call_count == 1
+        wire = json.loads(create.calls.last.request.content)
+        lookup = upstream.get(DRIVE).respond(json={"files": [
+            {**wire, "id": "verified-document", "trashed": False, "shared": False},
+        ]})
+        replace_token("calendar.freebusy")
+        assert owner.post(reconcile, headers=headers(owner), json={}).status_code == 403 and not lookup.called
+        replace_token("drive.file")
+        receipt = owner.post(reconcile, headers=headers(owner), json={}).json()
+        assert receipt["status"] == "done" and receipt["fileId"] == "verified-document" and receipt["reconciled"]
+        assert run(owner, pending).json() == receipt
+        assert create.call_count == lookup.call_count == 1
