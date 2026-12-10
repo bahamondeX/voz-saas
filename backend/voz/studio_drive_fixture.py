@@ -476,6 +476,7 @@ def prepare_sheet_diff(body: SheetDiff | SheetBatchDiff, user=Depends(current_us
     elif confirmation_enabled(db):
         w = workspace_for(db, user)
         binding = boundary(w, user, state(selection_row(db, w)))
+        result["canSaveFixture"] = settings().studio_drive_fixture_sheet_ui_save
         result["operationId"] = operation_id(w.id, user.id, result["digest"])
         result["confirmation"] = issue(
             "sheet-fixture-confirmation", {**binding, "run": CONFIRMATION_RUN}, rangeTicket=body.ticket,

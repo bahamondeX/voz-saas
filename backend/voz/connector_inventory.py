@@ -218,7 +218,7 @@ def gate(row):
 def evidence(row):
     connector, surface, operation, *_ = row
     if surface == "Contrato fixture Google":
-        if connector == "google-docs":
+        if connector in {"google-docs", "google-drive"}:
             return "PostgreSQL, HTTP ficticio y Composer Chromium"
         return "PostgreSQL y contrato HTTP ficticio; proveedor pendiente"
     if connector in {"zendesk", "hubspot"} and surface == "Fixture Composer":

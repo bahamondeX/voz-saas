@@ -4,7 +4,7 @@ type FileMetadata = {id: string; title: string; folder: string; type: 'doc' | 's
 type Candidate = FileMetadata & {ticket: string};
 type Selection = {connected: boolean; revision: string; files: string[]};
 type Picker = Selection & {options: FileMetadata[]};
-type Preview = {file: FileMetadata; revision: string; canDraft: boolean; canWriteFixture?: boolean; fragments: {line: number; text: string}[]};
+type Preview = {file: FileMetadata; revision: string; canDraft: boolean; canWriteFixture?: boolean; canRenameFixture?: boolean; fragments: {line: number; text: string}[]};
 const { t } = useStudioPreferences();
 const path = 'studio/fixtures/drive';
 const selection = ref<Selection>();
@@ -19,13 +19,14 @@ const chosen = ref<{file: FileMetadata; ticket: string}>();
 const preview = ref<Preview>();
 const line = ref(1);
 const replacement = ref('');
-type Diff = {line: number; before: string; after: string; digest: string; confirmation?: string};
+const newName = ref('');
+type Diff = {line?: number; file?: FileMetadata; before: string; after: string; digest: string; confirmation?: string};
 const diff = ref<Diff>();
-const fileOperation = ref<string>();
+const fileOperation = ref<{id: string; fileId: string; rename: boolean}>();
 const fileOutcome = ref('');
 const fileOutcomeHeading = ref<HTMLElement>();
 const diffHeading = ref<HTMLElement>();
-watch([line, replacement], () => { diff.value = undefined; });
+watch([line, replacement, newName], () => { diff.value = undefined; });
 const busy = ref(false);
 const error = ref('');
 const retry = shallowRef<() => Promise<void>>();
@@ -120,6 +121,7 @@ function search(next?: string) {
 function selectCandidate(candidate: Candidate) {
   preview.value = undefined;
   diff.value = undefined;
+  newName.value = '';
   replacement.value = '';
   line.value = 1;
   chosen.value = undefined;
@@ -158,13 +160,31 @@ function prepareDiff() {
   }, () => diffHeading.value?.focus());
 }
 
+function prepareRename() {
+  const ticket = chosen.value?.ticket;
+  const name = newName.value.trim();
+  if (!ticket || !preview.value?.canRenameFixture || !name || fileOperation.value) return;
+  diff.value = undefined;
+  return run(async () => {
+    fileOutcome.value = '';
+    const result = await api<{change: Diff; digest: string; confirmation: string}>(path + '/file-writes/reviews', {
+      body: {ticket, operation: 'rename', name}, signal: AbortSignal.timeout(8000),
+    });
+    if (name === newName.value.trim() && ticket === chosen.value?.ticket) {
+      diff.value = {...result.change, digest: result.digest, confirmation: result.confirmation};
+    }
+  }, () => diffHeading.value?.focus());
+}
+
 async function refreshFileReceipt(receipt: {status: string}) {
   if (receipt.status === 'confirmed') {
+    const completed = fileOperation.value;
     fileOperation.value = undefined;
-    fileOutcome.value = 'Cambio Docs guardado en el laboratorio';
-    if (chosen.value) {
+    fileOutcome.value = completed?.rename ? 'Nombre guardado en el laboratorio' : 'Cambio Docs guardado en el laboratorio';
+    if (chosen.value && chosen.value.file.id === completed?.fileId) {
       const ticket = chosen.value.ticket;
-      preview.value = await api<Preview>(path + '/read', {body: {ticket}}).catch(() => undefined);
+      preview.value = await api<Preview>(path + '/read', {body: {ticket}, signal: AbortSignal.timeout(8000)}).catch(() => undefined);
+      if (preview.value) chosen.value = {file: preview.value.file, ticket};
     }
   } else {
     fileOutcome.value = 'Resultado incierto. Consulta el recibo antes de decidir.';
@@ -173,7 +193,7 @@ async function refreshFileReceipt(receipt: {status: string}) {
 
 function checkFileReceipt() {
   return run(async () => {
-    const id = fileOperation.value;
+    const id = fileOperation.value?.id;
     if (!id) return;
     await refreshFileReceipt(await api(path + '/file-writes/reviews/' + id, {signal: AbortSignal.timeout(8000)}));
   }, () => fileOutcomeHeading.value?.focus());
@@ -181,8 +201,9 @@ function checkFileReceipt() {
 
 function applyFileDiff() {
   const review = diff.value;
-  if (!review?.confirmation || busy.value || fileOperation.value) return;
-  fileOperation.value = review.confirmation;
+  const fileId = chosen.value?.file.id;
+  if (!review?.confirmation || !fileId || review.file?.id !== fileId || busy.value || fileOperation.value) return;
+  fileOperation.value = {id: review.confirmation, fileId, rename: review.line === undefined};
   diff.value = undefined;
   return run(async () => {
     try {
@@ -265,16 +286,24 @@ onMounted(() => run(async () => { selection.value = await api<Selection>(path + 
         </label>
         <button class="button outline small" :disabled="busy || !replacement.trim()">{{ t('Revisar cambio local') }}</button>
       </form>
+      <form v-if="preview.canRenameFixture && !fileOperation" @submit.prevent="prepareRename">
+        <label class="field"><span>{{ t('Nuevo nombre del archivo') }}</span>
+          <input v-model="newName" :disabled="busy" required maxlength="120"/>
+        </label>
+        <button class="button outline small" :disabled="busy || !newName.trim()">{{ t('Revisar renombre ficticio') }}</button>
+      </form>
       <div v-if="diff" class="drive-diff">
         <h5 ref="diffHeading" tabindex="-1">{{ t('Cambio propuesto · sin aplicar') }}</h5>
+        <p v-if="diff.line === undefined && diff.file">{{ t('Archivo elegido') }} · {{ diff.before }} · {{ diff.file.folder }} · {{ diff.file.id }}</p>
         <dl>
-          <dt>{{ t('Antes · línea {line}', {line: diff.line}) }}</dt><dd><del>{{ diff.before }}</del></dd>
-          <dt>{{ t('Después · línea {line}', {line: diff.line}) }}</dt><dd><ins>{{ diff.after }}</ins></dd>
+          <dt>{{ diff.line === undefined ? t('Antes') : t('Antes · línea {line}', {line: diff.line}) }}</dt><dd><del>{{ diff.before }}</del></dd>
+          <dt>{{ diff.line === undefined ? t('Después') : t('Después · línea {line}', {line: diff.line}) }}</dt><dd><ins>{{ diff.after }}</ins></dd>
         </dl>
         <p v-if="!diff.confirmation" class="micro">{{ t('La aplicación de cambios no está habilitada en el laboratorio.') }}</p>
         <button type="button" class="button outline small" :disabled="busy || !diff.confirmation" @click="applyFileDiff">
-          {{ t('Aplicar cambio') }}
+          {{ t(diff.line === undefined ? 'Confirmar renombre ficticio' : 'Aplicar cambio') }}
         </button>
+        <button v-if="diff.line === undefined" type="button" class="button outline small" @click="diff = undefined">{{ t('Cancelar') }}</button>
       </div>
     </div>
 

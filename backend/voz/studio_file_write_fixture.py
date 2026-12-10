@@ -61,6 +61,14 @@ def copy_key(workspace, file, operation):
     return "file-fixture:" + digest(f"{workspace}/{file}/{operation}")
 
 
+def can_rename(w, doc):
+    try:
+        grants = DRAFT_GRANTS.validate_json(settings().studio_drive_fixture_rename_grants)
+    except ValidationError:
+        return False
+    return UUID(doc.file_id(w.id)) in grants.get(w.id, [])
+
+
 def snapshot(db, w, doc, body):
     file_id = doc.file_id(w.id)
     key = copy_key(w.id, file_id, body.operation)
@@ -77,18 +85,12 @@ def snapshot(db, w, doc, body):
         start = 1 + sum(len((segment + "\n").encode("utf-16-le")) // 2 for segment in data["lines"][:body.line - 1])
         fields = {"line": body.line, "start": start, "end": start + len(before.encode("utf-16-le")) // 2}
     else:
-        try:
-            grants = DRAFT_GRANTS.validate_json(settings().studio_drive_fixture_rename_grants)
-        except ValidationError:
-            raise HTTPException(403, MISSING) from None
-        if UUID(file_id) not in grants.get(w.id, []):
+        if not can_rename(w, doc):
             raise HTTPException(403, MISSING)
         before, after = data["name"], body.name.strip()
         fields = {}
         if not after or any(ord(char) < 32 or char in "/\\\x7f" for char in after):
             raise HTTPException(422, "Usa un nombre de archivo de una sola línea.")
-    if before == after:
-        raise HTTPException(422, "El cambio coincide con el valor actual.")
     change = {"file": metadata(doc, w.id), "before": before, "after": after, "revision": data["revision"], **fields}
     return key, row, data, change
 
@@ -98,6 +100,8 @@ def review(body: Rename | Edit, user=Depends(current_user), db: Session = Depend
     scope(db)
     w, binding, doc = chosen(db, user, body.ticket, "read")
     _, _, _, change = snapshot(db, w, doc, body)
+    if change["before"] == change["after"]:
+        raise HTTPException(422, "El cambio coincide con el valor actual.")
     operation = str(uuid4())
     expires = int(time.time()) + 180
     plan = {"actor": user.id, "binding": binding, "body": body.model_dump(), "change": change, "operation": operation, "expiresAt": expires}

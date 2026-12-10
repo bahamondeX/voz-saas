@@ -44,6 +44,7 @@ def test_docs_required_revision_and_drive_name_only_with_distinct_rights(pilot, 
     grants = json.dumps({workspace: [file]})
     monkeypatch.setattr(settings(), "studio_drive_fixture_draft_grants", grants)
     assert post(client, "/file-writes/reviews", operation="rename", ticket=ticket, name="Ficha local").status_code == 403
+    assert not post(client, "/read", ticket=ticket).json()["canRenameFixture"]
     docs = post(client, "/file-writes/reviews", operation="replace-line", ticket=ticket, line=2,
                 replacement="Texto nuevo literal").json()
     stale = post(client, "/file-writes/reviews", operation="replace-line", ticket=ticket, line=2,
@@ -69,11 +70,20 @@ def test_docs_required_revision_and_drive_name_only_with_distinct_rights(pilot, 
     assert post(client, "/file-writes/reviews", operation="rename", ticket=ticket, name="Ficha local",
                 share=True).status_code == 422
     rename = post(client, "/file-writes/reviews", operation="rename", ticket=ticket, name="Ficha local").json()
+    same = post(client, "/file-writes/reviews", operation="rename", ticket=ticket, name="Ficha local").json()
+    assert rename["change"]["file"]["id"] == file
     assert confirm(client, rename).is_success
+    assert confirm(client, rename).status_code == 409
+    assert confirm(client, same).status_code == 409
+    assert len(calls) == 2
     call = calls[1]
     assert call.method == "PATCH" and call.url.path == f"/drive/v3/files/{file}"
     assert json.loads(call.content) == {"name": "Ficha local"} and not call.url.query
-    assert post(client, "/read", ticket=ticket).json()["file"]["title"] == "Ficha local"
+    renamed = post(client, "/read", ticket=ticket).json()
+    assert renamed["file"]["title"] == "Ficha local" and renamed["canRenameFixture"]
+    monkeypatch.setattr(settings(), "studio_drive_fixture_file_write", False)
+    assert not post(client, "/read", ticket=ticket).json()["canRenameFixture"]
+    assert confirm(client, rename).status_code == 404
 
 
 def test_revoked_and_timeout_do_not_repeat_mock_write(pilot, monkeypatch):

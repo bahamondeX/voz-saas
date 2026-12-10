@@ -143,9 +143,11 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                     "turnos": {"read": ["A1:B2"]},
                 }},
             }))
+            south = next(doc for doc in studio_drive_fixture.FILES if doc.key == "02")
+            monkeypatch.setattr(settings(), "studio_drive_fixture_file_write", True)
+            monkeypatch.setattr(settings(), "studio_drive_fixture_rename_grants",
+                                json.dumps({workspace: [south.file_id(workspace)]}))
             if width == 1280:
-                south = next(doc for doc in studio_drive_fixture.FILES if doc.key == "02")
-                monkeypatch.setattr(settings(), "studio_drive_fixture_file_write", True)
                 monkeypatch.setattr(settings(), "studio_drive_fixture_draft_grants",
                                     json.dumps({workspace: [south.file_id(workspace)]}))
                 monkeypatch.setattr(settings(), "studio_calendar_fixture_grants", json.dumps({
@@ -358,8 +360,41 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                 expect(drive.get_by_role("heading", name="Cambio Docs guardado en el laboratorio")).to_be_focused()
                 expect(drive.get_by_text("Usa la lista ficticia de repuestos.", exact=True)).to_have_count(1)
                 assert len(writes) == 1
+                page.unroute("**/fixtures/drive/file-writes/confirm", drop_docs_ack)
             else:
                 expect(drive.get_by_role("button", name="Revisar cambio local")).to_have_count(0)
+            name_field = drive.get_by_label("Nuevo nombre del archivo")
+            name_field.fill("Ficha de servicio revisada")
+            name_field.press("Enter")
+            rename_review = drive.locator(".drive-diff")
+            expect(rename_review.get_by_role("heading")).to_be_focused()
+            expect(rename_review.get_by_text(south.file_id(workspace), exact=False)).to_be_visible()
+            expect(rename_review.locator("del")).to_have_text(south.title)
+            expect(rename_review.locator("ins")).to_have_text("Ficha de servicio revisada")
+            rename = drive.get_by_role("button", name="Confirmar renombre ficticio")
+            name_field.fill("Ficha de servicio del taller sur")
+            expect(rename).to_have_count(0)
+            name_field.press("Enter")
+            rename_review.get_by_role("button", name="Cancelar").click()
+            expect(rename).to_have_count(0)
+            name_field.press("Enter")
+            rename_posts = []
+
+            def lose_rename_ack(route):
+                assert not rename_posts
+                response = route.fetch()
+                assert response.ok
+                rename_posts.append(response.json()["operationId"])
+                route.fulfill(status=504, json={"detail": "Fixture: se perdió la respuesta"})
+
+            page.route("**/fixtures/drive/file-writes/confirm", lose_rename_ack)
+            rename.press("Enter")
+            expect(drive.get_by_role("heading", name="Resultado incierto.", exact=False)).to_be_focused()
+            drive.get_by_role("button", name="Consultar estado", exact=True).press("Enter")
+            expect(drive.get_by_role("heading", name="Nombre guardado en el laboratorio")).to_be_focused()
+            expect(drive.get_by_text("Ficha de servicio del taller sur", exact=False).first).to_be_visible()
+            assert len(rename_posts) == 1
+            page.unroute("**/fixtures/drive/file-writes/confirm", lose_rename_ack)
             drive_selection = client.get("/api/v1/studio/fixtures/drive/state").json()
             revoke = client.put("/api/v1/studio/fixtures/drive/selection",
                                 headers={**headers(client), "Origin": origin},
