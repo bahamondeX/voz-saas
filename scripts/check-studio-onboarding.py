@@ -1,3 +1,4 @@
+# ruff: noqa: F811
 """Exercise the compiled wizard on loopback with synthetic OAuth and data only.
 
 Run after frontend generate. VOZ_CAPTURE_DIR is optional. Use the local Chromium
@@ -18,34 +19,22 @@ import respx
 import uvicorn
 from fastapi.testclient import TestClient
 from playwright.sync_api import expect, sync_playwright
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 from starlette.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests")]
-from test_agent_catalogs import US_LOCAL, US_PRICE, stock  # noqa: E402
-from test_platform import PRICE, env, headers  # noqa: E402, F401
-
-from voz import studio_drive_fixture  # noqa: E402
-from voz.auth import GOOGLE_LAB_BASE_SCOPE  # noqa: E402
-from voz.config import settings  # noqa: E402
-from voz.db import Base, get_db  # noqa: E402
-from voz.main import app  # noqa: E402
+from test_agent_catalogs import US_LOCAL, US_PRICE, stock
+from test_platform import PRICE, env, headers  # noqa: F401
+from voz import studio_drive_fixture
+from voz.auth import GOOGLE_LAB_BASE_SCOPE
+from voz.config import settings
+from voz.main import app
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
-    # Separate connections keep simultaneous panel requests isolated.
-    engine = create_engine("sqlite:///" + str(tmp_path / "onboarding.sqlite"))
-    Base.metadata.create_all(engine)
-    sessions = sessionmaker(engine, expire_on_commit=False)
-
-    def dependency():
-        with sessions() as db:
-            yield db
-
-    monkeypatch.setitem(app.dependency_overrides, get_db, dependency)
+def test_guided_onboarding_browser(width, env, monkeypatch):
+    with env() as db:
+        assert db.get_bind().dialect.name == "postgresql", "Run the browser through check-studio-postgres.sh."
     client = TestClient(app)
     release_socket = socket.socket()
     release_socket.bind(("127.0.0.1", 0))
@@ -453,8 +442,23 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
                     notion.locator(".notion-proposal").screenshot(path=Path(out) / "notion-subpagina-propuesta.png")
             else:
                 expect(notion.get_by_role("button", name="Revisar propuesta de subpágina")).to_have_count(0)
+            next_blocks = notion.get_by_role("button", name="Siguiente página de bloques")
+            page.route("**/fixtures/notion/read", lambda route: route.fulfill(
+                status=504, json={"detail": "La lectura tardó demasiado. Puedes reintentar."}
+            ), times=1)
+            next_blocks.press("Enter")
+            expect(notion.get_by_role("alert")).to_be_focused()
+            expect(notion.locator("blockquote")).to_have_count(0)
+            expect(notion.get_by_text("Página elegida · Guía del taller · Taller sur", exact=True)).to_be_visible()
+            notion.get_by_role("button", name="Reintentar").press("Enter")
+            expect(notion.get_by_role("heading", name="Página de bloques 2")).to_be_focused()
+            expect(notion.get_by_text("Anota la fecha de la próxima inspección.")).to_be_visible()
+            expect(notion.locator("blockquote")).to_have_count(1)
+            expect(next_blocks).to_have_count(0)
+            open_notion.press("Enter")
+            expect(next_blocks).to_be_visible()
             monkeypatch.setattr(settings(), "studio_notion_fixture_grants", "{}")
-            open_notion.click()
+            next_blocks.press("Enter")
             expect(notion.get_by_role("alert")).to_have_text("La selección o la búsqueda cambió. Empieza de nuevo.")
             expect(notion.get_by_role("heading", name="Bloques de la página elegida")).to_have_count(0)
             expect(notion.get_by_role("heading", name="Subpágina propuesta · sin crear")).to_have_count(0)
@@ -537,4 +541,3 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
         thread.join(8)
         release_socket.close()
         app.router.routes.pop()
-        engine.dispose()
