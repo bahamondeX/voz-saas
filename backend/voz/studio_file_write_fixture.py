@@ -127,7 +127,7 @@ def protected_review(db, user, workspace, operation):
 
 def view_receipt(operation, row, data):
     if row.status != "confirmed":
-        return {"fixture": True, "operationId": str(operation), "status": row.status}
+        return {"fixture": True, "operationId": str(operation), "status": "uncertain" if row.status == "dispatching" else row.status}
     return ReceiptSummary(operationId=str(operation), digest=data["digest"], recordedAt=data["recordedAt"])
 
 
@@ -145,26 +145,17 @@ def save_copy(db, workspace_id, key, row, copy):
                          status="done", data=seal(copy)))
 
 
-def unresolved(db, workspace, row, plan, *, docs_copy=None):
-    if docs_copy:
-        key, copy_row, copy = docs_copy
-        save_copy(db, workspace.id, key, copy_row, {**copy, "uncertain": True})
+def unresolved(db, row, plan):
     finish_fixture_review(row, plan, "uncertain")
     db.commit()
     raise HTTPException(502, "Consulta el comprobante antes de decidir.") from None
 
 
-@router.post("/confirm")
-def confirm(body: FixtureConfirmation, user=Depends(current_user), db: Session = Depends(get_db),
-            transport=Depends(wire.fixture_transport)):
+def prepare_attempt(db, user, body, operation):
     scope(db)
     w = lock_draft(db, user)
-    try:
-        operation = UUID(body.confirmation)
-    except ValueError:
-        raise HTTPException(404, MISSING) from None
     row, plan = protected_review(db, user, w.id, operation)
-    if plan["digest"] != body.digest or row.status != "pending" or row.expires <= time.time():
+    if plan["digest"] != body.digest or row.status not in {"pending", "reserved"} or row.expires <= time.time():
         raise HTTPException(409, "La revisión cambió, venció o ya fue procesada.")
     if plan["binding"] != boundary(w, user, state(selection_row(db, w))):
         raise HTTPException(409, "Cambió la selección del archivo.")
@@ -174,25 +165,65 @@ def confirm(body: FixtureConfirmation, user=Depends(current_user), db: Session =
     key, copy_row, copy, change = snapshot(db, w, doc, selected)
     if change != plan["change"]:
         raise HTTPException(409, "Cambió la revisión del archivo.")
+    return w, row, plan, selected, key, copy_row, copy, change
+
+
+def admit_docs_attempt(db, user, body, operation):
+    # Reacquire all current authorization after the reservation commits.
+    db.expire_all()
+    w, row, plan, selected, key, copy_row, copy, change = prepare_attempt(db, user, body, operation)
+    if row.status != "reserved" or not isinstance(selected, Edit):
+        raise HTTPException(409, "La edición requiere una reserva vigente.")
+    row.status = "dispatching"
+    save_copy(db, w.id, key, copy_row, {**copy, "uncertain": True, "attempt": str(operation)})
+    db.commit()
+    return plan, selected, key, copy, change
+
+
+@router.post("/confirm")
+def confirm(body: FixtureConfirmation, user=Depends(current_user), db: Session = Depends(get_db),
+            transport=Depends(wire.fixture_transport)):
+    scope(db)
+    try:
+        operation = UUID(body.confirmation)
+    except ValueError:
+        raise HTTPException(404, MISSING) from None
+    w, row, plan, selected, key, copy_row, copy, change = prepare_attempt(db, user, body, operation)
     is_docs = isinstance(selected, Edit)
-    docs_copy = (key, copy_row, copy) if is_docs else None
+    if is_docs:
+        if row.status == "pending":
+            row.status = "reserved"
+            db.commit()
+        plan, selected, key, copy, change = admit_docs_attempt(db, user, body, operation)
+
+    error_status = None
+    response = None
     try:
         response = wire.request("docs" if is_docs else "drive", change["file"]["id"],
                                 change, transport)
     except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        if is_docs and status in {400, 403, 409, 429}:
-            finish_fixture_review(row, plan, "stale" if status in {400, 409} else "rejected")
-            db.commit()
-            raise HTTPException(status, "La edición fue rechazada. Revisa el comprobante.") from None
-        unresolved(db, w, row, plan, docs_copy=docs_copy)
+        error_status = exc.response.status_code
     except (httpx.HTTPError, ValueError):
-        unresolved(db, w, row, plan, docs_copy=docs_copy)
+        pass
+
+    if is_docs:
+        db.expire_all()
+        w = lock_draft(db, user)
+        row, _ = protected_review(db, user, w.id, operation)
+        copy_row = db.get(Operation, key, populate_existing=True)
+        if row.status != "dispatching" or not copy_row or unseal(copy_row.data).get("attempt") != str(operation):
+            raise HTTPException(409, "Consulta el comprobante de la edición.")
+        if error_status in {400, 403, 409, 429}:
+            save_copy(db, w.id, key, copy_row, copy)
+            finish_fixture_review(row, plan, "stale" if error_status in {400, 409} else "rejected")
+            db.commit()
+            raise HTTPException(error_status, "La edición fue rechazada. Revisa el comprobante.")
+
     if not isinstance(response, dict) or response.get("fixture") is not True:
-        unresolved(db, w, row, plan, docs_copy=docs_copy)
+        unresolved(db, row, plan)
     if is_docs:
         if response.get("documentId") != change["file"]["id"] or response.get("replies") != [{}, {}]:
-            unresolved(db, w, row, plan, docs_copy=docs_copy)
+            unresolved(db, row, plan)
         copy["lines"][selected.line - 1] = change["after"]
     else:
         copy["name"] = change["after"]

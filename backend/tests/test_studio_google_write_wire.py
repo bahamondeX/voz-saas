@@ -208,3 +208,85 @@ def test_docs_exact_write_and_provider_outcomes(pilot, monkeypatch, outcome, sta
         assert current["canWriteFixture"]
     assert len(calls) == 1
     assert applied == ([file] if outcome == "lost-after-acceptance" else [])
+
+
+@pytest.mark.parametrize("interruption", ["reserved", "reserved-expired", "claimed-before-call", "provider-accepted"])
+def test_docs_durable_admission_survives_interrupted_request(pilot, env, monkeypatch, interruption):
+    from fastapi.testclient import TestClient
+    from test_platform import ORIGIN, PASSWORD
+
+    from voz import studio_file_write_fixture as edits
+    from voz.db import Operation
+    from voz.security import unseal
+    from voz.studio_drive_fixture import PREFIX
+
+    client, workspace, file, ticket, calls = pilot
+    grant = json.dumps({workspace: [file]})
+    monkeypatch.setattr(settings(), "studio_drive_fixture_draft_grants", grant)
+    args = {"operation": "replace-line", "ticket": ticket, "line": 2, "replacement": "Texto de prueba"}
+    review = post(client, "/file-writes/reviews", **args).json()
+    second_review = post(client, "/file-writes/reviews", **args).json()
+    operation = review["operationId"]
+    receipt = PREFIX + "/file-writes/reviews/" + operation
+    copy_key = edits.copy_key(workspace, file, "replace-line")
+    another_session = TestClient(app)
+    assert another_session.post("/api/v1/auth/login", headers={"Origin": ORIGIN},
+                                json={"email": "one@example.com", "password": PASSWORD}).is_success
+
+    def stop_after_reservation(*_args):
+        with env() as db:
+            assert db.get(Operation, "file-review:" + operation).status == "reserved"
+            assert db.get(Operation, copy_key) is None
+        raise RuntimeError("Synthetic interruption")
+
+    def stop_after_admission(*_args):
+        with env() as db:
+            row = db.get(Operation, "file-review:" + operation)
+            plan = unseal(row.data)
+            copy = unseal(db.get(Operation, copy_key).data)
+            assert row.status == "dispatching" and row.workspace_id == workspace
+            assert plan["digest"] == review["digest"] and plan["change"]["file"]["id"] == file
+            assert plan["expiresAt"] == row.expires and copy["attempt"] == operation
+        raise RuntimeError("Synthetic interruption")
+
+    def simulated_acceptance(request):
+        calls.append(request)
+        stop_after_admission()
+
+    with monkeypatch.context() as scoped:
+        if interruption.startswith("reserved"):
+            scoped.setattr(edits, "admit_docs_attempt", stop_after_reservation)
+        elif interruption == "claimed-before-call":
+            scoped.setattr(wire, "request", stop_after_admission)
+        else:
+            scoped.setitem(app.dependency_overrides, wire.fixture_transport,
+                           lambda: httpx.MockTransport(simulated_acceptance))
+        with pytest.raises(RuntimeError, match="Synthetic interruption"):
+            confirm(client, review)
+
+    assert len(calls) == int(interruption == "provider-accepted")
+    assert another_session.get(receipt).json()["status"] == ("reserved" if interruption.startswith("reserved") else "uncertain")
+    if interruption == "reserved-expired":
+        with env() as db:
+            db.get(Operation, "file-review:" + operation).expires = 1
+            db.commit()
+        assert confirm(another_session, review).status_code == 409
+        assert not calls
+        assert confirm(another_session, second_review).status_code == 200
+        assert len(calls) == 1
+    elif interruption == "reserved":
+        with monkeypatch.context() as revoked:
+            revoked.setattr(settings(), "studio_drive_fixture_draft_grants", "{}")
+            assert confirm(another_session, review).status_code == 403
+            assert not calls
+        assert confirm(another_session, review).status_code == 200
+        recorded = client.get(receipt).json()
+        assert recorded == another_session.get(receipt).json()
+        assert recorded["status"] == "confirmed" and recorded["digest"] == review["digest"]
+        assert confirm(client, review).status_code == 409
+        assert len(calls) == 1
+    else:
+        assert confirm(another_session, review).status_code == 409
+        assert confirm(another_session, second_review).status_code == 409
+        assert post(client, "/file-writes/reviews", **args).status_code == 409
+        assert len(calls) == int(interruption == "provider-accepted")
