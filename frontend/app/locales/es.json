@@ -575,7 +575,6 @@
   "Conexiones": "Conexiones",
   "Pruebas": "Pruebas",
   "Uso": "Uso",
-  "Ensayo de texto del saludo guardado con respuestas de ejemplo. Sin micrófono, número ni cargos.": "Ensayo de texto del saludo guardado con respuestas de ejemplo. Sin micrófono, número ni cargos.",
   "Persona que llama": "Persona que llama",
   "Saldo · {amount}": "Saldo · {amount}",
   "Prueba de texto": "Prueba de texto",
@@ -626,5 +625,6 @@
   "Este agente no tiene calendarios autorizados en el laboratorio.": "Este agente no tiene calendarios autorizados en el laboratorio.",
   "La revisión requiere acceso a disponibilidad y permiso de creación para este calendario.": "La revisión requiere acceso a disponibilidad y permiso de creación para este calendario.",
   "La autorización de la cita cambió.": "La autorización de la cita cambió.",
-  "El adaptador rechazó la cita de prueba.": "El adaptador rechazó la cita de prueba."
+  "El adaptador rechazó la cita de prueba.": "El adaptador rechazó la cita de prueba.",
+  "Ensayo de texto con guion fijo basado en el borrador guardado. Sin modelo, llamadas ni cargos.": "Ensayo de texto con guion fijo basado en el borrador guardado. Sin modelo, llamadas ni cargos."
 }

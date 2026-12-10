@@ -575,7 +575,6 @@
   "Conexiones": "Connections",
   "Pruebas": "Tests",
   "Uso": "Usage",
-  "Ensayo de texto del saludo guardado con respuestas de ejemplo. Sin micrófono, número ni cargos.": "A text rehearsal of the saved greeting with sample responses. No microphone, phone number or charges.",
   "Persona que llama": "Caller",
   "Saldo · {amount}": "Balance · {amount}",
   "Prueba de texto": "Text rehearsal",
@@ -626,5 +625,6 @@
   "Este agente no tiene calendarios autorizados en el laboratorio.": "This agent has no authorized calendars in the lab.",
   "La revisión requiere acceso a disponibilidad y permiso de creación para este calendario.": "Reviewing a booking requires availability and creation permissions for this calendar.",
   "La autorización de la cita cambió.": "The appointment authorization changed.",
-  "El adaptador rechazó la cita de prueba.": "The adapter rejected the test appointment."
+  "El adaptador rechazó la cita de prueba.": "The adapter rejected the test appointment.",
+  "Ensayo de texto con guion fijo basado en el borrador guardado. Sin modelo, llamadas ni cargos.": "Scripted text rehearsal based on the saved draft. No model, calls or charges."
 }

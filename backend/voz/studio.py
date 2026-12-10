@@ -19,6 +19,7 @@ from .auth import GOOGLE_LAB_BASE_SCOPE, studio_calendar_config
 from .config import settings
 from .db import Connection, Number, Operation, get_db
 from .security import current_user, throttle, workspace_for
+from .studio_rehearsal import Rehearsal, build_rehearsal
 from .workspaces import Profile, approved_models, draft_version, get_profile, lock_draft, write_profile
 
 router = APIRouter(prefix="/api/v1/studio")
@@ -200,33 +201,30 @@ GUIDED = {
 }
 
 
-REHEARSAL = {
-    "es": ("Quisiera agendar un mantenimiento.", "¿Qué servicio necesitas y qué horario prefieres?"),
-    "en": ("I'd like to schedule maintenance.", "What service do you need and what time works for you?"),
-    "pt": ("Gostaria de agendar uma manutenção.", "Qual serviço você precisa e qual horário prefere?"),
-}
-
-
 class Simulation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     baseVersion: int = Field(ge=0)
 
 
-@router.post("/onboarding/simulate")
+@router.post("/onboarding/simulate", response_model=Rehearsal)
 def simulate(body: Simulation, user=Depends(current_user), db: Session = Depends(get_db)):
     w = workspace_for(db, user)
     if draft_version(w) != body.baseVersion:
         raise HTTPException(409, "Otra pestaña cambió el borrador. Revisa la versión guardada.")
     profile = get_profile(w)
-    caller, agent = REHEARSAL.get(profile["language"], REHEARSAL["es"])
-    return {
-        "version": body.baseVersion, "simulated": True, "chargeCents": 0,
-        "turns": [
-            {"speaker": "agent", "text": profile["greeting"]},
-            {"speaker": "caller", "text": caller},
-            {"speaker": "agent", "text": agent},
-        ],
-    }
+    permissions = tool_permissions(db, w.id)
+    goal_label, tasks_label, _, escalation_label = GUIDED[profile["language"]][2]
+    guided = dict(line.split(": ", 1) for line in profile["instructions"].splitlines() if ": " in line)
+    task_text = " ".join((guided.get(goal_label, ""), guided.get(tasks_label, ""))).strip()
+    fallback = profile["fallback"]
+    if fallback == Profile.model_fields["fallback"].default:
+        fallback = guided.get(escalation_label, fallback)
+    return build_rehearsal(
+        version=body.baseVersion, language=profile["language"], greeting=profile["greeting"],
+        task_text=task_text or profile["instructions"], fallback=fallback,
+        can_read_calendar=profile["calendarRead"] and permissions["calendarRead"],
+        can_prepare_appointment=profile["allowMeeting"] and permissions["allowMeeting"],
+    )
 
 
 def tool_permissions(db, workspace_id):

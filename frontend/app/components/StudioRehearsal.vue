@@ -37,7 +37,7 @@ async function rehearse() {
     <button type="button" class="button outline small" :disabled="rehearsing || disabled" @click="rehearse">
       {{ t(rehearsing ? 'Preparando…' : 'Simular llamada') }}
     </button>
-    <p class="micro">{{ t('Ensayo de texto del saludo guardado con respuestas de ejemplo. Sin micrófono, número ni cargos.') }}</p>
+    <p class="micro">{{ t('Ensayo de texto con guion fijo basado en el borrador guardado. Sin modelo, llamadas ni cargos.') }}</p>
     <p v-if="rehearsalError" role="alert">{{ t(rehearsalError) }}</p>
     <div v-if="savedRehearsal" class="greeting-preview" role="region" :aria-labelledby="titleId">
       <h3 :id="titleId" ref="rehearsalTitle" tabindex="-1">{{ t('Llamada simulada · Borrador v{version}', {version: savedRehearsal.version}) }}</h3>

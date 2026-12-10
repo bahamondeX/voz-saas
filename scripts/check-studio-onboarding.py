@@ -208,8 +208,18 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             expect(button("Aplicar al borrador")).to_be_disabled()
             button("Descartar").click()
             button("Preparar borrador").click()
-            greeting = "Hola, taller de prueba. ¿Qué mantenimiento necesitas?"
-            page.locator(".studio-review textarea").nth(2).fill(greeting)
+            greeting = ("Hola, taller de prueba. ¿Qué mantenimiento necesitas?" if connect
+                        else "Hola, recepción de prueba. ¿Cómo puedo orientarte?")
+            review = page.locator(".studio-review")
+            review.locator("textarea").nth(2).fill(greeting)
+            if connect:
+                review.get_by_label("Consultar disponibilidad", exact=False).check()
+            else:
+                review.locator("textarea").nth(3).fill(
+                    "Objetivo: Orientar a recepción. No agendar citas.\n"
+                    "Tareas: Responder consultas generales.\n"
+                    "Escalamiento: Tomar un mensaje para el equipo."
+                )
             expect(page.locator(".studio-review blockquote")).to_have_text(greeting)
             page.reload()
             expect(page.locator(".studio-review blockquote")).to_have_text(greeting)
@@ -222,10 +232,18 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             region = page.get_by_role("region", name="Llamada simulada · Borrador v2")
             expect(region.get_by_text(greeting)).to_be_visible()
             expect(region.get_by_text("Cargo: S/ 0.00")).to_be_visible()
+            if connect:
+                expect(region.get_by_text("El ensayo no consultó horarios.", exact=False)).to_be_visible()
+                expect(region.get_by_text("derivar el caso al equipo", exact=False)).to_be_visible()
+            else:
+                expect(region.get_by_text("Tengo una consulta para recepción.", exact=True)).to_be_visible()
+                expect(region.get_by_text("Puedo tomar un mensaje", exact=False)).to_be_visible()
+                expect(region.get_by_text("Google Calendar", exact=False)).to_have_count(0)
+                expect(region.get_by_text("Quisiera solicitar una cita.", exact=True)).to_have_count(0)
             expect(region.get_by_role("heading")).to_be_focused()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             if out:
-                region.screenshot(path=Path(out) / f"ensayo-{width}.png")
+                region.screenshot(path=Path(out) / f"ensayo-{width}.png", style=".sidebar {visibility:hidden}")
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")
@@ -296,7 +314,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             assert inventory.call_count == tariff.call_count == 1
             final = client.get("/api/v1/state").json()
             assert final["balancePenCents"] == 0 and final["numbers"] == [] and not final["agentReady"]
-            assert final["profile"]["calendarRead"] is False
+            assert final["profile"]["calendarRead"] is connect
             assert not unexpected.called
             assert not errors
             browser.close()

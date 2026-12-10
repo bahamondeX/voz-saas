@@ -65,7 +65,11 @@ def test_guided_draft_recovery_stale_version_and_free_rehearsal(env):
         assert client.post(simulate, json={"baseVersion": 2}).status_code == 403
         rehearsal = client.post(simulate, headers=headers(client), json={"baseVersion": 2}).json()
         assert (rehearsal["version"], rehearsal["simulated"], rehearsal["chargeCents"]) == (2, True, 0)
-        assert [turn["speaker"] for turn in rehearsal["turns"]] == ["agent", "caller", "agent"]
+        assert [turn["speaker"] for turn in rehearsal["turns"]] == ["agent", "caller", "agent", "caller", "agent"]
+        # Applying only the greeting leaves the existing reception instructions and fallback intact.
+        assert rehearsal["scenario"] == "reception"
+        assert rehearsal["actions"] == []
+        assert rehearsal["escalation"] == "message"
         assert rehearsal["turns"][0]["text"] == greeting
         assert not log.called
     final = client.get("/api/v1/state").json()
@@ -243,3 +247,73 @@ def test_intake_resumes_in_independent_session_and_rejects_stale_edits(env):
     assert save(a, expiring["revision"], goal).status_code == 409
     with env() as db:
         assert db.scalars(select(Operation).where(Operation.kind == "studio-intake")).first() is None
+
+
+def test_rehearsal_projects_calendar_and_reception_without_exposing_private_rules(env):
+    import json
+    import time
+
+    from voz.security import seal
+
+    workshop, reception = account(), account("reception@example.com")
+    simulate = "/api/v1/studio/onboarding/simulate"
+
+    def update(client, **changes):
+        state = client.get("/api/v1/state").json()
+        result = client.put("/api/v1/profile", headers=headers(client), json={
+            **state["profile"], **changes, "baseVersion": state["draftVersion"],
+        })
+        assert result.is_success
+        return result.json()["version"], state["workspaceId"]
+
+    def run(client, version):
+        return client.post(simulate, headers=headers(client), json={"baseVersion": version})
+
+    with respx.mock(assert_all_called=False) as provider:
+        calls = provider.route().respond(500)
+        workshop_v1, wid = update(
+            workshop, greeting="Hola, taller ficticio.", calendarRead=True, allowMeeting=True,
+            instructions="Objetivo: Agendar mantenimiento.\nTareas: Recoger horario.\nEscalamiento: Derivar a PRIVADO.",
+        )
+        reception_v1, rid = update(
+            reception, greeting="Hola, recepción ficticia.", calendarRead=True, allowMeeting=True,
+            instructions="Objetivo: Orientar consultas. No agendar citas.\nTareas: Recibir consultas.",
+            fallback="No transfieras. Toma un mensaje para PRIVADO.",
+        )
+        with env() as db:
+            for workspace, scope in (
+                (wid, GOOGLE_LAB_BASE_SCOPE),
+                (rid, GOOGLE_LAB_BASE_SCOPE + " https://www.googleapis.com/auth/calendar.events"),
+            ):
+                db.add(Connection(
+                    workspace_id=workspace, provider="calendar", scopes=scope,
+                    tokens=seal({"access_token": "synthetic-credential"}),
+                    expires=int(time.time()) + 3600,
+                ))
+            db.commit()
+
+        appointment = run(workshop, workshop_v1).json()
+        assert appointment == run(workshop, workshop_v1).json()
+        assert appointment["actions"] == ["calendar_availability"]
+        assert appointment["escalation"] == "team"
+        assert appointment["turns"][0]["text"] == "Hola, taller ficticio."
+        assert "El ensayo no consultó horarios." in json.dumps(appointment, ensure_ascii=False)
+
+        desk = run(reception, reception_v1).json()
+        assert desk["scenario"] == "reception"
+        assert desk["actions"] == [] and desk["escalation"] == "message"
+        assert desk["turns"][0]["text"] == "Hola, recepción ficticia."
+        assert "Calendar" not in json.dumps(desk)
+        for scenario in (appointment, desk):
+            assert "PRIVADO" not in json.dumps(scenario)
+            assert "synthetic-credential" not in json.dumps(scenario)
+            assert scenario["simulated"] and scenario["chargeCents"] == 0
+
+        workshop_v2, _ = update(workshop, greeting="Saludo revisado del taller.")
+        assert run(workshop, workshop_v1).status_code == 409
+        assert run(workshop, workshop_v2).json()["turns"][0]["text"] == "Saludo revisado del taller."
+        with env() as db:
+            db.scalar(select(Connection).where(Connection.workspace_id == wid)).expires = 0
+            db.commit()
+        assert run(workshop, workshop_v2).json()["actions"] == []
+        assert not calls.called
