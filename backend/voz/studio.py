@@ -140,8 +140,9 @@ class Idea(BaseModel):
 
     @model_validator(mode="after")
     def match_source(self) -> Self:
-        if (self.source == "guided") != (self.intake is not None):
-            raise ValueError("El recorrido guiado requiere las cuatro respuestas.")
+        guided = self.source == "guided"
+        if guided != (self.intake is not None) or guided != (self.intakeRevision is not None):
+            raise ValueError("El recorrido guiado requiere las cuatro respuestas y su revisión guardada.")
         return self
 
 

@@ -21,6 +21,17 @@ INTAKE = {
 }
 
 
+def propose_guided(client, version=0):
+    path = "/api/v1/studio/onboarding/intake"
+    current = client.get(path).json()["intake"]
+    revision = current["revision"] if current else None
+    saved = client.put(path, headers=headers(client), json={
+        "revision": revision,
+        "progress": {"step": 4, **{key: INTAKE[key] for key in ("goal", "tasks", "rules", "escalation")}},
+    }).json()["intake"]
+    return propose(client, version=version, source="guided", intake=INTAKE, intakeRevision=saved["revision"])
+
+
 def test_guided_draft_recovery_stale_version_and_free_rehearsal(env):
     client, other = account(), account("other@example.com")
     original = client.get("/api/v1/state").json()
@@ -28,7 +39,7 @@ def test_guided_draft_recovery_stale_version_and_free_rehearsal(env):
     simulate = "/api/v1/studio/onboarding/simulate"
     with respx.mock(assert_all_called=False) as upstream:
         log = upstream.route().respond(500)
-        proposal = propose(client, source="guided", intake=INTAKE)
+        proposal = propose_guided(client)
         assert "calendarRead" not in proposal["changes"]
         assert "Derivar urgencias" in proposal["changes"]["instructions"]
         assert client.get(proposals).json()["proposal"] == proposal
@@ -40,7 +51,7 @@ def test_guided_draft_recovery_stale_version_and_free_rehearsal(env):
         path = proposals + "/" + proposal["id"]
         assert client.post(path, headers=headers(client), json={"action": "apply"}).status_code == 409
         assert client.post(path, headers=headers(client), json={"action": "cancel"}).is_success
-        proposal = propose(client, version=1, source="guided", intake=INTAKE)
+        proposal = propose_guided(client, version=1)
         path = proposals + "/" + proposal["id"]
         greeting = "Hola, taller de prueba. ¿Qué mantenimiento necesitas?"
         for _ in range(2):
@@ -132,7 +143,7 @@ def test_guided_calendar_oauth_denial_retry_and_tenant_binding(env):
     assert b.get(card_url).json()["state"] == "available"
     assert a.post(start_url, headers=headers(a)).status_code == 409
     assert not a.get("/api/v1/state").json()["profile"]["calendarRead"]
-    proposal = propose(a, source="guided", intake=INTAKE)
+    proposal = propose_guided(a)
     assert proposal["changes"]["calendarRead"] is False
     path = "/api/v1/studio/proposals/" + proposal["id"]
     assert a.post(path, headers=headers(a), json={
