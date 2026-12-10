@@ -349,7 +349,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch));
             <p v-if="!selected.resources.length" class="status-note">{{ selected.id === 'servicedesk' ? t(selected.connectUrl ? 'Conecta con Zoho para seleccionar el portal autorizado.' : 'Falta configurar el portal de este espacio.') : t('Falta el acceso de laboratorio o el recurso fijado para este workspace.') }}</p>
             <details v-if="selected.id === 'notion'" class="notion">
               <summary>{{ t('Gestionar páginas autorizadas de Notion') }}</summary>
-              <NotionCatalogSettings @changed="refreshSelected"/>
+              <NotionCatalogSettings :key="data?.workspace" @changed="refreshSelected"/>
             </details>
           </template>
           <template v-else-if="step === 2">

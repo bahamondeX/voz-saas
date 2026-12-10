@@ -837,5 +837,10 @@
   "Página padre exacta": "Página padre exacta",
   "Crear subpágina": "Crear subpágina",
   "El permiso no permite proponer una subpágina aquí.": "El permiso no permite proponer una subpágina aquí.",
-  "Usa un título de una sola línea.": "Usa un título de una sola línea."
+  "Usa un título de una sola línea.": "Usa un título de una sola línea.",
+  "Contenido de la página Notion": "Contenido de la página Notion",
+  "No hay texto visible en esta página de resultados.": "No hay texto visible en esta página de resultados.",
+  "Cargar más texto de Notion": "Cargar más texto de Notion",
+  "La consulta o el acceso de Notion cambió. Empieza de nuevo.": "La consulta o el acceso de Notion cambió. Empieza de nuevo.",
+  "Notion no devolvió la revisión de la página.": "Notion no devolvió la revisión de la página."
 }

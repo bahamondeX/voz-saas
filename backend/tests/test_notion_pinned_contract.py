@@ -49,6 +49,7 @@ def upstream(request):
 
 def page(page_id, label, *, trashed=False):
     return {"object": "page", "id": page_id, "in_trash": trashed,
+            "last_edited_time": "2026-12-10T00:00:00.000Z",
             "properties": {"label": {"type": "title", "title": [{"type": "text", "plain_text": label}]}}}
 
 
@@ -65,8 +66,15 @@ def select_page(client, page_id):
     return client.put(f"{API}/pages/{page_id}", headers=headers(client))
 
 
-def test_search_short_pages_with_exact_pinned_cursor_and_in_trash(installation):
+def test_search_short_pages_with_exact_pinned_cursor_and_in_trash(installation, env, monkeypatch):
     client, _ = installation
+    foreign = account("foreign@example.com")
+    with env() as db:
+        row = Connection(workspace_id=foreign.get("/api/v1/state").json()["workspaceId"], provider="notion")
+        notion.write_tokens(row, {"bot_id": "fixture-install", "workspace_id": "fixture-team",
+                                  "access_token": "fixture-access"})
+        db.add(row)
+        db.commit()
     cursors = ("search:/+?=a", "search:/+?=b")
     page_a, page_b, trashed = (str(uuid4()) for _ in range(3))
     filters = {"filter": {"property": "object", "value": "page"}, "page_size": 20}
@@ -91,12 +99,25 @@ def test_search_short_pages_with_exact_pinned_cursor_and_in_trash(installation):
     with respx.mock(base_url=notion.ORIGIN, assert_all_mocked=True) as mocked:
         search_route = mocked.post("search").mock(side_effect=search)
         first = get(client, "/pages", q="Taller").json()
-        assert first == {"pages": [{"id": page_a, "title": "Taller A"}], "selected": [], "nextCursor": cursors[0]}
+        assert first["pages"] == [{"id": page_a, "title": "Taller A"}] and first["selected"] == []
+        assert first["nextCursor"] and first["nextCursor"] != cursors[0]
+        assert get(client, "/pages", q="Otro", cursor=first["nextCursor"]).status_code == 409
+        assert get(foreign, "/pages", q="Taller", cursor=first["nextCursor"]).status_code == 409
+        with monkeypatch.context() as changed:
+            changed.setattr(notion, "VERSION", "2026-12-01")
+            assert get(client, "/pages", q="Taller", cursor=first["nextCursor"]).status_code == 409
         empty = get(client, "/pages", q="Taller", cursor=first["nextCursor"]).json()
-        assert empty == {"pages": [], "selected": [], "nextCursor": cursors[1]}
+        assert empty["pages"] == [] and empty["nextCursor"] and empty["nextCursor"] != cursors[1]
         last = get(client, "/pages", q="Taller", cursor=empty["nextCursor"]).json()
         assert last == {"pages": [{"id": page_b, "title": "Taller B"}], "selected": [], "nextCursor": None}
         assert get(client, "/pages").json() == {"pages": [], "selected": [], "nextCursor": None}
+        assert search_route.call_count == 4
+        with env() as db:
+            stored = notion.connection(db, installation[1])
+            notion.write_tokens(stored, {"bot_id": "fixture-install", "workspace_id": "fixture-team",
+                                         "access_token": "changed-fixture-token"})
+            db.commit()
+        assert get(client, "/pages", q="Taller", cursor=first["nextCursor"]).status_code == 409
         assert search_route.call_count == 4
 
 
@@ -106,10 +127,14 @@ def test_selected_page_direct_children_short_pages_and_nested_boundary(installat
     cursor = "children:/+?=a"
     path = f"/pages/{parent}/content"
 
+    revision = "2026-12-10T00:00:00.000Z"
+
     def pull_page(request):
         upstream(request)
         page_id = request.url.path.rsplit("/", 1)[-1]
-        return httpx.Response(200, json=page(page_id, "Guía ficticia", trashed=page_id == trashed))
+        return httpx.Response(200, json={
+            **page(page_id, "Guía ficticia", trashed=page_id == trashed), "last_edited_time": revision,
+        })
 
     def children(request):
         upstream(request)
@@ -134,11 +159,13 @@ def test_selected_page_direct_children_short_pages_and_nested_boundary(installat
         assert select_page(client, trashed).status_code == 403
         assert select_page(client, parent).json() == {"id": parent, "title": "Guía ficticia"}
         first = get(client, path).json()
-        assert first == {"blocks": [], "nextCursor": cursor}
+        assert first["blocks"] == [] and first["nextCursor"] and first["nextCursor"] != cursor
         assert get(client, f"/pages/{nested}/content").status_code == 404
         assert get(client, path, cursor=first["nextCursor"]).json() == {
             "blocks": [{"id": paragraph, "text": "<b>literal</b>"}], "nextCursor": None,
         }
+        revision = "2026-12-10T01:00:00.000Z"
+        assert get(client, path, cursor=first["nextCursor"]).status_code == 409
         assert read_route.call_count == 2
         assert read_route.calls[0].request.url.path.endswith(f"/{parent}/children")
 
@@ -240,6 +267,7 @@ def test_existing_schema_and_legacy_notion_rows_survive_idempotent_initializatio
         return response([])
 
     with respx.mock(base_url=notion.ORIGIN, assert_all_mocked=True) as mocked:
+        mocked.get(f"pages/{page_id}").respond(200, json=page(page_id, "Página seleccionada"))
         blocks = mocked.get(f"blocks/{page_id}/children").mock(side_effect=read)
         assert get(client, f"/pages/{page_id}/content").json() == {"blocks": [], "nextCursor": None}
         assert client.post(f"{API}/pages/{page_id}/notes", headers=headers(client),

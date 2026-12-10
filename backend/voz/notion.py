@@ -6,6 +6,7 @@ import time
 from uuid import UUID
 
 import httpx
+from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
@@ -153,7 +154,7 @@ async def active_tokens(db, wid):
         write_tokens(row, fresh, tokens)
         tokens = unseal(row.tokens)
     db.commit()
-    return tokens
+    return {**tokens, "connection_id": row.id}
 
 
 def title(item):
@@ -164,13 +165,31 @@ def title(item):
     return "Página sin título"
 
 
-def next_cursor(data):
+def cursor_scope(workspace, actor, tokens, *, browse, resource):
+    return {"workspace": workspace, "actor": actor, "version": VERSION, "browse": browse,
+            "grant": hashlib.sha256(tokens["access_token"].encode()).hexdigest(),
+            "installation": [tokens["connection_id"], tokens.get("workspace_id"), tokens.get("bot_id")], "resource": resource}
+
+
+def provider_cursor(cursor, scope):
+    if not cursor:
+        return "", None
+    try:
+        data = unseal(cursor)
+        if data["scope"] != scope or data["expires"] <= time.time():
+            raise ValueError()
+        return data["cursor"], data.get("revision")
+    except (InvalidToken, KeyError, ValueError, TypeError):
+        raise HTTPException(409, "La consulta o el acceso de Notion cambió. Empieza de nuevo.") from None
+
+
+def next_cursor(data, scope, previous, revision=None):
     if data.get("has_more") is not True:
         return None
     cursor = data.get("next_cursor")
-    if not isinstance(cursor, str) or not cursor:
+    if not isinstance(cursor, str) or not cursor or cursor == previous or len(cursor) > 1600:
         raise HTTPException(502, "Notion no devolvió el cursor de la siguiente página.")
-    return cursor
+    return seal({"scope": scope, "cursor": cursor, "revision": revision, "expires": int(time.time()) + 600})
 
 
 def own_page(db, wid, page_id):
@@ -181,22 +200,28 @@ def own_page(db, wid, page_id):
 
 
 @router.get("/pages")
-async def pages(q: str = Query("", max_length=120), cursor: str = Query("", max_length=200),
+async def pages(q: str = Query("", max_length=120), cursor: str = Query("", max_length=8192),
                 user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
     throttle(db, "notion-search:" + w.id, 30, 300)
     picked = list(db.scalars(select(AppResource).where(AppResource.workspace_id == w.id, AppResource.app == "notion")))
+    tokens = await active_tokens(db, w.id)
+    scope = cursor_scope(w.id, user.id, tokens, browse="search", resource=[
+        q, sorted(resource.resource_id for resource in picked),
+    ])
+    upstream_cursor, _ = provider_cursor(cursor, scope)
     payload = {"filter": {"property": "object", "value": "page"}, "page_size": 20}
     if q:
         payload["query"] = q
-    if cursor:
-        payload["start_cursor"] = cursor
-    data = await request_notion("POST", "search", tokens=await active_tokens(db, w.id), payload=payload)
+    if upstream_cursor:
+        payload["start_cursor"] = upstream_cursor
+    data = await request_notion("POST", "search", tokens=tokens, payload=payload)
+    results = {p["id"]: {"id": p["id"], "title": title(p)} for p in data.get("results", [])
+               if p.get("object") == "page" and not p.get("in_trash")}
     return {
-        "pages": [{"id": p["id"], "title": title(p)} for p in data.get("results", [])
-                  if p.get("object") == "page" and not p.get("in_trash")],
+        "pages": list(results.values()),
         "selected": [{"id": p.resource_id, "title": p.label} for p in picked],
-        "nextCursor": next_cursor(data),
+        "nextCursor": next_cursor(data, scope, upstream_cursor),
     }
 
 
@@ -222,24 +247,35 @@ def deselect_page(page_id: UUID, user=Depends(current_user), db: DB = Depends(ge
 
 
 @router.get("/pages/{page_id}/content")
-async def read_page(page_id: UUID, cursor: str = Query("", max_length=200),
+async def read_page(page_id: UUID, cursor: str = Query("", max_length=8192),
                     user=Depends(current_user), db: DB = Depends(get_db)):
     w = workspace_for(db, user)
     own_page(db, w.id, page_id)
     throttle(db, "notion-read:" + w.id, 40, 300)
+    tokens = await active_tokens(db, w.id)
+    scope = cursor_scope(w.id, user.id, tokens, browse="blocks", resource=str(page_id))
+    upstream_cursor, previous_revision = provider_cursor(cursor, scope)
+    page = await request_notion("GET", f"pages/{page_id}", tokens=tokens)
+    if page.get("object") != "page" or page.get("id") != str(page_id) or page.get("in_trash"):
+        raise HTTPException(403, "La página de Notion ya no está disponible.")
+    revision = page.get("last_edited_time")
+    if upstream_cursor and (not revision or revision != previous_revision):
+        raise HTTPException(409, "La consulta o el acceso de Notion cambió. Empieza de nuevo.")
     params = {"page_size": 25}
-    if cursor:
-        params["start_cursor"] = cursor
-    data = await request_notion("GET", f"blocks/{page_id}/children", params=params, tokens=await active_tokens(db, w.id))
-    items = []
+    if upstream_cursor:
+        params["start_cursor"] = upstream_cursor
+    data = await request_notion("GET", f"blocks/{page_id}/children", params=params, tokens=tokens)
+    if data.get("has_more") is True and not revision:
+        raise HTTPException(502, "Notion no devolvió la revisión de la página.")
+    items = {}
     for block in data.get("results", []):
         if block.get("in_trash"):
             continue
         kind = block.get("type", "")
         text = "".join(item.get("plain_text", "") for item in block.get(kind, {}).get("rich_text", []))
         if text:
-            items.append({"id": block["id"], "text": text[:2000]})
-    return {"blocks": items, "nextCursor": next_cursor(data)}
+            items[block["id"]] = {"id": block["id"], "text": text[:2000]}
+    return {"blocks": list(items.values()), "nextCursor": next_cursor(data, scope, upstream_cursor, revision)}
 
 
 class AppendNote(BaseModel):

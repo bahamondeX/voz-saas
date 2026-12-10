@@ -837,5 +837,10 @@
   "Página padre exacta": "Exact parent page",
   "Crear subpágina": "Create subpage",
   "El permiso no permite proponer una subpágina aquí.": "This permission does not allow proposing a subpage here.",
-  "Usa un título de una sola línea.": "Use a single-line title."
+  "Usa un título de una sola línea.": "Use a single-line title.",
+  "Contenido de la página Notion": "Notion page content",
+  "No hay texto visible en esta página de resultados.": "There is no visible text on this results page.",
+  "Cargar más texto de Notion": "Load more Notion text",
+  "La consulta o el acceso de Notion cambió. Empieza de nuevo.": "The Notion query or access changed. Start again.",
+  "Notion no devolvió la revisión de la página.": "Notion did not return the page revision."
 }
