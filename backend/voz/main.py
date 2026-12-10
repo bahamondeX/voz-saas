@@ -31,6 +31,7 @@ from . import (
     retail_lab,
     servicedesk,
     studio,
+    studio_calendar_fixture,
     welcome_phone,
     workspaces,
 )
@@ -75,6 +76,7 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(workspaces.router)
 app.include_router(studio.router)
+app.include_router(studio_calendar_fixture.router)
 app.include_router(google_lab.router)
 app.include_router(b2b_lab.router)
 app.include_router(crm_lab.router)
