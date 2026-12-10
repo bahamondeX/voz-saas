@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     acceptance_gmail_subject: str = ""
     studio_calendar_fixture: bool = False
     studio_drive_fixture: bool = False
+    studio_zendesk_fixture: bool = False
+    studio_zendesk_fixture_note: bool = False
+    studio_zendesk_fixture_grants: str = "{}"
     studio_notion_fixture: bool = False
     studio_notion_fixture_write: bool = False
     studio_notion_fixture_grants: str = "{}"
