@@ -144,6 +144,33 @@ node --test frontend/tests/studio-preferences.test.mjs
 
 Se verificaron SQLite (6 pruebas), locales/tema/marca (4 pruebas), Ruff y la compilación en memoria del componente Vue y su plantilla. Queda pendiente comprobar en Chromium móvil y escritorio que el foco pasa al encabezado de la página 2 o al aviso de error, que el reintento conserva la página seleccionada y que la revocación deja el panel sin fragmentos. Reutilizar la demo de **Taller sur** con un build local cuando el disco tenga margen.
 
+## Primer tramo de escritura y actualización · PostgreSQL
+
+Base local `b72be69` en `studio/voz-saas-window-1`. La referencia local `origin/main` estaba en `becbf43`. El [inventario reproducible](VOZ-CONNECTOR-INVENTORY.md) contiene 220 filas de catálogo, Composer, fixtures, voz y ejecución registrada. La [guía de revisión y publicación](VOZ-CONNECTOR-RELEASE.md) registra los permisos y operaciones prioritarios, el nivel de prueba y el procedimiento de staging, smoke y reversión. Falta auditar cada operación aplicable contra el proveedor, sobre todo los API y scopes mínimos fuera del grupo prioritario. El inventario no certifica la cobertura de escritura del producto.
+
+| Commit | Cambio |
+| --- | --- |
+| `0f8aeb0` | Runner de aceptación con comprobación del clúster PostgreSQL desechable y navegador migrado a PostgreSQL. |
+| `46fea3a` | Revisar, confirmar, cancelar y conciliar alta de subpágina, edición de título o edición de un bloque permitido, solo sobre una copia sintética. |
+| `d989fa8` | Inventario y guía de publicación. |
+
+Pasaron 39 pruebas focalizadas en PostgreSQL 14.17 desechable, con inventario, Notion, Calendar y ManageEngine. Pasaron 2 recorridos Chromium de la paginación Notion en PostgreSQL, a 390 y 1280 px, incluidos foco, timeout/reintento y revocación. La prueba de escritura usó API. El botón público de creación sigue deshabilitado. El recibo histórico muestra solo ID, huella y fecha para el actor, sin contenido ni permiso de escritura. Los timeouts antes/después de confirmar se conciliaron con GET sin segundo POST. El ensayo no utilizó cuentas, telefonía ni transportes externos. Twilio conserva la telefonía.
+
+Con el clúster PostgreSQL descartable local ya arrancado y un intérprete existente:
+
+```sh
+export PY_VOZ="$PWD/../voz/backend/.venv/bin/python"
+export TEST_VOZ_PLATFORM_DATABASE_URL=postgresql+psycopg://voz_window2@127.0.0.1:55439/voz_platform_test
+export TEST_VOZ_DISPOSABLE_PGDATA=/private/tmp/voz-window2-pg.7ORQmf/data
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py
+# Con frontend/.output/public generado y margen APFS:
+PYTHONPATH=/private/tmp/voz-studio-window-1-browser312 \
+  VOZ_BROWSER_EXECUTABLE='/Applications/Chromium.app/Contents/MacOS/Chromium' \
+  scripts/check-studio-postgres.sh ../scripts/check-studio-onboarding.py
+```
+
+Próximo tramo para revisión: conectar al Composer la revisión del padre y de un campo de texto permitido, exponer la consulta segura de recibo después del timeout y repetir las pruebas de dos sesiones en navegador. Mantener apagada la capacidad por defecto y revisar el contrato oficial de Notion para validar recurso y campo antes de proponer un transporte real.
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
