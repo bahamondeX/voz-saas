@@ -27,7 +27,7 @@ El checkout original en `/Users/oscarbahamonde/Desktop/voz` quedó en `review/vo
 
 La prueba de escritorio registra la cuenta desde el formulario, guarda el objetivo y abre un segundo contexto de Chromium con un login independiente. La segunda sesión retoma el avance. Una edición adelantada en esa sesión impide sobrescribirlo desde la primera hasta cargar la revisión guardada. Se repitieron la omisión y el retorno de OAuth, la edición y la simulación de texto. El navegador guarda solo la respuesta aún sin confirmar y el estado de interfaz en su pestaña. El servidor guarda respuestas confirmadas y el paso durante 24 horas desde la última edición. El descarte y la aplicación de una propuesta ligada borran el avance de forma explícita. El contenido vencido se elimina en la siguiente consulta. La conexión, sus secretos y los permisos del agente se gestionan por separado.
 
-El contrato de cita usa `/api/v1/studio/fixtures/calendar`. Está limitado al entorno local `development` con `STUDIO_CALENDAR_FIXTURE=true` y fuera del modo de aceptación con proveedores. La bandera viene apagada. El endpoint devuelve 404 fuera de ese entorno. El contrato ofrece franjas ficticias de 30 minutos, valida una zona IANA y devuelve un resumen junto a una huella de la propuesta, tenant, payload, revisión y vencimiento de cinco minutos. Confirmar hace una sola inserción ficticia en la base local. Un reintento da el mismo recibo con cargo cero. La API rechaza un intervalo ocupado, una revisión cambiada, una confirmación de otro tenant y un vínculo alterado o vencido. El fixture no tiene entrada en el panel ni utiliza OAuth de Google, credenciales o transporte de proveedor.
+El contrato de cita usa `/api/v1/studio/fixtures/calendar`. Está limitado al entorno local `development` con `STUDIO_CALENDAR_FIXTURE=true` y fuera del modo de aceptación con proveedores. La bandera viene apagada. El endpoint devuelve 404 fuera de ese entorno. El contrato ofrece franjas ficticias de 30 minutos, valida una zona IANA y devuelve un resumen junto a una huella de la propuesta, tenant, payload, revisión y vencimiento de cinco minutos. Confirmar hace una sola inserción ficticia en la base local. Un reintento da el mismo recibo con cargo cero. La API rechaza un intervalo ocupado, una revisión cambiada, una confirmación de otro tenant y un vínculo alterado o vencido. En ese corte, el fixture aún carecía de entrada en el panel. El adaptador usa exclusivamente la base local.
 
 ### Evidencia de la continuación
 
@@ -39,7 +39,22 @@ El contrato de cita usa `/api/v1/studio/fixtures/calendar`. Está limitado al en
 "$PY_VOZ" -m pytest -q tests/test_studio.py tests/test_studio_onboarding.py tests/test_studio_calendar_fixture.py
 ```
 
-La recuperación se verificó con sesiones independientes de la cuenta ficticia y con aislamiento entre propietarios. El caso de cita cubre el contrato de confirmación y el efecto transaccional local. La validación con proveedor, el selector de calendario autorizado, la conciliación frente a timeout, la auditoría de producción y la interfaz de cita quedan pendientes. El primer ensayo de voz sigue siendo un guion de texto etiquetado.
+La recuperación se verificó con sesiones independientes de la cuenta ficticia y con aislamiento entre propietarios. El caso de cita cubre el contrato de confirmación y el efecto transaccional local. En ese corte seguían pendientes la validación con proveedor, el selector de calendario autorizado, la revisión en el panel y la conciliación frente a timeout. El primer ensayo de voz sigue siendo un guion de texto etiquetado.
+
+## Cierre de la ventana · citas en el panel
+
+| Commit | Cambio |
+| --- | --- |
+| `fb08a94` | Cancelación transaccional, bloqueo de confirmaciones invalidadas y consulta de recibo para resultados inciertos. |
+| `f2013a4` | Revisión de cita, corrección, confirmación y conciliación visibles en Pruebas bajo la bandera del fixture. |
+
+Desde **Pruebas → Citas de laboratorio**, el propietario elige una franja, indica zona IANA y escribe el resumen. El modal de revisión muestra calendario ficticio, inicio, fin y resumen. Cancelar o pulsar Escape cancela esa propuesta y permite corregir el formulario. Una propuesta vencida, de otra revisión o de una ejecución anterior del laboratorio requiere una nueva revisión. La bandera permanece apagada por defecto y la API devuelve 404 fuera del entorno local permitido.
+
+Si el envío pierde su respuesta, el panel conserva el identificador de la operación en la pestaña y muestra el resultado como incierto. **Consultar estado** realiza una lectura. Si existe recibo del mismo identificador, muestra la confirmación. Si el adaptador no dejó un recibo, mantiene el estado pendiente y la franja ocupada para impedir otro intento. El adaptador ficticio deposita sus efectos en SQLite o PostgreSQL local. Para una integración real aún hay que definir conservación de idempotencia, consulta de evidencias del proveedor, reconciliación y manejo operativo de reservas pendientes.
+
+- **17 pruebas focalizadas aprobadas** en SQLite y PostgreSQL desechable para Studio, onboarding y Calendar. Cubren bandera apagada, doble confirmación concurrente en PostgreSQL, cancelación sin efecto, revisión obsoleta, expiración, revocación, timeout con recibo y timeout sin recibo. El caso de revocación frente al reinicio fue verificado en SQLite.
+- **2 recorridos de Chromium aprobados** con regresión del onboarding. Móvil verifica que la bandera apagada oculte el control y cierre la API. Escritorio verifica foco, Escape, cancelación, doble activación y pérdida de respuesta después de un único POST. La consulta de estado recuperó el recibo sin otro envío.
+- [Revisión de la cita](evidence/studio/window-1/cita-revision.png), [resultado incierto](evidence/studio/window-1/cita-incierta.png) y [recibo conciliado](evidence/studio/window-1/cita-conciliada.png). Las capturas usan datos ficticios. Pasaron TypeScript, la generación de Nuxt, las pruebas de locales y contraste y Ruff de los módulos revisados.
 
 ## Caso recorrido
 
@@ -102,4 +117,4 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Siguiente prompt
 
-> Continúa en la rama local `studio/voz-saas-window-1` en el MacBook desde el último commit. Usa el contrato local de cita como base para un flujo de panel con selección explícita de recurso y campos. Conserva Calendar como fixture hasta validar revocación, doble confirmación, solapamiento, expiración y conciliación de resultado incierto. Valida el patrón con la regresión de ManageEngine sin cambiar su conducta. Si queda tiempo en esa ventana, reemplaza los turnos fijos del ensayo por una respuesta determinista que use la configuración guardada y conserve cero cargos y cero llamadas. Actualiza este handoff y la [hoja de ruta](VOZ-SAAS-ROADMAP.md).
+> Continúa en el worktree local de Voz Studio. Mantén el panel de citas detrás de la bandera. Define una operación de Calendar contra un adaptador de laboratorio con calendario explícito, permisos de recurso y campos permitidos, recibo e idempotencia verificables. Añade una cola o vista de conciliación de efectos inciertos, con consulta segura y sin reenvío automático, y valida el patrón con regresiones de ManageEngine. Conserva pruebas negativas de revocación, colisión de intervalo y separación de tenants. Antes de conectar un proveedor real, registra las decisiones de alcance y autorización necesarias y actualiza el handoff y la [hoja de ruta](VOZ-SAAS-ROADMAP.md).
