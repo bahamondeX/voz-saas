@@ -52,13 +52,13 @@ def sign_in(client, email):
 
 def main():
     version = os.getenv("RELEASE_PROBE_VERSION", "calendar")
-    assert version in {"baseline", "candidate", "fallback", "calendar", "paused"}
-    receipt = Path(os.environ["RELEASE_PROBE_RECEIPT"]) if version in {"candidate", "fallback"} else None
+    assert version in {"baseline", "candidate", "fallback", "calendar", "paused", "recovery"}
+    receipt = Path(os.environ["RELEASE_PROBE_RECEIPT"]) if version in {"candidate", "fallback", "recovery"} else None
     verify_cluster(engine, os.environ["TEST_VOZ_DISPOSABLE_PGDATA"])
     Base.metadata.create_all(engine)
     config = settings()
     assert config.secure and not config.ob_auth_enabled and not config.registration_enabled
-    if version == "paused":
+    if version in {"paused", "recovery"}:
         assert config.legacy_action_dispatch_paused
     fixture_flags = [name for name, field in Settings.model_fields.items()
                      if field.annotation is bool and name.startswith("studio_") and "fixture" in name]
@@ -69,7 +69,7 @@ def main():
     password = fixture_password(email)
     with SessionLocal() as db:
         postgres = db.scalar(text("SHOW server_version"))
-        if version == "fallback":
+        if version in {"fallback", "recovery"}:
             held = json.loads(receipt.read_text())
             operation = db.get(Operation, held["id"])
             assert operation and operation.status == held["status"] == "executing"
@@ -223,6 +223,15 @@ def main():
                     assert client.get(endpoint + "/status").json() == {"id": identifier, "status": "pending"}
                 assert client.delete(endpoint).is_success
                 assert client.get(endpoint + "/status").json()["status"] == "cancelled"
+                assert len(calls) == before_mail
+            elif version == "recovery":
+                endpoint = "/api/v1/actions/" + held["id"]
+                assert client.get(endpoint + "/status").status_code == 404
+                sign_in(client, previous_email)
+                for status_path in ("/status", "/mail-status"):
+                    assert client.get(endpoint + status_path).json() == {"id": held["id"], "status": "uncertain"}
+                assert client.post(endpoint + "/execute", json={"confirm": True}).status_code == 409
+                assert client.delete(endpoint).status_code == 409
                 assert len(calls) == before_mail
             elif version in {"baseline", "fallback"}:
                 for identifier in mail_ids.values():
