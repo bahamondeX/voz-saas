@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 46 | 46 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 50 | 50 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 14 | 14 | 0 | 12 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -16,7 +16,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 - Crear subpáginas, actualizar títulos y actualizar bloques de Notion pertenecen al fixture de Composer. Ajustes ofrece búsqueda, lectura y la operación existente de añadir notas.
 - Las asignaciones del catálogo guardan una política de borrador. No registran herramientas nuevas en el agente ni prueban la operación anunciada.
 - Las herramientas sintéticas confirman despacho o rechazo local. No certifican audio de un cliente ni tráfico del proveedor. Las pruebas negativas se muestran aparte de la cobertura funcional.
-- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado (test_studio_delivery_rehearsal.py). Su recibo dice «Simulación: no enviado». Las dos filas de entrega siguen ausentes.
+- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado (test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). Su recibo dice «Simulación: no enviado». Las dos filas de entrega siguen ausentes.
 
 ## Funciones y evidencia
 
@@ -29,8 +29,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | airtable | configuration | read | lab |  | Lab CRM · read |
 | asana | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | asana | composer-assignment | read | assignment |  | Asignación Composer · read |
-| asana | configuration | prepare · Proyecto del caso · Crear la tarea Revisar solicitud. Responsable propuesto: Operador de laboratorio. Fecha propuesta: 2026-12-02 | lab |  | Lab CRM · prepare |
-| asana | configuration | read | lab |  | Lab CRM · read |
+| asana | configuration | prepare · Proyecto del caso · Crear la tarea Revisar solicitud. Responsable propuesto: Operador de laboratorio. Fecha propuesta: 2026-12-02 | lab | contract · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource, postgres · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource | Lab CRM · prepare |
+| asana | configuration | read | lab | contract · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource, postgres · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource | Lab CRM · read |
 | calendly | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | calendly | composer-assignment | read | assignment |  | Asignación Composer · read |
 | calendly | configuration | prepare · Cita del caso · Ofrecer la reprogramación como alternativa a la reserva | lab |  | Lab CRM · prepare |
@@ -123,8 +123,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | intercom | configuration | read | lab | contract · test_crm_lab.py::test_scoped_provider_contract, postgres · test_crm_lab.py::test_scoped_provider_contract | Lab CRM · read |
 | linear | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | linear | composer-assignment | read | assignment |  | Asignación Composer · read |
-| linear | configuration | prepare · Equipo del caso · Revisar las coincidencias y escalar la incidencia existente | lab |  | Lab CRM · prepare |
-| linear | configuration | read | lab |  | Lab CRM · read |
+| linear | configuration | prepare · Equipo del caso · Revisar las coincidencias y escalar la incidencia existente | lab | contract · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource, postgres · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource | Lab CRM · prepare |
+| linear | configuration | read | lab | contract · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource, postgres · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource | Lab CRM · read |
 | microsoft | configuration | review-legacy-mail | registered | contract · test_studio.py, postgres · test_studio.py | Correo Ajustes · review-legacy-mail |
 | microsoft | configuration | review-mail-send | registered | contract · test_commerce.py, postgres · test_commerce.py | Graph comercial · review-mail-send |
 | microsoft | voice | availability | registered | contract · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar, postgres · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar, synthetic-voice · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar | Voz /request · availability |

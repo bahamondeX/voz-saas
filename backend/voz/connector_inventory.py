@@ -273,6 +273,8 @@ def evidence(row):
     if (surface == "Lab CRM" and connector in {"salesforce", "pipedrive", "intercom", "freshdesk"}
             and operation in {"read", "prepare"}):
         return "PostgreSQL y HTTP interceptado; recurso fijado, grant vigente, borrador local"
+    if surface == "Lab CRM" and connector in {"asana", "linear"} and operation in {"read", "prepare"}:
+        return "PostgreSQL y HTTP interceptado; identidad exacta, scope de lectura y borrador local"
     if (connector, surface, operation) == ("notion", "Lab CRM", "read"):
         return "PostgreSQL; HTTP 2026-03-11 interceptado, hasta cuatro lotes directos y cita ligada al grant"
     if surface == "Graph comercial" and operation in {"list-items", "list-tables-columns"}:

@@ -726,3 +726,22 @@ Composer puede mostrar un ensayo de entrega después de guardar un borrador fict
 Pasaron 16 pruebas PostgreSQL de simulación y regresiones de borradores/flags. Tras vincular el digest a la operación, pasaron otras 15 pruebas de simulación e inventario. Se verificaron dos sesiones, recibo sin reenviar, falta de permiso, cambio de borrador, cambio de adjunto o revisión de canal, cancelación, vencimiento, intento con digest de otra revisión y flags forzados fuera de desarrollo. Compilaron las plantillas y bloques script de los cinco componentes Vue afectados, y se validaron ambos JSON de locales. No se generó un frontend nuevo ni se probó el clic en navegador.
 
 La cobertura funcional de Composer queda en 27/29. El [reporte de cobertura](VOZ-CONNECTOR-COVERAGE.md) identifica el ensayo como evidencia local separada. Ver [permisos y plan de aceptación](VOZ-CONNECTOR-RELEASE.md) antes de una beta autorizada. El próximo corte visible es probar guardar → revisar → cancelar/confirmar → consultar el recibo en un entorno de desarrollo aislado con navegador. El ensayo debe permanecer inaccesible en staging y producción; un futuro beta que use envíos requiere otro contrato y autorización.
+
+## Ensayo visible de Gmail/Slack y límites de Asana/Linear
+
+Corte de trabajo a partir de `f938f92` en `review/notion-connected-pagination`. Chromium pasó dos recorridos con frontend generado offline desde ese SHA, API local en loopback y PostgreSQL 14.17 desechable. A 390 y 1280 px, cada recorrido guardó los dos borradores con teclado, comprobó destino y texto exactos, probó la segunda confirmación y el foco, y forzó un cambio sintético de adjunto Gmail o revisión de canal Slack. El servidor respondió 403. El panel mostró el error y requirió consultar el recibo antes de cancelar y preparar una revisión nueva. La confirmación fresca devolvió `sent:false` y el aviso «Simulación: no enviado». Con la bandera apagada desaparecieron los dos controles y sobrevivieron los borradores. La primera ejecución falló en la intercepción del cambio de adjunto; al trasladar esa inyección a la entrada ASGI local, ambas anchuras pasaron. Se reutilizó Chromium instalado, con movimiento reducido y tráfico del navegador restringido al origen local.
+
+Asana y Linear aportan cuatro filas nuevas a Ajustes con pruebas funcionales PostgreSQL. Se verifican proyecto/tarea y organización/equipo exactos junto con scopes de lectura. El borrador queda pendiente, con efecto externo y ejecución deshabilitados. Otro workspace y cambiar el recurso o scope invalidan el permiso, antes de nueva consulta. Los recibos de sandbox antiguos sin huella requieren repetir la lectura. Ajustes queda en 50/83, voz en 14/24 y Composer en 27/29. El simulador se acredita aparte del envío de Gmail y la publicación de Slack.
+
+```sh
+# Usar únicamente PostgreSQL local descartable y dependencias de prueba instaladas.
+# VOZ_REHEARSAL_STATIC apunta a frontend/.output/public generado desde f938f92.
+# VOZ_BROWSER_EXECUTABLE apunta al Chromium existente.
+scripts/check-studio-postgres.sh --tb=short \
+  ../scripts/check-studio-delivery-rehearsal.py \
+  tests/test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_studio_delivery_rehearsal.py tests/test_connector_inventory.py tests/test_crm_lab.py
+```
+
+El primer comando pasó 6 casos en 9,01 s. El segundo pasó 65 regresiones en 13,88 s. Se usaron puertos efímeros de loopback para la prueba y el runner cerró su PostgreSQL. Ni la imagen `b61dc84` ni el Worker candidato cambiaron. El ensayo cubre el delta local y queda pendiente el clic contra el par exacto de la candidata publicada. Para el siguiente gate, usar el [runbook de release privado](VOZ-RELEASE-READINESS-LOCAL.md#qa-mínimo-para-el-destino-privado) con arquitectura confirmada, identidad sintética autorizada y artefactos de reversión identificados. Twilio sigue siendo el único proveedor de telefonía.

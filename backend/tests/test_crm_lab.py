@@ -330,3 +330,67 @@ def test_notion_paged_context_is_cited_only_after_review_of_same_grant(env, scen
             assert response["status"] == "blocked"
             assert fragment not in response["outcome"]
             assert prepare(owner, response["id"]).status_code == 409
+
+
+@pytest.mark.parametrize("provider", ["Asana", "Linear"])
+@pytest.mark.parametrize("drift", ["target", "scope"])
+def test_project_support_reads_and_prepares_against_exact_resource(env, provider, drift):
+    owner, other = account(), account("outside-project@example.com")
+    config = setup_lab(owner)
+    team, organization = str(UUID(int=12)), str(UUID(int=15))
+    config[provider.lower()] = (
+        {"project": "600", "task": "601", "scopes": ["projects:read", "tasks:read"], "token": "fixture-project"}
+        if provider == "Asana" else
+        {"team": team, "organization": organization, "scopes": ["read"], "token": "fixture-linear"}
+    )
+    settings().acceptance_crm_json = SecretStr(json.dumps(config))
+
+    def linear_response(req):
+        request = json.loads(req.content)
+        assert request["variables"] == {"team": team, "title": REF}
+        assert request["query"].strip().startswith("query") and "mutation" not in request["query"]
+        return httpx.Response(200, json={"data": {
+            "organization": {"id": organization},
+            "issues": {"nodes": [{"title": REF, "team": {"id": team}, "state": {"type": "started"},
+                                 "description": "private project metadata"}], "pageInfo": {"hasNextPage": False}},
+        }})
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        if provider == "Asana":
+            upstream.get("https://app.asana.com/api/1.0/projects/600",
+                         params={"opt_fields": "name,current_status_update.status_type"}).respond(json={
+                             "data": {"gid": "600", "name": REF, "current_status_update": {"status_type": "on_track"}},
+                         })
+            upstream.get("https://app.asana.com/api/1.0/tasks/601",
+                         params={"opt_fields": "name,completed,projects.gid"}).respond(json={
+                             "data": {"gid": "601", "name": REF, "completed": False,
+                                      "projects": [{"gid": "600"}], "notes": "private project metadata"},
+                         })
+            expected = "Proyecto en plazo · tarea pendiente"
+        else:
+            upstream.post("https://api.linear.app/graphql").mock(side_effect=linear_response)
+            expected = "Una coincidencia exacta · incidencia en curso"
+        assert read(other, provider, "sandbox").status_code == 409 and not upstream.calls
+        response = read(owner, provider, "sandbox")
+        receipt = response.json()
+        assert receipt["status"] == "done" and receipt["outcome"] == expected
+        assert "private project metadata" not in response.text and "resource_grant" not in response.text
+        assert prepare(other, receipt["id"]).status_code == 409
+        prepared = prepare(owner, receipt["id"]).json()
+        assert prepared["changes"] and prepared["sent"] is prepared["executed"] is False
+        assert prepared["read_outcome"] == expected and prepared["status"] == "pending_approval"
+        assert owner.post(BASE + "/" + prepared["id"] + "/execute", headers=headers(owner)).status_code in {404, 405}
+        count = len(upstream.calls)
+        current = config[provider.lower()]
+        if drift == "scope":
+            current["scopes"] = ["write"]
+        elif provider == "Asana":
+            current["project"] = "602"
+        else:
+            current["team"] = str(UUID(int=16))
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, receipt["id"]).status_code == 409
+        assert len(upstream.calls) == count
+        if drift == "scope":
+            assert read(owner, provider, "sandbox").json()["status"] == "blocked"
+            assert len(upstream.calls) == count

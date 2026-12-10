@@ -139,6 +139,10 @@ def witness(key, state):
             and (operation == "read" or operation.startswith("prepare · "))):
         source = "test_crm_lab.py::test_scoped_provider_contract"
         found.update(contract=source, postgres=source)
+    if (surface == "configuration" and connector in {"asana", "linear"}
+            and (operation == "read" or operation.startswith("prepare · "))):
+        source = "test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource"
+        found.update(contract=source, postgres=source)
     if connector in {"hubspot", "zendesk"} and surface == "configuration" and operation in {"read", "prepare"}:
         source = "test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant"
         found.update(contract=source, postgres=source)
@@ -267,7 +271,7 @@ def markdown():
                     ("- Las herramientas sintéticas confirman despacho o rechazo local. No certifican audio de un cliente "
                     "ni tráfico del proveedor. Las pruebas negativas se muestran aparte de la cobertura funcional."),
                     ("- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado "
-                     "(test_studio_delivery_rehearsal.py). Su recibo dice «Simulación: no enviado». "
+                     "(test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). Su recibo dice «Simulación: no enviado». "
                      "Las dos filas de entrega siguen ausentes."),
                     "", "## Funciones y evidencia", "",
                     "| Conector | Superficie | Función | Estado | Evidencia | Origen |",
