@@ -17,6 +17,7 @@ from langsmith import tracing_context
 from sqlalchemy import text
 
 from . import commerce_actions as action
+from .commerce_booking import approved_booking
 from .commerce_mail import approved_message
 from .commerce_models import RecipeConfig
 from .commerce_queue import (
@@ -109,10 +110,14 @@ class Runner:
     def mark_effect(self, name, *, graph=None):
         job = self.job()
         _, policy = require_context(self.db, self.workspace, self.recipe, job.agent_id)
-        if job.agent_id and name in {"meeting_update", "meeting_cancel"}:
-            reviewed_voice_appointment(
-                self.db, job, self.recipe, self.cfg, self.body, unseal(job.input), policy=policy,
-            )
+        reviewed = None
+        if job.agent_id and name in {"meeting_create", "meeting_update", "meeting_cancel"}:
+            if name == "meeting_create":
+                reviewed = approved_booking(self.db, job, self.recipe)
+            else:
+                reviewed_voice_appointment(
+                    self.db, job, self.recipe, self.cfg, self.body, unseal(job.input), policy=policy,
+                )
             account = get_account(self.db, self.workspace, self.recipe.account_id, lock=True)
             token = current_tokens(account, ("Calendars.ReadWrite",))["access_token"]
             if graph.headers["Authorization"] != "Bearer " + token:
@@ -122,6 +127,7 @@ class Runner:
         job.effect = name
         audit(self.db, job, name + "_inicio")
         self.db.commit()
+        return reviewed
 
     async def pricing(self, _state):
         if "quote" not in self.result:
@@ -328,6 +334,10 @@ class Runner:
                 )
             else:
                 appointment = appointment_target(self.db, self.workspace, self.recipe, self.cfg, body.appointment_id)
+        if writing and body.kind == "meeting_create":
+            job = self.job()
+            if job.agent_id:
+                approved_booking(self.db, job, self.recipe)
         self.db.commit()
         graph = await self.graph("Calendars.ReadWrite" if writing else "Calendars.ReadBasic")
         if body.kind != "meeting_cancel":
@@ -343,16 +353,16 @@ class Runner:
             self.save(preview="Cancelación lista para revisar")
             return
         job = self.job()
-        if not job.approved_by and not can_book_automatically(self.cfg, body):
+        voice_creation = bool(job.agent_id and body.kind == "meeting_create")
+        if not job.approved_by and (voice_creation or not can_book_automatically(self.cfg, body)):
             raise GraphError("aprobacion_requerida")
         self.db.commit()
-        if body.kind != "meeting_cancel":
-            self.mark_effect(body.kind, graph=graph)
+        reviewed = self.mark_effect(body.kind, graph=graph) if body.kind != "meeting_cancel" else None
         if body.kind == "meeting_create":
             result = await graph.request(
                 "POST",
                 path,
-                payload={
+                payload=reviewed if reviewed is not None else {
                     **action.times(body.start, body.end),
                     "subject": body.title,
                     "transactionId": self.id,
@@ -360,9 +370,23 @@ class Runner:
                 },
                 write=True,
             )
-            if not result.get("id"):
+            event_id = result.get("id")
+            if not isinstance(event_id, str) or not event_id:
                 raise GraphError("cita_no_confirmada", uncertain=True)
-            self.save(clear_effect=True, appointment={"id": result["id"], "status": "created"})
+            if reviewed is not None:
+                event = await graph.request(
+                    "GET", path + "/" + segment(event_id),
+                    params={"$select": "id,subject,start,end,attendees,transactionId,isCancelled"},
+                    headers={"Prefer": 'outlook.timezone="UTC"'},
+                )
+                actual = [entry.get("emailAddress", {}).get("address", "").lower() for entry in event.get("attendees", [])]
+                expected = [entry["emailAddress"]["address"].lower() for entry in reviewed.get("attendees", [])]
+                if (event.get("id") != event_id or event.get("isCancelled") is not False or actual != expected
+                        or event.get("transactionId") != reviewed["transactionId"] or event.get("subject") != reviewed["subject"]
+                        or not action.same_utc_time(event.get("start"), reviewed["start"])
+                        or not action.same_utc_time(event.get("end"), reviewed["end"])):
+                    raise GraphError("cita_no_confirmada", uncertain=True)
+            self.save(clear_effect=True, appointment={"id": event_id, "status": "created"})
         elif body.kind == "meeting_update":
             result = await graph.request(
                 "PATCH",

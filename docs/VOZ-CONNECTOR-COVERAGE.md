@@ -6,7 +6,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
 | configuration | 83 | 16 | 67 | 0 | 0 | 74 | 74 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 19 | 19 | 0 | 17 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 20 | 20 | 0 | 18 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -43,7 +43,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | commerce | voice | lead | registered | contract · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, postgres · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, synthetic-voice · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked | Voz comercial · lead |
 | commerce | voice | mail | registered | contract · test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review, postgres · test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review, synthetic-voice · test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review | Voz comercial · mail |
 | commerce | voice | meeting_cancel | registered | contract · test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect, postgres · test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect, synthetic-voice · test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect | Voz comercial · meeting_cancel |
-| commerce | voice | meeting_create | registered |  | Voz comercial · meeting_create |
+| commerce | voice | meeting_create | registered | contract · test_commerce.py::test_voice_booking_requires_exact_owner_review_with_separate_invitation, postgres · test_commerce.py::test_voice_booking_requires_exact_owner_review_with_separate_invitation, synthetic-voice · test_commerce.py::test_voice_booking_requires_exact_owner_review_with_separate_invitation | Voz comercial · meeting_create |
 | commerce | voice | meeting_update | registered | contract · test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect, postgres · test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect, synthetic-voice · test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect | Voz comercial · meeting_update |
 | commerce | voice | price | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · price |
 | commerce | voice | quote | registered |  | Voz comercial · quote |

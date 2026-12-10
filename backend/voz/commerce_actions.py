@@ -275,6 +275,14 @@ def times(start, end):
     return {"start": moment(start), "end": moment(end)}
 
 
+def same_utc_time(observed, expected):
+    try:
+        return (observed["timeZone"] == "UTC"
+                and datetime.fromisoformat(observed["dateTime"]) == datetime.fromisoformat(expected["dateTime"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def literal(value):
     return str(value).replace("'", "''")
 

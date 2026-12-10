@@ -19,6 +19,7 @@ type Recipe = { id: string; status: string; created: number; config: RecipeConfi
 type Job = {
   id: string; recipe_id: string; kind: string; status: string; error?: string; duration: number; test: boolean;
   action: { email?: string; name?: string; title?: string; sku?: string; start?: string; end?: string; appointment_id?: string; notes?: string; reason?: string; subject?: string; message?: string; document_job?: string; formats?: string[] };
+  meetingReviewRequired?: boolean;
   result: {
     quote?: { total: string; subtotal: string; tax: string; rows: { sku: string; quantity: number; line: string }[] };
     catalog?: { price: string; stock?: number; updated?: string; source: string };
@@ -33,6 +34,9 @@ type MailReview = {
   recipient: string; subject: string; body: string; proof: string;
   attachments: {name: string; mime: string; size: number; sha256: string}[];
 };
+type MeetingReview = {title: string; recipient: string; start: string; end: string; calendar: string;
+  bookProof: string; inviteProof: string};
+const meetingReview = ref<{job: string; review: MeetingReview}>();
 const mailReview = ref<{job: string; review: MailReview}>();
 type State = { enabled: boolean; blocked_reason?: string; accounts: Account[]; recipes: Recipe[]; active_recipe?: string; agent_ready: boolean };
 
@@ -309,6 +313,25 @@ function reviewMail(job: Job) {
     mailReview.value = undefined;
     const review = await api<MailReview>('commerce/jobs/' + job.id + '/mail-review');
     mailReview.value = {job: job.id, review};
+  });
+}
+
+function reviewMeeting(job: Job) {
+  return run(async () => {
+    meetingReview.value = undefined;
+    const review = await api<MeetingReview>('commerce/jobs/' + job.id + '/meeting-review');
+    meetingReview.value = {job: job.id, review};
+  });
+}
+
+function decideMeeting(job: Job, invite: boolean) {
+  return run(async () => {
+    const selected = meetingReview.value;
+    if (!selected || selected.job !== job.id) return;
+    const meetingProof = invite ? selected.review.inviteProof : selected.review.bookProof;
+    await api('commerce/jobs/' + job.id + '/decision', {body: {decision: 'approve', meetingProof}});
+    meetingReview.value = undefined;
+    await refresh();
   });
 }
 
@@ -648,12 +671,24 @@ onBeforeUnmount(() => clearInterval(polling.value));
             <a v-if="job.result.pdf?.url" class="button outline small" :href="job.result.pdf.url" target="_blank" rel="noopener noreferrer">Abrir en OneDrive</a>
             <button v-if="job.status === 'approval' && ['mail','quote'].includes(job.kind)"
               class="button outline small" :disabled="busy" @click="reviewMail(job)">Revisar correo</button>
+            <button v-else-if="job.status === 'approval' && job.meetingReviewRequired" type="button"
+              class="button outline small" :disabled="busy" @click="reviewMeeting(job)">Revisar cita</button>
             <button v-else-if="job.status === 'approval'" class="button primary small" :disabled="busy"
               @click="decide(job, 'approve')">Aprobar</button>
             <button v-if="['approval','connection','queued'].includes(job.status)" class="button outline small" :disabled="busy" @click="decide(job, 'reject')">Descartar</button>
             <button v-if="job.status === 'connection'" class="button primary small" :disabled="busy" @click="decide(job, 'resume')">Reanudar</button>
             <button v-if="job.status === 'uncertain' && job.reconcilable" class="button outline small" :disabled="busy" @click="decide(job, 'reconcile')">Verificar efecto</button>
           </div>
+          <section v-if="job.status === 'approval' && meetingReview?.job === job.id" aria-label="Revisión de la cita">
+            <p>{{ meetingReview.review.title }} · {{ meetingReview.review.calendar }}</p>
+            <p>{{ meetingReview.review.start }} → {{ meetingReview.review.end }}</p>
+            <p>Invitar solo a {{ meetingReview.review.recipient }} si eliges enviar una invitación.</p>
+            <div class="inline-actions">
+              <button type="button" class="button primary small" :disabled="busy" @click="decideMeeting(job, false)">Crear sin invitados</button>
+              <button type="button" class="button outline small" :disabled="busy" @click="decideMeeting(job, true)">Crear e invitar al destinatario</button>
+              <button type="button" class="button outline small" :disabled="busy" @click="meetingReview = undefined">Cerrar revisión</button>
+            </div>
+          </section>
           <section v-if="job.status === 'approval' && mailReview?.job === job.id" aria-label="Revisión del correo">
             <p><b>Para.</b> {{ mailReview.review.recipient }}</p>
             <p><b>Asunto.</b> {{ mailReview.review.subject }}</p>

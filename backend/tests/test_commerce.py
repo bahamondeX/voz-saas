@@ -1390,3 +1390,110 @@ def test_word_and_onedrive_settings_recover_only_exact_document_bytes_and_parent
                 assert not await tick(saver, factory)
 
         asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("outcome", ["private", "invited", "uncertain", "different-readback", "revoked"])
+def test_voice_booking_requires_exact_owner_review_with_separate_invitation(dbfx, outcome):
+    from datetime import UTC, datetime, timedelta
+
+    from voz.db import CommerceRecipe
+
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    owner, workspace, recipe, connection = setup(dbfx)
+    outsider = account("outside-voice-booking@example.com")
+    make_published(factory, recipe, workspace)
+    recipient = "attendee@example.com"
+    with factory() as db:
+        row = db.get(CommerceRecipe, recipe)
+        config = json.loads(row.config)
+        config["voice_tools"] = ["meeting_create"]
+        config["agenda"]["preauthorized"] = [recipient]
+        row.config = json.dumps(config)
+        db.commit()
+
+    call = {"agent_id": "agent-one", "conversation_id": "conv_owner_reviewed_booking"}
+    route = f"/agent-tools/{workspace}/commercial/"
+    credential = {"X-VOZ-Tool-Key": "voice-test"}
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=15, minute=0, second=0, microsecond=0)
+    payload = {**call, "title": "Revisión de mantenimiento", "email": recipient,
+               "start": start.isoformat(), "end": (start + timedelta(minutes=30)).isoformat()}
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        availability = upstream.get(GRAPH + "/me/calendars/calendar/calendarView").respond(json={"value": []})
+        endpoint = GRAPH + "/me/calendars/calendar/events"
+        create = upstream.post(endpoint).respond(json={"id": "reviewed-event"})
+        if outcome == "uncertain":
+            create.mock(side_effect=httpx.ReadTimeout("Synthetic booking acknowledgement lost"))
+
+        def revoke_scope(_request):
+            with factory() as db:
+                db.get(MicrosoftAccount, connection).scopes = "Calendars.ReadBasic"
+                db.commit()
+            return httpx.Response(200, json={"value": []})
+
+        if outcome == "revoked":
+            availability.mock(side_effect=revoke_scope)
+
+        def confirm_event(_request):
+            body = json.loads(create.calls.last.request.content)
+            if outcome == "different-readback":
+                body["subject"] = "Unrelated event"
+            return httpx.Response(200, json={**body, "id": "reviewed-event", "isCancelled": False})
+
+        observed = upstream.get(endpoint + "/reviewed-event").mock(side_effect=confirm_event)
+        assert owner.post(route + "meeting_create", headers=credential,
+                          json={**payload, "email": "not-an-address"}).status_code == 422
+        proposal = owner.post(route + "meeting_create", headers=credential, json=payload)
+        assert proposal.status_code == 202 and proposal.json()["status"] == "approval"
+        job = proposal.json()["job_id"]
+        assert owner.post(route + "meeting_create", headers=credential, json=payload).json() == proposal.json()
+        assert owner.post(route + "meeting_create", headers=credential,
+                          json={**payload, "email": "changed@example.com"}).status_code == 409
+        review_path = f"{API}/jobs/{job}/meeting-review"
+        decision = f"{API}/jobs/{job}/decision"
+        assert outsider.get(review_path).status_code == 404
+        assert owner.post(decision, headers=headers(owner), json={"decision": "approve"}).status_code == 409
+        preview = owner.get(review_path).json()
+        assert preview["recipient"] == recipient and preview["calendar"] == "calendar" and preview["title"] == payload["title"]
+        assert preview["start"] == payload["start"] and preview["end"] == payload["end"]
+        selected = {"decision": "approve", "meetingProof": preview["bookProof" if outcome == "private" else "inviteProof"]}
+        with factory() as db:
+            row = db.get(MicrosoftAccount, connection)
+            original = row.tokens
+            row.tokens = seal({"access_token": "unreviewed-fixture"})
+            db.commit()
+        assert owner.post(decision, headers=headers(owner), json=selected).status_code == 409
+        with factory() as db:
+            db.get(MicrosoftAccount, connection).tokens = original
+            db.commit()
+        assert not upstream.calls
+        assert owner.post(decision, headers=headers(owner), json=selected).json()["status"] == "queued"
+        assert owner.post(decision, headers=headers(owner), json=selected).status_code == 409
+
+        async def run_worker():
+            async with saver_for(dbfx) as saver:
+                assert await tick(saver, factory)
+                assert not await tick(saver, factory)
+
+        asyncio.run(run_worker())
+        if outcome == "revoked":
+            assert not create.called and get(owner, job)["error"] == "permiso_faltante"
+            return
+        wire = json.loads(create.calls.last.request.content)
+        assert availability.call_count == create.call_count == 1
+        assert wire["transactionId"] == job
+        assert wire["start"] == {"dateTime": start.replace(tzinfo=None).isoformat(), "timeZone": "UTC"}
+        invited = [{"emailAddress": {"address": recipient}, "type": "required"}] if outcome != "private" else []
+        assert wire.get("attendees", []) == invited
+        status = owner.post(route + "status", headers=credential, json={**call, "job_id": job}).json()
+        assert owner.post(route + "status", headers=credential,
+                          json={**call, "conversation_id": "conv_another_receipt", "job_id": job}).status_code == 404
+        if outcome in {"uncertain", "different-readback"}:
+            assert status["status"] == "uncertain"
+            assert observed.call_count == int(outcome == "different-readback")
+            assert decide(owner, job, "reconcile").status_code == 409
+        else:
+            assert status["status"] == "done" and observed.call_count == 1
+            assert status["result"]["appointment"] == {"id": "reviewed-event", "status": "created"}

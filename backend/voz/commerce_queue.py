@@ -177,7 +177,7 @@ def enqueue(db, workspace_id, recipe, action, key, *, test=False, agent=None, ca
         payload["appointmentTarget"] = appointment_target(
             db, workspace_id, recipe, cfg, action.appointment_id, voice=(agent, call),
         )
-    auto = can_book_automatically(cfg, action)
+    auto = not agent and can_book_automatically(cfg, action)
     needs_approval = action.kind not in READS | {"quote"} and not test and not auto
     job = CommerceJob(
         id=str(uuid4()),
@@ -274,6 +274,7 @@ def public_job(job):
         "duration": (job.finished or now()) - job.created,
         "test": payload["test"],
         "action": payload["action"],
+        **({"meetingReviewRequired": True} if job.agent_id and job.kind == "meeting_create" else {}),
         "result": result,
         "has_docx": bool(result.get("generated_docx")),
         "has_pdf": bool(result.get("generated_pdf")),

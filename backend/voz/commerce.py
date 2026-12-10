@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session as DB
 
 from . import commerce_actions as service
+from .commerce_booking import authorize_booking, review_booking
 from .commerce_mail import authorize_mail, review_ticket
 from .commerce_models import JobRequest, RecipeConfig, ResourceId
 from .commerce_queue import (
@@ -333,6 +334,7 @@ def get_job(job_id: UUID, user=Depends(current_user), db: DB = Depends(get_db)):
 class Decision(BaseModel):
     decision: Literal["approve", "reject", "resume", "reconcile"]
     mailProof: str | None = Field(default=None, max_length=2500)
+    meetingProof: str | None = Field(default=None, max_length=3500)
 
 
 @router.get("/jobs/{job_id}/mail-review")
@@ -345,6 +347,19 @@ def review_mail(job_id: UUID, user=Depends(current_user), db: DB = Depends(get_d
     try:
         require_context(db, workspace.id, recipe, job.agent_id)
         return review_ticket(db, job, recipe, user.id)
+    except GraphError as exc:
+        raise failure(exc) from exc
+
+
+@router.get("/jobs/{job_id}/meeting-review")
+def review_meeting(job_id: UUID, user=Depends(current_user), db: DB = Depends(get_db)):
+    workspace = workspace_for(db, user)
+    job = by_job(db, workspace.id, str(job_id))
+    recipe = recipe_for(db, workspace.id, job.recipe_id)
+    if job.status != "approval" or job.expires <= now():
+        raise HTTPException(409, "La cita ya no admite revisión.")
+    try:
+        return review_booking(db, job, recipe, user.id)
     except GraphError as exc:
         raise failure(exc) from exc
 
@@ -369,6 +384,11 @@ def decision(job_id: UUID, body: Decision, user=Depends(current_user), db: DB = 
             if job.kind in ("quote", "mail"):
                 try:
                     authorize_mail(db, job, recipe, user.id, body.mailProof)
+                except GraphError as exc:
+                    raise failure(exc) from exc
+            if job.agent_id and job.kind == "meeting_create":
+                try:
+                    authorize_booking(db, job, recipe, user.id, body.meetingProof)
                 except GraphError as exc:
                     raise failure(exc) from exc
             if job.agent_id and job.kind in {"meeting_update", "meeting_cancel"}:
