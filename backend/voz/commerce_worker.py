@@ -22,19 +22,22 @@ from .commerce_models import RecipeConfig
 from .commerce_queue import (
     ACTIONS,
     RECONCILABLE,
+    appointment_target,
     audit,
     by_job,
     can_book_automatically,
     claim,
     locked_workspace,
     now,
+    policy_for,
     recipe_for,
     require_context,
+    reviewed_voice_appointment,
     status,
 )
 from .config import settings
 from .db import CommerceDocument, Lead, MicrosoftAccount, SessionLocal, engine
-from .microsoft import Graph, GraphError, access_token, segment
+from .microsoft import Graph, GraphError, access_token, current_tokens, get_account, segment
 from .security import seal, unseal
 
 LOG = logging.getLogger("voz.commerce")
@@ -103,9 +106,17 @@ class Runner:
         self.db.commit()
         return encoded
 
-    def mark_effect(self, name):
+    def mark_effect(self, name, *, graph=None):
         job = self.job()
-        require_context(self.db, self.workspace, self.recipe, job.agent_id)
+        _, policy = require_context(self.db, self.workspace, self.recipe, job.agent_id)
+        if job.agent_id and name in {"meeting_update", "meeting_cancel"}:
+            reviewed_voice_appointment(
+                self.db, job, self.recipe, self.cfg, self.body, unseal(job.input), policy=policy,
+            )
+            account = get_account(self.db, self.workspace, self.recipe.account_id, lock=True)
+            token = current_tokens(account, ("Calendars.ReadWrite",))["access_token"]
+            if graph.headers["Authorization"] != "Bearer " + token:
+                raise GraphError("reconectar")
         if job.effect:
             raise GraphError("efecto_incierto", uncertain=True)
         job.effect = name
@@ -306,25 +317,19 @@ class Runner:
         if not agenda:
             raise GraphError("agenda_no_configurada")
         writing = body.kind != "availability" and not self.test
-        graph = await self.graph("Calendars.ReadWrite" if writing else "Calendars.ReadBasic")
         path = f"/me/calendars/{segment(agenda.calendar)}/events"
         appointment = None
         if getattr(body, "appointment_id", None):
-            original = by_job(self.db, self.workspace, str(body.appointment_id))
-            prev_recipe = recipe_for(self.db, self.workspace, original.recipe_id)
-            old_cfg = RecipeConfig.model_validate_json(prev_recipe.config)
-            if (
-                original.kind != "meeting_create"
-                or original.status != "done"
-                or not old_cfg.agenda
-                or old_cfg.agenda.calendar != agenda.calendar
-                or prev_recipe.account_id != self.recipe.account_id
-            ):
-                raise GraphError("cita_no_autorizada")
-            appointment = unseal(original.result).get("appointment", {}).get("id")
-            if not appointment:
-                raise GraphError("cita_no_autorizada")
+            job = self.job()
+            if job.agent_id:
+                appointment = reviewed_voice_appointment(
+                    self.db, job, self.recipe, self.cfg, body, unseal(job.input),
+                    policy=policy_for(self.db, self.workspace),
+                )
+            else:
+                appointment = appointment_target(self.db, self.workspace, self.recipe, self.cfg, body.appointment_id)
         self.db.commit()
+        graph = await self.graph("Calendars.ReadWrite" if writing else "Calendars.ReadBasic")
         if body.kind != "meeting_cancel":
             if body.kind != "availability":
                 action.check_booking(agenda, body.start, body.end)
@@ -342,7 +347,7 @@ class Runner:
             raise GraphError("aprobacion_requerida")
         self.db.commit()
         if body.kind != "meeting_cancel":
-            self.mark_effect(body.kind)
+            self.mark_effect(body.kind, graph=graph)
         if body.kind == "meeting_create":
             result = await graph.request(
                 "POST",
@@ -374,7 +379,7 @@ class Runner:
             self.db.commit()
             if not pending:
                 await graph.request("GET", event_path)
-                self.mark_effect(body.kind)
+                self.mark_effect(body.kind, graph=graph)
                 try:
                     await graph.request(
                         "POST",

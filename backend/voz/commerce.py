@@ -15,6 +15,7 @@ from . import commerce_actions as service
 from .commerce_mail import authorize_mail, review_ticket
 from .commerce_models import JobRequest, RecipeConfig, ResourceId
 from .commerce_queue import (
+    ACTIONS,
     ACTIVE,
     RECONCILABLE,
     audit,
@@ -26,6 +27,7 @@ from .commerce_queue import (
     public_job,
     recipe_for,
     require_context,
+    reviewed_voice_appointment,
     status,
 )
 from .db import CommerceAudit, CommerceDocument, CommerceJob, CommerceRecipe, MicrosoftAccount, get_db
@@ -360,13 +362,23 @@ def decision(job_id: UUID, body: Decision, user=Depends(current_user), db: DB = 
         status(db, job, "cancelled")
     else:
         try:
-            require_context(db, workspace.id, recipe, job.agent_id)
+            _, policy = require_context(db, workspace.id, recipe, job.agent_id)
         except GraphError as exc:
             raise failure(exc) from exc
         if body.decision == "approve" and job.status == "approval" and not job.approved_by:
             if job.kind in ("quote", "mail"):
                 try:
                     authorize_mail(db, job, recipe, user.id, body.mailProof)
+                except GraphError as exc:
+                    raise failure(exc) from exc
+            if job.agent_id and job.kind in {"meeting_update", "meeting_cancel"}:
+                try:
+                    account = db.get(MicrosoftAccount, recipe.account_id, populate_existing=True)
+                    if not can(account, "Calendars.ReadWrite"):
+                        raise GraphError("permiso_faltante")
+                    payload = unseal(job.input)
+                    reviewed_voice_appointment(db, job, recipe, RecipeConfig.model_validate_json(recipe.config),
+                                               ACTIONS.validate_python(payload["action"]), payload, policy=policy)
                 except GraphError as exc:
                     raise failure(exc) from exc
             job.approved_by = user.id

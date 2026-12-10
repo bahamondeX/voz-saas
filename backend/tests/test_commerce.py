@@ -658,7 +658,7 @@ def test_voice_actions_require_approval_and_call_scoped_status(dbfx):
     with factory() as db:
         row = db.get(CommerceRecipe, recipe)
         config = json.loads(row.config)
-        config["voice_tools"] = ["quote", "mail", "meeting_update", "meeting_cancel", "contact_create", "lead"]
+        config["voice_tools"] = ["quote", "mail", "meeting_create", "meeting_update", "meeting_cancel", "contact_create", "lead"]
         row.config = json.dumps(config)
         db.commit()
     identity = {"agent_id":"agent-one", "conversation_id":"conv_extended_actions"}
@@ -674,11 +674,22 @@ def test_voice_actions_require_approval_and_call_scoped_status(dbfx):
     with factory() as db:
         db.get(CommerceJob, reference).result = seal({"generated_docx":True, "generated_pdf":True})
         db.commit()
+    appointment = client.post(path + "meeting_create", json={
+        **identity, "title": "Consulta", "email": "test@example.com",
+        "start": "2030-01-02T10:00:00-05:00", "end": "2030-01-02T10:30:00-05:00",
+    }, headers=credentials)
+    assert appointment.status_code == 202, appointment.text
+    appointment_id = appointment.json()["job_id"]
+    with factory() as db:
+        source = db.get(CommerceJob, appointment_id)
+        source.status = "done"
+        source.result = seal({"appointment": {"id": "fixture-event"}})
+        db.commit()
     actions = [
         ("contacts/contact_create", {"email":"test@example.com", "name":"Prueba"}),
         ("contacts/lead", {"email":"test@example.com", "name":"Prueba", "reason":"Visita técnica"}),
-        ("meeting_cancel", {"appointment_id":str(uuid4())}),
-        ("meeting_update", {"appointment_id":str(uuid4()), "start":"2030-01-02T10:00:00-05:00", "end":"2030-01-02T11:00:00-05:00"}),
+        ("meeting_cancel", {"appointment_id":appointment_id}),
+        ("meeting_update", {"appointment_id":appointment_id, "start":"2030-01-02T10:00:00-05:00", "end":"2030-01-02T11:00:00-05:00"}),
         ("mail", {"document_job":reference, "email":"test@example.com", "subject":"Cotización", "message":"Documento solicitado", "formats":["pdf"]}),
     ]
     for kind, payload in actions:
@@ -1135,3 +1146,117 @@ def test_voice_mail_requires_the_current_conversations_document_and_owner_review
         receipt = owner.post(route + "status", json={**call, "job_id": job}, headers=credentials)
         assert receipt.json() == {"job_id": job, "status": "cancelled", "requires_owner_approval": False, "result": {}}
         assert not upstream.calls
+
+
+@pytest.mark.parametrize(("tool", "revoke_at_dispatch"), [
+    ("meeting_update", False), ("meeting_cancel", False), ("meeting_update", True),
+])
+def test_voice_appointment_approves_exact_source_without_duplicate_effect(dbfx, tool, revoke_at_dispatch):
+    from datetime import UTC, datetime, timedelta
+
+    from voz.db import CommerceRecipe
+
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    owner, workspace, recipe, connection_id = setup(dbfx)
+    outsider = account("outside-appointment-review@example.com")
+    make_published(factory, recipe, workspace)
+    with factory() as db:
+        row = db.get(CommerceRecipe, recipe)
+        row.config = json.dumps({**json.loads(row.config), "voice_tools": ["meeting_create", tool]})
+        db.commit()
+    identity = {"agent_id": "agent-one", "conversation_id": "conv_appointment_review"}
+    credentials = {"X-VOZ-Tool-Key": "voice-test"}
+    route = f"/agent-tools/{workspace}/commercial/"
+    start = (datetime.now(UTC) + timedelta(days=2)).replace(hour=15, minute=0, second=0, microsecond=0)
+    slot = {"start": start.isoformat(), "end": (start + timedelta(minutes=30)).isoformat()}
+    source_event = "synthetic-appointment"
+    event_path = GRAPH + f"/me/calendars/calendar/events/{source_event}"
+
+    def ask(identity, **payload):
+        return owner.post(route + tool, json={**identity, **payload}, headers=credentials)
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as transport:
+        source = owner.post(route + "meeting_create", headers=credentials, json={
+            **identity, **slot, "title": "Cita sintética", "email": "customer@example.com",
+        })
+        assert source.status_code == 202, source.text
+        original = source.json()["job_id"]
+        with factory() as db:
+            row = db.get(CommerceJob, original)
+            row.status = "done"
+            row.result = seal({"appointment": {"id": source_event, "status": "created"}})
+            db.commit()
+
+        payload = {"appointment_id": original, **(slot if tool == "meeting_update" else {})}
+        assert ask({**identity, "conversation_id": "conv_other_appointment"}, **payload).status_code == 409
+        created = ask(identity, **payload)
+        assert created.status_code == 202 and created.json()["status"] == "approval"
+        job = created.json()["job_id"]
+        assert ask(identity, **payload).json() == created.json()
+        assert get(owner, job)["action"]["appointment_id"] == original
+        assert decide(outsider, job, "approve").status_code == 404
+        with factory() as db:
+            row = db.get(CommerceJob, original)
+            current = row.result
+            row.result = seal({"appointment": {"id": "unrelated-event"}})
+            db.commit()
+        assert decide(owner, job, "approve").status_code == 409
+        with factory() as db:
+            db.get(CommerceJob, original).result = current
+            account_row = db.get(MicrosoftAccount, connection_id)
+            scopes = account_row.scopes
+            account_row.scopes = "Calendars.Read"
+            db.commit()
+        assert decide(owner, job, "approve").status_code == 409
+        assert not transport.calls
+        with factory() as db:
+            db.get(MicrosoftAccount, connection_id).scopes = scopes
+            db.commit()
+        assert decide(owner, job, "approve").json()["status"] == "queued"
+        assert decide(owner, job, "approve").status_code == 409
+
+        if tool == "meeting_update":
+            availability = transport.get(GRAPH + "/me/calendars/calendar/calendarView").respond(
+                json={"value": [{"id": source_event, "showAs": "busy"}]},
+            )
+            if revoke_at_dispatch:
+                def revoke_before_write(_request):
+                    with factory() as db:
+                        db.get(MicrosoftAccount, connection_id).scopes = "Calendars.Read"
+                        db.commit()
+                    return httpx.Response(200, json={"value": []})
+                availability.mock(side_effect=revoke_before_write)
+            effect = transport.patch(event_path).respond(200, json={"id": source_event})
+        else:
+            observation = transport.get(event_path).mock(side_effect=[
+                httpx.Response(200, json={"id": source_event, "isCancelled": False}),
+                httpx.Response(200, json={"id": source_event, "isCancelled": True}),
+            ])
+            effect = transport.post(GRAPH + f"/me/events/{source_event}/cancel").mock(
+                side_effect=httpx.ReadTimeout("Fixture acknowledgement lost"),
+            )
+
+        async def execute():
+            async with saver_for(dbfx) as saver:
+                assert await tick(saver, factory)
+                assert not await tick(saver, factory)
+
+        asyncio.run(execute())
+        result = owner.post(route + "status", json={**identity, "job_id": job}, headers=credentials).json()
+        if revoke_at_dispatch:
+            assert result["status"] == "failed" and not effect.called
+            assert get(owner, job)["error"] == "permiso_faltante"
+            return
+        expected = "updated" if tool == "meeting_update" else "cancelled"
+        assert result["status"] == "done", get(owner, job)
+        assert result["result"]["appointment"] == {"id": source_event, "status": expected}
+        assert owner.post(route + "status", json={**identity, "conversation_id": "conv_foreign_receipt", "job_id": job},
+                          headers=credentials).status_code == 404
+        assert effect.call_count == 1
+        if tool == "meeting_update":
+            assert availability.call_count == 1
+            assert json.loads(effect.calls.last.request.content)["start"]["timeZone"] == "UTC"
+        else:
+            assert observation.call_count == 2

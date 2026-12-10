@@ -100,6 +100,32 @@ def require_context(db, workspace_id, recipe, agent=None):
     return work, policy
 
 
+def appointment_target(db, workspace_id, recipe, cfg, appointment_id, *, voice=None):
+    original = db.scalar(select(CommerceJob).where(
+        CommerceJob.id == str(appointment_id), CommerceJob.workspace_id == workspace_id,
+    ).execution_options(populate_existing=True))
+    if (not original or original.kind != "meeting_create" or original.status != "done"
+            or (voice is not None and (original.agent_id, original.call_id) != voice)):
+        raise GraphError("cita_no_autorizada")
+    previous = recipe_for(db, workspace_id, original.recipe_id)
+    previous_agenda = RecipeConfig.model_validate_json(previous.config).agenda
+    appointment = unseal(original.result).get("appointment", {}).get("id")
+    if (not appointment or not cfg.agenda or not previous_agenda or previous.account_id != recipe.account_id
+            or previous_agenda.calendar != cfg.agenda.calendar):
+        raise GraphError("cita_no_autorizada")
+    return appointment
+
+
+def reviewed_voice_appointment(db, job, recipe, cfg, action, payload, *, policy):
+    if not policy or policy.published_id != recipe.id or action.kind not in cfg.voice_tools:
+        raise GraphError("receta_no_publicada")
+    target = appointment_target(db, job.workspace_id, recipe, cfg, action.appointment_id,
+                                voice=(job.agent_id, job.call_id))
+    if target != payload.get("appointmentTarget"):
+        raise GraphError("cita_no_autorizada")
+    return target
+
+
 def enqueue(db, workspace_id, recipe, action, key, *, test=False, agent=None, call=None):
     work = locked_workspace(db, workspace_id)
     work, policy = require_context(db, workspace_id, recipe, agent)
@@ -147,6 +173,10 @@ def enqueue(db, workspace_id, recipe, action, key, *, test=False, agent=None, ca
             or any(not documents.get("generated_" + ext) for ext in action.formats)
         ):
             raise GraphError("adjuntos_no_autorizados")
+    if agent and action.kind in {"meeting_update", "meeting_cancel"}:
+        payload["appointmentTarget"] = appointment_target(
+            db, workspace_id, recipe, cfg, action.appointment_id, voice=(agent, call),
+        )
     auto = can_book_automatically(cfg, action)
     needs_approval = action.kind not in READS | {"quote"} and not test and not auto
     job = CommerceJob(

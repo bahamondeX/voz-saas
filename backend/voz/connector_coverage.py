@@ -161,6 +161,9 @@ def witness(key, state):
     if key[:2] == ("notion", "configuration") and operation.startswith("prepare · "):
         source = "test_crm_lab.py::test_notion_paged_context_is_cited_only_after_review_of_same_grant"
         found.update(contract=source, postgres=source)
+    if connector == "commerce" and surface == "voice" and operation in {"meeting_update", "meeting_cancel"}:
+        source = "test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("commerce", "voice", "mail"):
         source = "test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
