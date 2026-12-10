@@ -43,6 +43,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
     monkeypatch.setattr(settings(), "studio_calendar_fixture", width == 1280)
     monkeypatch.setattr(settings(), "studio_drive_fixture", True)
     monkeypatch.setattr(settings(), "studio_notion_fixture", True)
+    monkeypatch.setattr(settings(), "studio_notion_fixture_write", False)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [release_socket]}, daemon=True)
@@ -102,7 +103,8 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             monkeypatch.setattr(settings(), "studio_notion_fixture_grants", json.dumps({
                 workspace: {
                     "norte": {"revision": "v1", "read": True},
-                    "sur": {"revision": "v1", "read": True, "children": ["turnos", "oculta"], "draftChild": width == 1280},
+                    "sur": {"revision": "v1", "read": True, "children": ["turnos", "oculta"], "draftChild": width == 1280,
+                            "createChild": True, "editTitle": True, "editBlocks": ["sur-1"]},
                     "archivo": {"revision": "v1", "read": False},
                     "sala": {"revision": "v1", "read": True},
                     "turnos": {"revision": "v1", "read": True},
@@ -457,11 +459,120 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             expect(next_blocks).to_have_count(0)
             open_notion.press("Enter")
             expect(next_blocks).to_be_visible()
+            read_grants = settings().studio_notion_fixture_grants
             monkeypatch.setattr(settings(), "studio_notion_fixture_grants", "{}")
             next_blocks.press("Enter")
             expect(notion.get_by_role("alert")).to_have_text("La selección o la búsqueda cambió. Empieza de nuevo.")
             expect(notion.get_by_role("heading", name="Bloques de la página elegida")).to_have_count(0)
             expect(notion.get_by_role("heading", name="Subpágina propuesta · sin crear")).to_have_count(0)
+            monkeypatch.setattr(settings(), "studio_notion_fixture_grants", read_grants)
+            notion.get_by_label("Título de la página Notion").press("Enter")
+            notion.get_by_role("button", name="Ver más páginas autorizadas").click()
+            notion.get_by_role("button", name="Elegir página de Taller sur").click()
+            open_notion.press("Enter")
+            expect(next_blocks).to_be_visible()
+            write_panel = notion.get_by_role("region", name="Cambios en la copia de laboratorio")
+            expect(write_panel).to_have_count(0)
+            monkeypatch.setattr(settings(), "studio_notion_fixture_write", True)
+            open_notion.press("Enter")
+            action = write_panel.get_by_label("Acción de Notion autorizada")
+            expect(action).to_be_visible()
+            endpoint = "/api/v1/studio/fixtures/notion/mutations"
+            review_heading = write_panel.get_by_role("heading", name="Revisión del cambio ficticio")
+            review_button = write_panel.get_by_role("button", name="Revisar cambio ficticio")
+            confirm_button = write_panel.get_by_role("button", name="Confirmar cambio ficticio")
+
+            action.select_option("update-title")
+            write_panel.get_by_label("Título nuevo").fill("Guía cancelada")
+            review_button.press("Enter")
+            expect(review_heading).to_be_focused()
+            expect(write_panel.get_by_text("Taller sur · sur", exact=False)).to_be_visible()
+            expect(write_panel.get_by_text("Guía cancelada", exact=True)).to_be_visible()
+            write_panel.get_by_role("button", name="Cancelar revisión ficticia").press("Enter")
+            expect(write_panel.get_by_role("heading", name="Cambio ficticio cancelado")).to_be_focused()
+            expect(notion.get_by_text("Guía cancelada", exact=True)).to_have_count(0)
+
+            edit_kind = "update-title" if width == 1280 else "update-block"
+            action.select_option(edit_kind)
+            if width == 1280:
+                write_panel.get_by_label("Título nuevo").fill("Guía del taller revisada")
+            else:
+                write_panel.get_by_label("Bloque autorizado").select_option("sur-1")
+                write_panel.get_by_label("Texto nuevo").fill("Repuestos revisados en el fixture.")
+            review_button.press("Enter")
+            expect(review_heading).to_be_focused()
+            confirm_button.press("Enter")
+            expect(write_panel.get_by_role("heading", name="Cambio ficticio confirmado")).to_be_focused()
+            if width == 1280:
+                expect(notion.get_by_text("Guía del taller revisada · Taller sur", exact=False)).to_be_visible()
+            else:
+                expect(notion.get_by_text("Repuestos revisados en el fixture.", exact=True)).to_be_visible()
+
+            expect(action).to_be_visible()
+            action.select_option("create-child")
+            write_panel.get_by_label("Título nuevo").fill("Turnos sintéticos")
+            write_panel.get_by_label("Contenido inicial ficticio").fill("<b>Texto del fixture</b>")
+            review_button.press("Enter")
+            expect(review_heading).to_be_focused()
+            expect(write_panel.get_by_text("<b>Texto del fixture</b>", exact=True)).to_be_visible()
+            confirmations = []
+
+            def drop_notion_response(route):
+                result = route.fetch()
+                assert result.ok
+                receipt = result.json()
+                confirmations.append(receipt["operationId"])
+                page.route("**" + endpoint + "/" + receipt["operationId"], lambda get: get.fulfill(
+                    status=504, json={"detail": "Fixture: recibo temporalmente inaccesible"}
+                ), times=1)
+                route.fulfill(status=504, json={"detail": "Fixture: confirmación sin respuesta"})
+
+            page.route("**" + endpoint + "/*/confirm", drop_notion_response)
+            confirm_button.press("Enter")
+            expect(write_panel.get_by_role("heading", name="Resultado incierto.", exact=False)).to_be_focused()
+            expect(confirm_button).to_have_count(0)
+            write_panel.get_by_role("button", name="Consultar recibo de Notion").press("Enter")
+            expect(write_panel.get_by_role("heading", name="Cambio ficticio confirmado")).to_be_focused()
+            assert len(confirmations) == 1
+            page.unroute("**" + endpoint + "/*/confirm", drop_notion_response)
+            selected = client.post("/api/v1/studio/fixtures/notion/search", headers={**headers(client), "Origin": origin}, json={"query":"Guía"})
+            assert selected.is_success, selected.text
+            results = selected.json()
+            more = client.post("/api/v1/studio/fixtures/notion/search", headers={**headers(client), "Origin": origin},
+                               json={"query":"Guía", "cursor":results["cursor"]})
+            candidate = next(item for item in more.json()["results"] if item["id"] == "sur")
+            approved = client.post("/api/v1/studio/fixtures/notion/choose", headers={**headers(client), "Origin": origin},
+                                   json={"ticket":candidate["ticket"]}).json()
+            copy = client.post(endpoint + "/copy/view", headers={**headers(client), "Origin": origin}, json={"ticket":approved["ticket"]}).json()
+            assert copy["createdChildIds"] == confirmations
+
+            expect(action).to_be_visible()
+            action.select_option("update-title")
+            write_panel.get_by_label("Título nuevo").fill("Título que no debe aplicarse")
+            review_button.press("Enter")
+            expect(review_heading).to_be_focused()
+            previous = settings().studio_notion_fixture_grants
+            if width == 1280:
+                competitor = client.post(endpoint + "/review", headers={**headers(client), "Origin": origin}, json={
+                    "ticket":approved["ticket"], "revision":copy["revision"], "action":"update-title", "value":"Otro título válido",
+                }).json()
+                committed = client.post(endpoint + "/" + competitor["operationId"] + "/confirm", headers={**headers(client), "Origin": origin},
+                                        json={"confirm": True, "digest":competitor["digest"]})
+                assert committed.is_success
+                message = "La página cambió. No se aplicó el cambio."
+            else:
+                modified = json.loads(previous)
+                modified[workspace]["sur"]["editTitle"] = False
+                monkeypatch.setattr(settings(), "studio_notion_fixture_grants", json.dumps(modified))
+                message = "El permiso cambió. No se aplicó el cambio."
+            confirm_button.press("Enter")
+            expect(write_panel.get_by_role("heading", name=message)).to_be_focused()
+            expect(notion.get_by_role("heading", name="Bloques de la página elegida")).to_have_count(0)
+            monkeypatch.setattr(settings(), "studio_notion_fixture_grants", previous)
+            verified = client.post(endpoint + "/copy/view", headers={**headers(client), "Origin": origin}, json={"ticket":approved["ticket"]}).json()
+            assert verified["title"] == ("Otro título válido" if width == 1280 else copy["title"])
+            assert verified["createdChildIds"] == confirmations
+
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")

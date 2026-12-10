@@ -39,17 +39,18 @@ class Confirm(BaseModel):
     confirm: StrictBool
 
 
-def enable(db):
+def enabled(db):
     config = settings()
     url = db.get_bind().url
-    if not (config.notion_fixture_enabled and config.studio_notion_fixture_write
+    return (config.notion_fixture_enabled and config.studio_notion_fixture_write
             and url.get_backend_name() == "postgresql" and url.host in ("127.0.0.1", "::1")
-            and url.database == "voz_platform_test"):
-        raise HTTPException(404, MISSING)
+            and url.database == "voz_platform_test")
 
 
 def scope(db, user, *, lock=False):
-    enable(db)
+    if not enabled(db):
+        raise HTTPException(404, MISSING)
+
     grants, binding = context(db, user)
     if lock:
         db.execute(select(Workspace.id).where(Workspace.id == binding["workspace"]).with_for_update()).one()
@@ -168,13 +169,21 @@ def confirm(operation: UUID, body: Confirm, user=Depends(current_user), db: Sess
     row, plan = review_row(db, binding, operation, lock=True)
     if not body.confirm or row.status != "pending" or row.expires <= time.time() or plan["digest"] != body.digest:
         raise HTTPException(409, "La revisión venció, cambió o ya fue procesada. Consulta su estado.")
-    key, page, grant, (copy_row, copy) = selection(db, grants, binding, plan["ticket"])
-    if key != plan["page"] or copy["revision"] != plan["revision"]:
-        raise HTTPException(409, STALE)
-    payload = plan["payload"]
-    before, after = checked_diff(payload, page, grant, copy)
-    if before != plan["before"] or after != plan["after"]:
-        raise HTTPException(409, STALE)
+    try:
+        if binding["grant"] != plan["grant"]:
+            raise HTTPException(403, "El permiso cambió. Abre la página de nuevo.")
+        key, page, grant, (copy_row, copy) = selection(db, grants, binding, plan["ticket"])
+        if key != plan["page"] or copy["revision"] != plan["revision"]:
+            raise HTTPException(409, STALE)
+        payload = plan["payload"]
+        before, after = checked_diff(payload, page, grant, copy)
+        if before != plan["before"] or after != plan["after"]:
+            raise HTTPException(409, STALE)
+    except HTTPException as exc:
+        row.status = "revoked" if exc.status_code == 403 else "stale"
+        row.data = seal({"actor": binding["actor"], "digest": plan["digest"]})
+        db.commit()
+        raise HTTPException(409, str(exc.detail)) from None
     if payload["action"] == "create-child":
         copy["children"].append({"id": str(operation), **after})
     elif payload["action"] == "update-title":

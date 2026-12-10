@@ -4,7 +4,7 @@ import { ApiError } from '~/composables/useApi';
 type Page = {id: string; title: string; context: string; canRead: boolean};
 type Result = Page & {ticket: string};
 type Results = {results: Result[]; cursor: string | null};
-type Reading = {page: Page; revision: string; canDraftChild: boolean; blockPage: number; cursor: string | null; fragments: {blockId: string; text: string}[]};
+type Reading = {page: Page; revision: string; canDraftChild: boolean; blockPage: number; cursor: string | null; write?: {createChild: boolean; editTitle: boolean; editBlocks: string[]}; fragments: {blockId: string; text: string}[]};
 
 const {t} = useStudioPreferences();
 const path = 'studio/fixtures/notion';
@@ -20,6 +20,8 @@ const proposal = ref<{parent: Page & {revision: string}; title: string; content:
 const proposalTitle = ref<HTMLElement>();
 watch([draftTitle, draftContent], () => { proposal.value = undefined; });
 const busy = ref(false);
+const writeBusy = ref(false);
+const pageBusy = computed(() => busy.value || writeBusy.value);
 const error = ref('');
 const errorMessage = ref<HTMLElement>();
 const retry = shallowRef<() => Promise<void>>();
@@ -38,7 +40,7 @@ function clearReading() {
 }
 
 async function run(action: () => Promise<void>, focus?: () => void) {
-  if (busy.value) return;
+  if (pageBusy.value) return;
   busy.value = true;
   error.value = '';
   retry.value = undefined;
@@ -61,7 +63,7 @@ async function run(action: () => Promise<void>, focus?: () => void) {
 
 function search(cursor?: string) {
   const text = cursor ? searchedQuery.value : query.value.trim();
-  if (!text || busy.value) return;
+  if (!text || pageBusy.value) return;
   clearReading();
   results.value = undefined;
   return run(async () => {
@@ -79,9 +81,9 @@ function choose(candidate: Result) {
   }, () => openButton.value?.focus());
 }
 
-function openPage(cursor?: string) {
+function openPage(cursor?: string, moveFocus = true) {
   const ticket = chosen.value?.ticket;
-  if (!ticket || busy.value) return;
+  if (!ticket || pageBusy.value) return;
   reading.value = undefined;
   children.value = undefined;
   proposal.value = undefined;
@@ -89,7 +91,8 @@ function openPage(cursor?: string) {
   draftContent.value = '';
   return run(async () => {
     reading.value = await api<Reading>(path + '/read', {body: {ticket, cursor}, signal: AbortSignal.timeout(8000)});
-  }, () => readingTitle.value?.focus());
+    if (chosen.value) chosen.value.page = reading.value.page;
+  }, moveFocus ? () => readingTitle.value?.focus() : undefined);
 }
 
 function listChildren(cursor?: string) {
@@ -116,13 +119,13 @@ function proposeChild() {
     <p class="micro">{{ t('Busca por título entre las páginas ficticias autorizadas para este espacio.') }}</p>
     <form @submit.prevent="search()">
       <label class="field"><span>{{ t('Título de la página Notion') }}</span>
-        <input v-model="query" :disabled="busy" maxlength="160" required/>
+        <input v-model="query" :disabled="pageBusy" maxlength="160" required/>
       </label>
-      <button class="button primary small" :disabled="busy || !query.trim()">{{ t('Buscar páginas autorizadas') }}</button>
+      <button class="button primary small" :disabled="pageBusy || !query.trim()">{{ t('Buscar páginas autorizadas') }}</button>
     </form>
     <p v-if="busy" role="status">{{ t('Consultando el laboratorio…') }}</p>
     <p v-if="error" ref="errorMessage" role="alert" tabindex="-1">{{ t(error) }}</p>
-    <button v-if="retry" type="button" class="button outline small" :disabled="busy" @click="retry!()">{{ t('Reintentar') }}</button>
+    <button v-if="retry" type="button" class="button outline small" :disabled="pageBusy" @click="retry!()">{{ t('Reintentar') }}</button>
 
     <div v-if="results">
       <h4 ref="resultsTitle" tabindex="-1">{{ t('Páginas encontradas') }}</h4>
@@ -131,18 +134,18 @@ function proposeChild() {
         <li v-for="page in results.results" :key="page.id">
           <p><strong>{{ page.title }}</strong> · {{ page.context }}</p>
           <p v-if="!page.canRead" class="micro">{{ t('Solo metadatos') }}</p>
-          <button class="button outline small" type="button" :disabled="busy || !page.canRead" @click="choose(page)">
+          <button class="button outline small" type="button" :disabled="pageBusy || !page.canRead" @click="choose(page)">
             {{ t('Elegir página de {context}', {context: page.context}) }}
           </button>
         </li>
       </ul>
-      <button v-if="results.cursor" class="button outline small" type="button" :disabled="busy"
+      <button v-if="results.cursor" class="button outline small" type="button" :disabled="pageBusy"
         @click="search(results.cursor!)">{{ t('Ver más páginas autorizadas') }}</button>
     </div>
 
     <div v-if="chosen">
       <p>{{ t('Página elegida') }} · {{ chosen.page.title }} · {{ chosen.page.context }}</p>
-      <button ref="openButton" class="button primary small" type="button" :disabled="busy" @click="openPage()">
+      <button ref="openButton" class="button primary small" type="button" :disabled="pageBusy" @click="openPage()">
         {{ t('Abrir página elegida') }}
       </button>
     </div>
@@ -154,16 +157,16 @@ function proposeChild() {
         <p>{{ fragment.text }}</p>
       </blockquote>
       <p v-if="!reading.fragments.length">{{ t('Esta página no tiene bloques de texto autorizados.') }}</p>
-      <button v-if="reading.cursor" class="button outline small" type="button" :disabled="busy"
+      <button v-if="reading.cursor" class="button outline small" type="button" :disabled="pageBusy"
         @click="openPage(reading.cursor!)">{{ t('Siguiente página de bloques') }}</button>
-      <form v-if="reading.canDraftChild" @submit.prevent="proposeChild">
+      <form v-if="reading.canDraftChild && !reading.write?.createChild" @submit.prevent="proposeChild">
         <label class="field"><span>{{ t('Título de la subpágina propuesta') }}</span>
-          <input v-model="draftTitle" :disabled="busy" maxlength="80" required/>
+          <input v-model="draftTitle" :disabled="pageBusy" maxlength="80" required/>
         </label>
         <label class="field"><span>{{ t('Contenido inicial ficticio') }}</span>
-          <textarea v-model="draftContent" :disabled="busy" maxlength="400" rows="2" required/>
+          <textarea v-model="draftContent" :disabled="pageBusy" maxlength="400" rows="2" required/>
         </label>
-        <button class="button outline small" :disabled="busy || !draftTitle.trim() || !draftContent.trim()">
+        <button class="button outline small" :disabled="pageBusy || !draftTitle.trim() || !draftContent.trim()">
           {{ t('Revisar propuesta de subpágina') }}
         </button>
       </form>
@@ -177,7 +180,7 @@ function proposeChild() {
         </dl>
         <button type="button" class="button outline small" disabled>{{ t('Crear subpágina') }}</button>
       </div>
-      <button type="button" class="button outline small" :disabled="busy" @click="listChildren()">
+      <button type="button" class="button outline small" :disabled="pageBusy" @click="listChildren()">
         {{ t('Ver subpáginas autorizadas') }}
       </button>
       <div v-if="children">
@@ -186,15 +189,17 @@ function proposeChild() {
         <ul v-else>
           <li v-for="page in children.results" :key="page.id">
             {{ page.title }} · {{ page.context }}
-            <button type="button" class="button outline small" :disabled="busy || !page.canRead" @click="choose(page)">
+            <button type="button" class="button outline small" :disabled="pageBusy || !page.canRead" @click="choose(page)">
               {{ t('Elegir subpágina {title}', {title: page.title}) }}
             </button>
           </li>
         </ul>
-        <button v-if="children.cursor" type="button" class="button outline small" :disabled="busy"
+        <button v-if="children.cursor" type="button" class="button outline small" :disabled="pageBusy"
           @click="listChildren(children.cursor!)">{{ t('Ver más subpáginas') }}</button>
       </div>
     </div>
+    <StudioNotionWrite :ticket="chosen?.ticket" :revision="reading?.revision" :permission="reading?.write"
+      :disabled="busy" @busy="writeBusy = $event" @applied="openPage(undefined, false)" @invalidate="clearReading"/>
   </section>
 </template>
 

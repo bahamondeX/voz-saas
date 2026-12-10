@@ -199,24 +199,46 @@ def visible_blocks(page: Page, grant: Grant) -> list[Block]:
 def read(body: Continuation, user=Depends(current_user), db: Session = Depends(get_db)):
     grants, binding = context(db, user)
     key, page, origin = read_authority(body.ticket, "notion-read", grants, binding)
-    scope = {**binding, **origin, "page": key, "revision": page.revision, "capability": "read-root-text"}
+    from . import studio_notion_mutations as mutations
+
+    grant = grants[key]
+    target = metadata(key, grants)
+    copy = None
+    revision = page.revision
+    if mutations.enabled(db):
+        _, copy = mutations.current_copy(db, binding["workspace"], key, page)
+        target["title"] = copy["title"]
+        revision = copy["revision"]
+    scope = {**binding, **origin, "page": key, "revision": revision, "capability": "read-root-text"}
     claim = verify(body.cursor, "notion-block-cursor", scope) if body.cursor else None
     try:
-        blocks = visible_blocks(page, grants[key])
+        blocks = [
+            {"blockId": block.id, "text": copy["blocks"].get(block.id, block.text) if copy else block.text}
+            for block in visible_blocks(page, grant)
+        ]
     except TimeoutError:
         raise HTTPException(504, "La lectura tardó demasiado. Puedes reintentar.") from None
-    snapshot = digest(json.dumps([(block.id, block.text) for block in blocks]))
+    snapshot = digest(json.dumps(blocks))
     if claim and claim.get("snapshot") != snapshot:
         raise HTTPException(409, "La página o su revisión cambió. Busca de nuevo.")
     offset = claim["offset"] if claim else 0
     following = offset + BLOCKS_PER_PAGE
-    return {
-        "page": metadata(key, grants), "revision": page.revision, "canDraftChild": grants[key].draftChild,
+    fragments = blocks[offset:following]
+    response = {
+        "page": target, "revision": revision, "canDraftChild": grant.draftChild,
         "blockPage": offset // BLOCKS_PER_PAGE + 1,
-        "fragments": [{"blockId": block.id, "text": block.text} for block in blocks[offset:following]],
+        "fragments": fragments,
         "cursor": (issue("notion-block-cursor", scope, snapshot=snapshot, offset=following)
                    if following < len(blocks) else None),
     }
+
+    if copy is not None:
+        editable = [block["blockId"] for block in fragments if block["blockId"] in grant.editBlocks]
+        if grant.createChild or grant.editTitle or editable:
+            response["write"] = {
+                "createChild": grant.createChild, "editTitle": grant.editTitle, "editBlocks": editable,
+            }
+    return response
 
 
 @router.post("/children")
