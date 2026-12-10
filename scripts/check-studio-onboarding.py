@@ -984,6 +984,11 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                                          "action": "meeting", "provider": "calendar", "title": "Cita de revisión",
                                          "email": "fixture@example.com",
                                      })))
+                    db.add(Operation(id="fixture-mail-approval", workspace_id=workspace, kind="action",
+                                     status="approval", expires=int(time.time()) + 600, data=json.dumps({
+                                         "action": "email", "provider": "gmail", "title": "Correo de revisión",
+                                         "email": "fixture@example.com", "message": "Cuerpo exacto de laboratorio.",
+                                     })))
                     db.commit()
                 page.reload()
                 expect(page.get_by_role("region", name="Documentos de laboratorio")).to_be_visible()
@@ -1024,6 +1029,34 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                     {"confirm": True, "calendarInvite": False}, {"confirm": True, "calendarInvitationProof": "reviewed-fixture"},
                 ]
                 page.unroute("**/actions/fixture-calendar-approval/execute", observe_calendar_choice)
+                mail_card = page.locator(".approval-card").filter(has_text="Correo de revisión")
+                expect(mail_card.get_by_text("Cuerpo exacto de laboratorio.", exact=True)).to_be_visible()
+                mail_api = False
+                mail_posts = []
+
+                def mail_review(route):
+                    data = route.request.post_data_json
+                    assert data["confirm"] is True and len(data["revision"]) == 64
+                    if mail_api:
+                        route.fulfill(status=200, json={"proof": "mail-reviewed-fixture"})
+                    else:
+                        route.fulfill(status=404, json={"detail": "Revisión de correo no disponible."})
+
+                def mail_execute(route):
+                    mail_posts.append(route.request.post_data_json)
+                    route.fulfill(status=200, json={"ok": True})
+
+                page.route("**/actions/fixture-mail-approval/mail-approval", mail_review)
+                page.route("**/actions/fixture-mail-approval/execute", mail_execute)
+                mail_approve = mail_card.get_by_role("button", name="Confirmar y ejecutar")
+                mail_approve.press("Enter")
+                expect(page.get_by_text("Revisión de correo no disponible.", exact=True)).to_be_visible()
+                assert not mail_posts
+                mail_api = True
+                with page.expect_response(lambda response: response.url.endswith("fixture-mail-approval/execute")):
+                    mail_approve.press("Enter")
+                assert mail_posts == [{"confirm": True, "mailApprovalProof": "mail-reviewed-fixture"}]
+
             monkeypatch.setattr(settings(), "studio_workspace_lab", True)
             page.reload()
             google_lab = page.locator(".workspace-lab")
