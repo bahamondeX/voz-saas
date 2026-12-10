@@ -651,3 +651,7 @@ El commit separable `3d805cb` en Ajustes de Excel pide solo `headerRowRange` de 
 ## Manifiesto de promoción y compatibilidad de arquitectura
 
 El [manifiesto local](VOZ-RELEASE-READINESS-LOCAL.md) fija imagen API ARM64 `b61dc84`, origen histórico Lightsail, proyecto histórico de Sites y huella del Worker. La arquitectura efectiva del servidor y un destino privado de staging siguen sin verificación. La combinación ARM64 candidata con el Worker exacto se intentó en loopback contra PostgreSQL 17.9. El primer intento agotó la memoria del harness Node y se detuvo. Se preparó un reintento con menor copia del bundle, más memoria acotada y chequeo de readiness. Cauce estaba midiendo y quedaban unos 110 MiB sobre el piso APFS, así que queda pendiente esa comprobación conjunta. Se preservan los resultados anteriores por superficie y el commit Excel separado. No se consultó infraestructura ni se publicó.
+
+## Loopback integrado de la candidata empaquetada
+
+Concluyó la prueba local de imagen ARM64 `b61dc84`, Worker exacto y PostgreSQL 17.9. Pasaron pausa, candidata, recuperación y fallback por código `e6e92f0`, con sesión sintética, panel/roster/catálogo y 11 rutas fixture cerradas. El recibo Outlook siguió incierto y no se repitió el envío simulado. La prueba del gesto de aprobación fue HTTP a través del Worker. Navegador emparejado, plataforma productiva, worker comercial anterior por imagen y staging permanecen pendientes. No se compiló ni publicó otro artefacto. [Prueba, límites de recursos y reversión](VOZ-RELEASE-READINESS-LOCAL.md).
