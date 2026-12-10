@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     acceptance_gmail_case: str = ""
     acceptance_gmail_subject: str = ""
     studio_calendar_fixture: bool = False
+    studio_drive_fixture: bool = False
     studio_calendar_fixture_grants: str = "{}"
     studio_workspace_lab: bool = False
     studio_crm_lab: bool = False
@@ -108,6 +109,10 @@ class Settings(BaseSettings):
     mcp_issuer: str = ""
     mcp_jwks_url: str = ""
     mcp_audience: str = ""
+
+    @property
+    def drive_fixture_enabled(self):
+        return self.studio_drive_fixture and self.environment == "development" and not self.acceptance_environment
 
     @property
     def calendar_fixture_enabled(self):
