@@ -69,6 +69,19 @@ El contrato acepta una celda o un rectángulo A1 dentro de A–Z y filas 1–99,
 - 42 pruebas focalizadas aprobadas en SQLite y 42 en PostgreSQL desechable, con las regresiones de Docs, Calendar y ManageEngine. Pasaron los dos recorridos Chromium, el typecheck y las pruebas de locales. Se reutilizaron dependencias y se mantuvo más de 20 GiB disponibles.
 - El laboratorio valida un único cambio de celda y usa exclusivamente datos ficticios. Quedan fuera de la evidencia la API real de Sheets, cuentas, scopes y permisos reales, escritura y fórmulas evaluadas. Twilio permanece como único proveedor telefónico y no se tocaron llamadas, números ni cotizaciones.
 
+### Tercer corte de la ventana 2 · lotes de Sheets y confirmación aislada
+
+- `aa8f5c1` amplía la revisión a lotes de **2 a 4 celdas** del mismo rango activo. La ruta conserva el contrato anterior de una celda. Autoriza todas las coordenadas y valida todos los reemplazos antes de leer los valores de la propuesta. Rechaza el lote completo si una coordenada se repite, no está permitida, queda fuera del rango o el cambio no usa texto literal. Ordena por fila y columna antes de calcular la huella, por lo que cambiar el orden de envío no altera el recibo.
+- En la [revisión de escritorio](evidence/studio/window-2/sheets-lote-local.png), el taller cambia el stock de `B2` y propone texto que empieza con `=` en `C2`. El [recibo del lote](evidence/studio/window-2/sheets-recibo-lote.json) muestra los dos valores anteriores y propuestos. El selector deshabilita coordenadas duplicadas, cambiar a **Turnos** limpia el diff y **Aplicar cambio** permanece deshabilitado. El recorrido móvil conserva solo lectura.
+- `4f4a6ef` agrega una confirmación exclusivamente de backend bajo `STUDIO_DRIVE_FIXTURE_SHEET_CONFIRM`, segunda bandera apagada por defecto. Solo funciona con SQLite en memoria o PostgreSQL local en la base descartable `voz_platform_test`. El endpoint exige confirmación explícita, token firmado con vencimiento, actor, espacio, selección y ejecución del laboratorio, y huella coincidente. Revalida vista, permisos y revisión antes de modificar una copia ficticia. Escribe la copia y un único recibo en la misma transacción. Un fallo al registrar el recibo revierte todo el lote. Un reintento válido recupera el mismo recibo.
+- Pasaron **46 pruebas focalizadas en SQLite y 46 en PostgreSQL desechable**, con duplicados, revocación, expiración, actor, cambios concurrentes, obsolescencia y rollback. También pasaron dos recorridos Chromium con el segundo flag apagado, typecheck y comprobaciones de locales. La suite incluye regresiones de Calendar y ManageEngine. No se probó un proveedor real, no hay transporte externo de escritura y la confirmación de backend carece de entrada en el panel.
+
+El comando Chromium de la demo anterior reproduce el lote con ambas capturas y el recibo de revisión. Para repetir solo las comprobaciones del lote y la confirmación en base desechable, ejecutar desde `backend` con el entorno de pruebas local.
+
+```sh
+"$PY_VOZ" -m pytest -q tests/test_studio_drive_fixture.py -k 'batch or confirmation'
+```
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
@@ -235,4 +248,4 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Siguiente prompt
 
-> Siguiente hito pequeño. En el mismo fixture, prepara una revisión de dos celdas con permisos distintos. Rechaza toda la propuesta si una celda está fuera del rango o una autorización cambió. Conserva el texto literal, el vínculo a revisión y el botón de aplicación deshabilitado. Comprueba que el caso positivo y el rechazo parcial compartan la misma UI de revisión antes de considerar un proveedor.
+> Siguiente hito pequeño. Añade consulta de recibos ficticios de solo lectura para recuperar una confirmación tras perder la respuesta o cambiar de sesión. Usa ID opaco, actor y workspace, sin volver a enviar el lote y sin exponer valores del contenido. Prueba recibo ajeno, ausencia de recibo y confirmación vencida. Mantén la segunda bandera apagada, el botón público deshabilitado y conserva el mismo almacén descartable.
