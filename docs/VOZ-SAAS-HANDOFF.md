@@ -275,6 +275,18 @@ scripts/check-studio-postgres.sh --tb=short tests/test_notion_pinned_contract.py
 
 No se repitió el smoke de release anterior. El [informe](VOZ-RELEASE-READINESS-LOCAL.md) separa este corte de `90fe910` y distingue pruebas sin efectos de los gates de proveedor para Google, Gmail y Slack. La imagen API y staging siguen pendientes. Twilio quedó intacto.
 
+## Google Workspace · paquete de escritura de laboratorio
+
+Base `556fe59`, código en `02f0148`. El [contrato Google](VOZ-GOOGLE-WRITE-LAB.md) documenta cuatro operaciones y sus gates. Calendar añade una prueba de reprogramación existente que rechaza un ETag obsoleto sin repetir PATCH. Docs reemplaza una línea con revisión obligatoria. Drive renombra el archivo elegido con un grant independiente. Sheets añade la validación del payload RAW de celdas exactas en el flujo existente. Los tres contratos nuevos ejecutan solo `MockTransport` y conservan los flags apagados por defecto.
+
+Pasaron **27 pruebas en PostgreSQL desechable**, incluidos dos recorridos Chromium, además de Nuxt typecheck, generación, cuatro pruebas Node y Ruff. El Composer de escritorio confirmó Docs, perdió el acuse y recuperó por GET tras un solo POST. Drive se validó por API. Sheets conserva su confirmación de laboratorio por API y su control de guardado público deshabilitado. Calendar se validó por API con transporte interceptado. Ningún proveedor recibió solicitudes.
+
+```sh
+scripts/check-studio-postgres.sh --tb=short tests/test_google_lab_calendar.py tests/test_studio_google_write_wire.py tests/test_studio_drive_fixture.py tests/test_connector_inventory.py tests/test_connector_release_guards.py ../scripts/check-studio-onboarding.py
+```
+
+Quedan pendientes la autorización y concurrencia reales por recurso, la revisión remota de Docs/Drive/Sheets y la conciliación de efectos desconocidos con cada proveedor. El próximo corte local puede profundizar en la conciliación y protección de versión de Drive/Sheets antes de proponer staging. La revisión remota y Twilio quedaron intactos.
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
