@@ -147,6 +147,9 @@ def witness(key, state):
     ):
         source = "test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant"
         found.update(contract=source, postgres=source)
+    if key == ("google-meet", "configuration", "meet-create"):
+        source = "test_google_lab.py::test_meet_settings_requires_effective_grant_and_confirms_only_issued_space"
+        found.update(contract=source, postgres=source)
     if key == ("google-drive", "configuration", "create"):
         source = "test_google_lab.py::test_drive_create_and_reconcile_use_effective_file_grant"
         found.update(contract=source, postgres=source)

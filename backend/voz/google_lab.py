@@ -569,6 +569,7 @@ async def real(db, wid, data, key):
         "mail_reply": {PREFIX + tool_scope(tool)},
         "slide": {PREFIX + "drive.file"},
         "create": {PREFIX + "drive.file"},
+        "meet-create": {PREFIX + "meetings.space.created"},
     }.get(tool)
     token = await connection_token(
         db, wid, grant(db, wid, tool), exact_scopes=exact_scopes, any_scope=required_scope,

@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 73 | 73 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 74 | 74 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 19 | 19 | 0 | 17 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -99,7 +99,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-drive | configuration | create | lab | contract · test_google_lab.py::test_drive_create_and_reconcile_use_effective_file_grant, postgres · test_google_lab.py::test_drive_create_and_reconcile_use_effective_file_grant | Lab Google · create |
 | google-drive | configuration | find | lab | contract · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant, postgres · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant | Lab Google · find |
 | google-meet | composer-assignment | approval | assignment |  | Asignación Composer · approval |
-| google-meet | configuration | meet-create | lab |  | Lab Google · meet-create |
+| google-meet | configuration | meet-create | lab | contract · test_google_lab.py::test_meet_settings_requires_effective_grant_and_confirms_only_issued_space, postgres · test_google_lab.py::test_meet_settings_requires_effective_grant_and_confirms_only_issued_space | Lab Google · meet-create |
 | google-sheets | composer | edit-range | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · edit-range; Fixture Composer · GET /drive/sheets/fixture-receipts/{operation}; Fixture Composer · POST /drive/sheets/diffs; Fixture Composer · POST /drive/sheets/fixture-confirm |
 | google-sheets | composer | read-range | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /drive/sheets; Fixture Composer · POST /drive/sheets/preview |
 | google-sheets | composer-assignment | approval | assignment |  | Asignación Composer · approval |

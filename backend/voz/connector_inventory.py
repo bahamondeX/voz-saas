@@ -275,6 +275,8 @@ def evidence(row):
         return "PostgreSQL y HTTP interceptado; recurso fijado, grant vigente, borrador local"
     if surface == "Lab CRM" and connector in {"calendly", "docusign", "zoom"} and operation in {"read", "prepare"}:
         return "PostgreSQL y HTTP interceptado; recurso y grant exactos, borrador local sin efecto"
+    if (connector, surface, operation) == ("google-meet", "Lab Google", "meet-create"):
+        return "PostgreSQL y HTTP interceptado; grant efectivo, espacio y enlace exactos sin invitados ni segundo intento"
     if (connector, surface, operation) == ("google-drive", "Lab Google", "create"):
         return "PostgreSQL y HTTP interceptado; permiso efectivo por archivo y recuperación sin reenvío"
     if connector == "google-calendar" and surface == "Lab Google" and operation in {"book", "cleanup"}:

@@ -964,3 +964,42 @@ def test_drive_create_and_reconcile_use_effective_file_grant(lab, env):
         assert receipt["status"] == "done" and receipt["fileId"] == "verified-document" and receipt["reconciled"]
         assert run(owner, pending).json() == receipt
         assert create.call_count == lookup.call_count == 1
+
+
+@pytest.mark.parametrize("readback", ["exact", "different"])
+def test_meet_settings_requires_effective_grant_and_confirms_only_issued_space(lab, env, readback):
+    owner, state = lab
+    settings().acceptance_google_meet = True
+    effective = PREFIX + "meetings.space.created"
+    endpoint = "https://meet.googleapis.com/v2/spaces"
+
+    def scope(value):
+        with env() as db:
+            grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            grant.scopes = effective
+            grant.tokens = seal({"access_token": "synthetic-meet", "scope": value})
+            db.commit()
+
+    scope(effective)
+    state = save(owner, "real")
+    proposal = review(owner, state, "meet-create").json()
+    assert proposal["target"] == "account-default" and proposal["status"] == "pending"
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        space = {"name": "spaces/fixture-space", "meetingUri": "https://meet.google.com/abc-defg-hij"}
+        create = upstream.post(endpoint).respond(json=space)
+        verify = upstream.get(endpoint + "/fixture-space").respond(json=(
+            space if readback == "exact" else {**space, "meetingUri": "https://meet.google.com/zzz-yyyy-xxx"}
+        ))
+        scope(PREFIX + "calendar.readonly")
+        assert run(owner, proposal).status_code == 403 and not upstream.calls
+        scope(effective)
+        proposal = review(owner, state, "meet-create").json()
+        first = run(owner, proposal)
+        if readback == "exact":
+            assert first.json()["result"].endswith(space["meetingUri"])
+            assert run(owner, proposal).json() == first.json()
+        else:
+            assert first.status_code == run(owner, proposal).status_code == 409
+            assert review(owner, state, "meet-create").json()["status"] == "review"
+        assert json.loads(create.calls.last.request.content) == {}
+        assert create.call_count == verify.call_count == 1
