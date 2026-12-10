@@ -56,6 +56,47 @@ Si el envío pierde su respuesta, el panel conserva el identificador de la opera
 - **2 recorridos de Chromium aprobados** con regresión del onboarding. Móvil verifica que la bandera apagada oculte el control y cierre la API. Escritorio verifica foco, Escape, cancelación, doble activación y pérdida de respuesta después de un único POST. La consulta de estado recuperó el recibo sin otro envío.
 - [Revisión de la cita](evidence/studio/window-1/cita-revision.png), [resultado incierto](evidence/studio/window-1/cita-incierta.png) y [recibo conciliado](evidence/studio/window-1/cita-conciliada.png). Las capturas usan datos ficticios. Pasaron TypeScript, la generación de Nuxt, las pruebas de locales y contraste y Ruff de los módulos revisados.
 
+## Permisos por calendario y demo local
+
+Los commits `789d84f` y `2d522cb` separan permisos de **disponibilidad** y **creación** para los calendarios ficticios `calendar-fixture` y `calendar-overflow`. El fixture conserva un borrador activo por workspace. El listado resuelve el propietario en servidor y solo muestra calendarios habilitados para ese espacio. La API de creación vuelve a validar el calendario y los campos `start`, `end`, `timezone` y `summary`. La revisión liga actor, tenant, calendario, campos, revisión de grant y borrador. Cambiar un grant exige una revisión nueva. Los recibos anteriores y los resultados inciertos siguen consultables por su actor sin ejecutar de nuevo.
+
+El laboratorio usa `STUDIO_CALENDAR_FIXTURE=true` y `STUDIO_CALENDAR_FIXTURE_GRANTS`, un objeto JSON de workspaces a calendarios. La configuración por defecto deja la bandera apagada y los grants vacíos. El runner configura ambos en memoria y usa dos calendarios, uno con lectura y creación y otro solo de lectura. La configuración manual, si se requiere en un entorno descartable, tiene este formato. El identificador de workspace debe pertenecer a un usuario ficticio.
+
+```json
+{
+  "ID_DEL_WORKSPACE_FICTICIO": {
+    "calendar-fixture": {
+      "revision": "v1",
+      "availability": true,
+      "create": true,
+      "fields": ["start", "end", "timezone", "summary"]
+    },
+    "calendar-overflow": {
+      "revision": "v1",
+      "availability": true,
+      "create": false
+    }
+  }
+}
+```
+
+Para reproducir el alta, la reanudación del onboarding, el ensayo de texto, la selección de calendario y la reserva ficticia, ejecutar desde el worktree con las dependencias locales descritas abajo.
+
+```sh
+npm --prefix frontend run generate
+PYTHONPATH="$BROWSER_DEPS" \
+  VOZ_BROWSER_EXECUTABLE="/Applications/Chromium.app/Contents/MacOS/Chromium" \
+  VOZ_CAPTURE_DIR="/private/tmp/voz-window1-grants-evidence" \
+  "$PY_VOZ" -m pytest -q scripts/check-studio-onboarding.py
+```
+
+| Verificado | Límite de la evidencia |
+| --- | --- |
+| 30 pruebas focalizadas en SQLite y 30 en PostgreSQL desechable. Dos espacios, dos calendarios, lectura sin creación, creación sin lectura por API, ID ajeno, campos restringidos, revocación, actualización posterior y dos confirmaciones concurrentes sobre una franja. | Autorización de un borrador por workspace en el fixture. No evalúa un catálogo de varios agentes por workspace ni scopes de Google reales. |
+| Rechazos definitivos del adaptador falso 403/409/429, con código de máquina y `Retry-After` para 429. Timeout con y sin recibo, incluido acceso de conciliación después de revocar creación. | Una respuesta definitiva no tiene recibo. Un resultado desconocido retiene la franja para conciliación. No hay transporte real ni cola operativa de conciliación. |
+| Dos recorridos Chromium con alta, onboarding, prueba, cotización, [calendario solo de lectura sin confirmación habilitada](evidence/studio/window-1/cita-calendario-solo-lectura.png) y confirmación en calendario autorizado. ManageEngine aprobado por su suite focalizada. | La prueba de escritorio pierde la respuesta de un POST ficticio y recupera el recibo con GET. No usa credenciales reales. |
+| Números y cotizaciones siguen sobre la integración existente de Twilio y sus fixtures. | Twilio es el único proveedor de telefonía hasta nuevo aviso. No se ejecutaron compras, llamadas, cargos, cambios externos, push ni despliegue. |
+
 ## Caso recorrido
 
 1. Alta ficticia desde Acceder y entrada a Agentes. Studio pide objetivo, tareas, reglas y escalamiento en turnos separados.
@@ -117,4 +158,4 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Siguiente prompt
 
-> Continúa en el worktree local de Voz Studio. Mantén el panel de citas detrás de la bandera. Define una operación de Calendar contra un adaptador de laboratorio con calendario explícito, permisos de recurso y campos permitidos, recibo e idempotencia verificables. Añade una cola o vista de conciliación de efectos inciertos, con consulta segura y sin reenvío automático, y valida el patrón con regresiones de ManageEngine. Conserva pruebas negativas de revocación, colisión de intervalo y separación de tenants. Antes de conectar un proveedor real, registra las decisiones de alcance y autorización necesarias y actualiza el handoff y la [hoja de ruta](VOZ-SAAS-ROADMAP.md).
+> Continúa en el worktree local de Voz Studio. Cierra la recuperación de operaciones inciertas entre sesiones y crea una vista de conciliación que solo lea evidencia del recibo. Después prepara la validación de Calendar en un entorno autorizado con recurso explícito, scopes separados y confirmación de campos. Conserva la matriz de regresión de ManageEngine. Para números, cotizaciones y pruebas de telefonía, usa la integración existente de Twilio con fixtures locales. Actualiza el handoff y la [hoja de ruta](VOZ-SAAS-ROADMAP.md).
