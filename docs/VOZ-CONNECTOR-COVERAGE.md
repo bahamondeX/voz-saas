@@ -5,8 +5,8 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 32 | 32 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 7 | 7 | 0 | 5 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 35 | 35 | 4 | 0 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 8 | 8 | 0 | 6 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -43,7 +43,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | commerce | voice | meeting_cancel | registered |  | Voz comercial · meeting_cancel |
 | commerce | voice | meeting_create | registered |  | Voz comercial · meeting_create |
 | commerce | voice | meeting_update | registered |  | Voz comercial · meeting_update |
-| commerce | voice | price | registered |  | Voz comercial · price |
+| commerce | voice | price | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · price |
 | commerce | voice | quote | registered |  | Voz comercial · quote |
 | commerce | voice | status | registered |  | Voz comercial · status |
 | commerce | voice | stock | registered |  | Voz comercial · stock |
@@ -88,21 +88,21 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-docs | composer | replace-line | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · replace-line; Fixture Composer · GET /drive/file-writes/reviews/{operation}; Fixture Composer · POST /drive/diffs; Fixture Composer · POST /drive/file-writes/confirm; Fixture Composer · POST /drive/file-writes/reviews |
 | google-docs | composer-assignment | read | assignment |  | Asignación Composer · read |
 | google-docs | configuration | note | lab |  | Lab Google · note |
-| google-docs | configuration | read-doc | lab |  | Lab Google · read-doc |
+| google-docs | configuration | read-doc | lab | contract · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant, postgres · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant | Lab Google · read-doc |
 | google-drive | composer | read | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /drive/read |
 | google-drive | composer | rename-file | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · rename-file; Fixture Composer · GET /drive/file-writes/reviews/{operation}; Fixture Composer · POST /drive/file-writes/confirm; Fixture Composer · POST /drive/file-writes/reviews |
 | google-drive | composer | search | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /drive/choose; Fixture Composer · POST /drive/search |
 | google-drive | composer | select-files | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /drive/picker; Fixture Composer · GET /drive/state; Fixture Composer · POST /drive/connect; Fixture Composer · PUT /drive/selection |
 | google-drive | composer-assignment | read | assignment |  | Asignación Composer · read |
 | google-drive | configuration | create | lab |  | Lab Google · create |
-| google-drive | configuration | find | lab |  | Lab Google · find |
+| google-drive | configuration | find | lab | contract · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant, postgres · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant | Lab Google · find |
 | google-meet | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | google-meet | configuration | meet-create | lab |  | Lab Google · meet-create |
 | google-sheets | composer | edit-range | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · edit-range; Fixture Composer · GET /drive/sheets/fixture-receipts/{operation}; Fixture Composer · POST /drive/sheets/diffs; Fixture Composer · POST /drive/sheets/fixture-confirm |
 | google-sheets | composer | read-range | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /drive/sheets; Fixture Composer · POST /drive/sheets/preview |
 | google-sheets | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | google-sheets | composer-assignment | read | assignment |  | Asignación Composer · read |
-| google-sheets | configuration | read-row | lab |  | Lab Google · read-row |
+| google-sheets | configuration | read-row | lab | contract · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant, postgres · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant | Lab Google · read-row |
 | google-sheets | configuration | row | lab |  | Lab Google · row |
 | google-slides | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | google-slides | configuration | slide | lab |  | Lab Google · slide |

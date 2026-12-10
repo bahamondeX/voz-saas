@@ -658,3 +658,74 @@ def test_tasks_and_meet_use_pinned_workspace_and_scopes(lab, env):
         assert run(owner, space).json() == first
         assert tasks.call_count == meet.call_count == reread.call_count == 1
         assert json.loads(meet.calls.last.request.content) == {}
+
+
+@pytest.mark.parametrize(("tool", "pin_field", "other_target"), [
+    ("read-doc", "acceptance_google_doc", "different-doc"),
+    ("read-row", "acceptance_google_sheet", "different-sheet"),
+    ("find", "acceptance_google_folder", "different-folder"),
+])
+def test_settings_google_selected_read_requires_current_pin_and_grant(lab, env, monkeypatch, tool, pin_field, other_target):
+    client, state = lab
+    with env() as db:
+        if db.get_bind().dialect.name != "postgresql":
+            pytest.skip("Requires disposable PostgreSQL.")
+    other = account("outside-google-settings@example.com")
+    case = state["draft"]["case"]
+    grid = {"sheetId": 123, "startRowIndex": 0, "endRowIndex": 200, "startColumnIndex": 0, "endColumnIndex": 1}
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        files(upstream)
+        if tool == "read-doc":
+            provider = upstream.get("https://docs.googleapis.com/v1/documents/doc").respond(json={
+                "documentId": "doc",
+                "body": {"content": [{"paragraph": {"elements": [
+                    {"textRun": {"content": "private fixture text: "}},
+                    {"textRun": {"content": case + "\n"}},
+                ]}}]},
+            })
+            expected = f"Referencia verificada en el documento · {case}"
+        elif tool == "read-row":
+            provider = upstream.post("https://sheets.googleapis.com/v4/spreadsheets/sheet/values:batchGetByDataFilter").respond(
+                json={"spreadsheetId": "sheet", "valueRanges": [{
+                    "dataFilters": [{"gridRange": grid}],
+                    "valueRange": {"majorDimension": "ROWS", "values": [["private fixture text"], [case]]},
+                }]},
+            )
+            expected = f"Referencia verificada en fila 2 · {case}"
+        else:
+            provider = upstream.get(DRIVE).respond(json={"files": [
+                {"id": "chosen-doc", "name": "Ficha encontrada", "shared": False},
+                {"id": "shared-doc", "name": "private fixture text", "shared": True},
+            ]})
+            expected = "Ficha encontrada · chosen-doc"
+
+        proposal = review(client, state, tool).json()
+        assert run(other, proposal).status_code == 404 and not upstream.calls
+        with monkeypatch.context() as changed:
+            changed.setattr(settings(), pin_field, other_target)
+            assert run(client, proposal).status_code == 409 and not upstream.calls
+        with env() as db:
+            grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            grant.scopes = PREFIX + "calendar.freebusy"
+            db.commit()
+        denied = run(client, proposal)
+        assert denied.status_code == 403 and not upstream.calls
+        with env() as db:
+            grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            grant.scopes = PREFIX + "drive.file"
+            db.commit()
+
+        response = run(client, proposal)
+        assert response.is_success, response.text
+        assert response.json()["result"] == expected
+        assert "private fixture text" not in response.text and "shared-doc" not in response.text
+        assert provider.call_count == 1
+        if tool == "find":
+            params = provider.calls.last.request.url.params
+            assert params["q"] == f"'folder' in parents and trashed = false and name contains '{case}'"
+            assert params["fields"] == "files(id,name,shared),nextPageToken"
+        if tool == "read-row":
+            assert json.loads(provider.calls.last.request.content)["dataFilters"] == [{"gridRange": grid}]
+        assert run(client, proposal).json() == response.json()
+        assert provider.call_count == 1

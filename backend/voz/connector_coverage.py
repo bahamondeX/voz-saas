@@ -155,7 +155,7 @@ def witness(key, state):
         found.update(contract="test_studio.py", postgres="test_studio.py")
         if operation == "approve-event":
             found["browser"] = "scripts/check-studio-onboarding.py"
-    if key[:2] == ("commerce", "voice") and operation in {"availability", "contact_find"}:
+    if key[:2] == ("commerce", "voice") and operation in {"availability", "contact_find", "price"}:
         source = "test_commerce.py::test_voice_read_from_published_recipe_with_revocation"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("google-calendar", "voice", "meeting"):
@@ -179,6 +179,13 @@ def witness(key, state):
     if key == ("gmail", "voice", "email"):
         found.update(contract="test_platform.py::test_agent_only_drafts_owner_approves_email",
                      postgres="test_platform.py::test_agent_only_drafts_owner_approves_email")
+    if key in {
+        ("google-docs", "configuration", "read-doc"),
+        ("google-sheets", "configuration", "read-row"),
+        ("google-drive", "configuration", "find"),
+    }:
+        source = "test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant"
+        found.update(contract=source, postgres=source)
     if key == ("google-calendar", "configuration", "reschedule-event"):
         found.update(contract="test_google_lab_calendar.py", postgres="test_google_lab_calendar.py",
                      browser="scripts/check-studio-onboarding.py")

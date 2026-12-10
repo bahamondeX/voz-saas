@@ -269,10 +269,12 @@ def evidence(row):
         return "PostgreSQL y Graph interceptado; colección exacta y solo cabecera para Excel"
     if (connector, surface, operation) == ("outlook-calendar", "Graph comercial", "list-calendars"):
         return "PostgreSQL; respuesta de Graph y renovación de Entra interceptadas"
-    if connector == "commerce" and surface == "Voz comercial" and operation in {"availability", "contact_find"}:
+    if connector == "commerce" and surface == "Voz comercial" and operation in {"availability", "contact_find", "price"}:
         return "PostgreSQL y voz sintética; receta publicada, lectura exacta y revocación sin tráfico"
     if connector == "calendar" and surface == "Voz /request":
         return "PostgreSQL; política publicada, FreeBusy y solicitud de aprobación probados"
+    if surface == "Lab Google" and operation in {"read-doc", "read-row", "find"}:
+        return "PostgreSQL y transporte interceptado; recurso fijado, drive.file y recibo de lectura"
     if surface == "Contrato fixture Google":
         if connector in {"google-docs", "google-drive"}:
             return "PostgreSQL, HTTP ficticio y Composer Chromium"

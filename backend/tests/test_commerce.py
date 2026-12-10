@@ -822,7 +822,7 @@ def test_settings_resource_pagination_preserves_collection(dbfx, params, collect
         assert not expanded_page.called and next_page.call_count == 1
 
 
-@pytest.mark.parametrize("tool", ["availability", "contact_find"])
+@pytest.mark.parametrize("tool", ["availability", "contact_find", "price"])
 def test_voice_read_from_published_recipe_with_revocation(dbfx, tool):
     from voz.db import CommerceRecipe
 
@@ -841,6 +841,15 @@ def test_voice_read_from_published_recipe_with_revocation(dbfx, tool):
         payload = {"value": [{"id": "internal", "showAs": "busy", "subject": "private"}]}
         expected = {"availability": {"available": False}}
         allowed_scope = "Calendars.ReadBasic"
+    elif tool == "price":
+        subpath = tool
+        body = {"sku": "SERV-1"}
+        endpoint = "/drives/d/items/prices/workbook/tables/products/range"
+        payload = {"values": [["SKU", "PEN", "Stock", "Fecha", "Nota"],
+                              ["SERV-1", "100.00", 9, "2026-11-24", "private fixture text"],
+                              ["SERV-2", "999.00", 14, "2026-11-24", "private other product"]]}
+        expected = {"catalog": {"price": "100.00", "source": "excel_en_vivo"}}
+        allowed_scope = "Files.ReadWrite"
     else:
         subpath = "contacts/" + tool
         body = {"email": "selected@example.com"}
