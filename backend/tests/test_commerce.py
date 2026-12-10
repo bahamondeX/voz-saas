@@ -947,3 +947,42 @@ def test_settings_excel_columns_reads_exact_header_only(dbfx):
             db.commit()
         assert client.get(route, params=selection).status_code == 409
         assert header.call_count == 6 and not full_table.called
+
+
+def test_settings_calendar_read_grant_does_not_publish_voice_tools(dbfx):
+    from voz.db import CommerceRecipe
+
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    client, workspace, recipe, conn = setup(dbfx)
+    make_published(factory, recipe, workspace)
+    with factory() as db:
+        row = db.get(CommerceRecipe, recipe)
+        config = json.loads(row.config)
+        config["voice_tools"] = []
+        row.config = json.dumps(config)
+        db.get(MicrosoftAccount, conn).scopes = "Calendars.ReadBasic"
+        db.commit()
+
+    settings_path = f"{API}/accounts/{conn}/resources"
+    voice_path = f"/agent-tools/{workspace}/commercial/"
+    credential = {"X-VOZ-Tool-Key": "voice-test"}
+    starts = datetime.now(LIMA) + timedelta(days=1)
+    payload = {
+        "agent_id": "agent-one", "conversation_id": "conv_settings_read_only",
+        "start": starts.isoformat(), "end": (starts + timedelta(minutes=30)).isoformat(),
+    }
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        calendars = upstream.get(GRAPH + "/me/calendars", params={"$select": "id,name,canEdit"}).respond(
+            json={"value": [{"id": "calendar", "name": "Fixture", "canEdit": True, "owner": "private"}]}
+        )
+        assert client.get(settings_path, params={"kind": "calendars"}).json() == {
+            "items": [{"id": "calendar", "name": "Fixture", "writable": False}],
+        }
+        assert client.post(voice_path + "availability", json=payload, headers=credential).status_code == 403
+        assert client.post(voice_path + "meeting_create", headers=credential,
+                           json={**payload, "email": "fixture@example.com", "title": "Fixture"}).status_code == 403
+        assert calendars.call_count == 1 and len(upstream.calls) == 1
+        with factory() as db:
+            assert db.query(CommerceJob).filter_by(call_id=payload["conversation_id"]).count() == 0

@@ -1,0 +1,37 @@
+{
+  "release_source": "b61dc842960bef152c09e5d9da76c12c37f148bf",
+  "backend": {
+    "git_tree": "dcd0b3db700776c2970a3aef4f457642bded1299",
+    "context_tar_sha256": "e9e06769881313101cfad9137d093cf51152b2994d1350c27874d56bcd36b230",
+    "local_image_id": "sha256:ad2e3264b3b66887f291cb14440e63fc61effbfe70e82650e613005122c113ab",
+    "platform": "linux/arm64",
+    "registry_manifest_digest": null
+  },
+  "worker": {
+    "frontend_git_tree": "052fbb880aab677dda1e2851fcb4f1244b6d95a3",
+    "worker_git_tree": "628e89f8fc2907f68ec750e287a5ad9ab567104f",
+    "bundle_sha256": "faba7199b819099c904d2bc76a91d1b14f4e94a0f0068b506e1f8ce830c9a7b4",
+    "assets": 81
+  },
+  "local_acceptance": {
+    "database_version": "17.9",
+    "database_image_id": "sha256:0996e96c873e21b08383c1fc5b82fd04ca7a311d31c9185fe0a9154687478ad9",
+    "loopback_report_sha256": "dede2ae7645e26dd2f265b4b03cb59bd1dd77587a069aa6c1bc3684a14ca8dd0",
+    "phases": ["paused", "candidate", "recovery", "fallback-source"],
+    "candidate_fixture_flags_off": 20,
+    "fixture_routes_returning_404": 11,
+    "catalog_entries": 23,
+    "browser_on_paired_runtime": false,
+    "fallback_source": "e6e92f0c6e9155c383ba198068bbf10ac3c432c7",
+    "verified_fallback_image": null
+  },
+  "deployment": {
+    "historical_api": "https://api.voz.oscarbahamonde.com",
+    "historical_frontend": "https://voz.oscarbahamonde.com",
+    "active_api_platform_verified": false,
+    "active_api_image_verified": false,
+    "private_staging_verified": false,
+    "production_verified": false
+  },
+  "excluded_later_changes": ["3d805cb"]
+}

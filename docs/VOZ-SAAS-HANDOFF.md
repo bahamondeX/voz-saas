@@ -655,3 +655,7 @@ El [manifiesto local](VOZ-RELEASE-READINESS-LOCAL.md) fija imagen API ARM64 `b61
 ## Loopback integrado de la candidata empaquetada
 
 Concluyó la prueba local de imagen ARM64 `b61dc84`, Worker exacto y PostgreSQL 17.9. Pasaron pausa, candidata, recuperación y fallback por código `e6e92f0`, con sesión sintética, panel/roster/catálogo y 11 rutas fixture cerradas. El recibo Outlook siguió incierto y no se repitió el envío simulado. La prueba del gesto de aprobación fue HTTP a través del Worker. Navegador emparejado, plataforma productiva, worker comercial anterior por imagen y staging permanecen pendientes. No se compiló ni publicó otro artefacto. [Prueba, límites de recursos y reversión](VOZ-RELEASE-READINESS-LOCAL.md).
+
+## Puertas visibles y de reversión
+
+Se consolidó [el manifiesto verificable de b61dc84](VOZ-RELEASE-MANIFEST-b61dc84.json) y se dejó listo el modo de clic sintético del probe. La versión empaquetada y el Worker siguen idénticos. Sin Chromium en el namespace de Colima, el clic emparejado quedó sin ejecutar. El inventario de imágenes no acredita una imagen anterior restaurable. Quedó verde una prueba PostgreSQL enfocada que comprueba que leer calendarios en Ajustes no publica herramientas de voz ni encola creación de citas. No es una capacidad nueva. [Límites, comandos y próximos requisitos](VOZ-RELEASE-READINESS-LOCAL.md).

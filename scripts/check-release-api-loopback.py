@@ -7,6 +7,7 @@ import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -50,9 +51,61 @@ def sign_in(client, email):
     client.headers["X-CSRF-Token"] = cookies["voz_csrf"]
 
 
+def click_reviewed_mail(client, operation, title):
+    from playwright.sync_api import expect, sync_playwright
+
+    executable = Path(os.environ["VOZ_BROWSER_EXECUTABLE"])
+    assert executable.is_absolute() and os.access(executable, os.X_OK), "Supply an existing Chromium executable."
+    origin = "http://127.0.0.1:8191"
+    assert str(client.base_url).rstrip("/") == origin
+    target = urlsplit(origin)
+    cookies = [
+        {"name": name, "value": value, "url": origin, "secure": True, "httpOnly": name == "__Host-voz_session"}
+        for name, value in (cookie.split("=", 1) for cookie in client.headers["Cookie"].split("; "))
+    ]
+    assert {cookie["name"] for cookie in cookies} == {"__Host-voz_session", "voz_csrf"}
+
+    def keep_loopback(route):
+        url = urlsplit(route.request.url)
+        if (url.scheme, url.netloc) != (target.scheme, target.netloc):
+            route.abort()
+            return
+        headers = route.request.headers
+        if route.request.method not in {"GET", "HEAD"}:
+            headers = {**headers, "origin": "https://voz-smoke.invalid"}
+        route.continue_(headers=headers)
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=str(executable), args=["--disable-dev-shm-usage"])
+        try:
+            context = browser.new_context(
+                viewport={"width": 1280, "height": 900}, locale="es-PE",
+                reduced_motion="reduce", service_workers="block",
+            )
+            context.route("**/*", keep_loopback)
+            context.add_cookies(cookies)
+            page = context.new_page()
+            page.goto(origin + "/panel/?vista=conexiones", wait_until="domcontentloaded")
+            card = page.locator(".approval-card").filter(has_text=title)
+            expect(card.get_by_text("Recibo de laboratorio", exact=True)).to_be_visible(timeout=8000)
+            review_path = f"/api/v1/actions/{operation}/mail-approval"
+            execute_path = f"/api/v1/actions/{operation}/execute"
+            with (
+                page.expect_response(lambda response: urlsplit(response.url).path == review_path) as review,
+                page.expect_response(lambda response: urlsplit(response.url).path == execute_path) as execute,
+            ):
+                card.get_by_role("button", name="Confirmar y ejecutar").click()
+            assert review.value.ok and execute.value.ok
+            proof = review.value.json()["proof"]
+            assert execute.value.request.post_data_json == {"confirm": True, "mailApprovalProof": proof}
+            expect(card).to_have_count(0)
+        finally:
+            browser.close()
+
+
 def main():
     version = os.getenv("RELEASE_PROBE_VERSION", "calendar")
-    assert version in {"baseline", "candidate", "fallback", "calendar", "paused", "recovery"}
+    assert version in {"baseline", "candidate", "fallback", "calendar", "paused", "recovery", "browser"}
     receipt = Path(os.environ["RELEASE_PROBE_RECEIPT"]) if version in {"candidate", "fallback", "recovery"} else None
     verify_cluster(engine, os.environ["TEST_VOZ_DISPOSABLE_PGDATA"])
     Base.metadata.create_all(engine)
@@ -65,6 +118,8 @@ def main():
     assert (version == "baseline" or fixture_flags) and all(not getattr(config, flag) for flag in fixture_flags)
     config.encryption_key = Fernet.generate_key().decode()
     worker = os.getenv("RELEASE_PROBE_VIA_WORKER") == "1"
+    if version == "browser":
+        assert worker and not config.legacy_action_dispatch_paused
     if worker:
         assert config.app_url == "https://voz-smoke.invalid"
         assert len(config.proxy_secret) >= 32
@@ -113,7 +168,7 @@ def main():
                 mail_ids[provider] = identifier
                 db.add(Operation(id=identifier, workspace_id=workspace.id, kind="action", status="approval",
                                  expires=int(time.time()) + 300, data=json.dumps({
-                                     "action": "email", "provider": provider, "title": "Correo de prueba local",
+                                     "action": "email", "provider": provider, "title": "Correo de prueba local · " + provider,
                                      "email": "synthetic@example.com", "message": "Recibo de laboratorio",
                                  })))
         if version == "paused":
@@ -196,7 +251,7 @@ def main():
             first, second = ("/api/v1/actions/" + identifier for identifier in review_ids)
             if version == "baseline":
                 assert client.post(first + "/calendar-invitation", json={"invite": True}).status_code == 404
-            else:
+            elif version != "browser":
                 assert client.post(first + "/execute", json={"confirm": True, "calendarInvite": True}).status_code == 409
                 assert not calls
                 assert client.post(first + "/execute", json={"confirm": True, "calendarInvite": False}).is_success
@@ -206,7 +261,14 @@ def main():
                     "freeBusy", "events?sendUpdates=none", "freeBusy", "events?sendUpdates=all",
                 ]
             before_mail = len(calls)
-            if version == "candidate":
+            if version == "browser":
+                identifier = mail_ids["gmail"]
+                click_reviewed_mail(client, identifier, "Correo de prueba local · gmail")
+                assert client.get(f"/api/v1/actions/{identifier}/status").json() == {
+                    "id": identifier, "status": "accepted",
+                }
+                assert calls == ["https://gmail.googleapis.com/gmail/v1/users/me/messages/send"]
+            elif version == "candidate":
                 revisions = {row["id"]: row["revision"] for row in client.get("/api/v1/actions").json()["actions"]}
                 for provider, identifier in mail_ids.items():
                     endpoint = "/api/v1/actions/" + identifier
