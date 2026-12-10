@@ -44,8 +44,10 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
     monkeypatch.setattr(settings(), "studio_drive_fixture", True)
     monkeypatch.setattr(settings(), "studio_notion_fixture", True)
     monkeypatch.setattr(settings(), "studio_notion_fixture_write", False)
-    monkeypatch.setattr(settings(), "studio_zendesk_fixture", width == 1280)
-    monkeypatch.setattr(settings(), "studio_zendesk_fixture_note", width == 1280)
+    monkeypatch.setattr(settings(), "studio_zendesk_fixture", True)
+    monkeypatch.setattr(settings(), "studio_zendesk_fixture_note", True)
+    monkeypatch.setattr(settings(), "studio_hubspot_fixture", True)
+    monkeypatch.setattr(settings(), "studio_hubspot_fixture_note", True)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [release_socket]}, daemon=True)
@@ -115,6 +117,10 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             monkeypatch.setattr(settings(), "studio_zendesk_fixture_grants", json.dumps({
                 workspace: {"account": "taller", "role": "agent", "revision": "g1",
                             "read": [1101, 1102], "note": [1101]},
+            }))
+            monkeypatch.setattr(settings(), "studio_hubspot_fixture_grants", json.dumps({
+                workspace: {"account": "taller", "role": "agent", "revision": "g1",
+                            "expiresAt": int(time.time()) + 3600, "read": [301, 302], "note": [301]},
             }))
             workbook = next(doc for doc in studio_drive_fixture.FILES if doc.kind == "sheet")
             monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", json.dumps({
@@ -579,52 +585,87 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             assert verified["title"] == ("Otro título válido" if width == 1280 else copy["title"])
             assert verified["createdChildIds"] == confirmations
 
+            hubspot = page.get_by_role("region", name="Contactos HubSpot de laboratorio")
+            search_contact = hubspot.get_by_label("Referencia o alias del contacto")
+            search_contact.fill("Recepción taller")
+            search_contact.press("Enter")
+            expect(hubspot.get_by_role("heading", name="Contactos encontrados")).to_be_focused()
+            expect(hubspot.get_by_role("listitem")).to_have_count(2)
+            select_contact = hubspot.get_by_role("button", name="Elegir contacto CRM-TALLER-1")
+            select_contact.press("Enter")
+            expect(hubspot.get_by_role("heading", name="Contacto elegido")).to_be_focused()
+            expect(hubspot.get_by_text("Notas ficticias en este contacto: 0")).to_be_visible()
+            hubspot.get_by_label("Texto de la nota CRM").fill("Nota CRM sintética")
+            hubspot.get_by_role("button", name="Revisar nota CRM").press("Enter")
+            expect(hubspot.get_by_role("heading", name="Revisión de la nota CRM")).to_be_focused()
+            expect(hubspot.get_by_text("Solo este contacto · #301", exact=True)).to_be_visible()
+            expect(hubspot.get_by_text("Nota CRM sintética", exact=True)).to_be_visible()
+            hubspot_calls = []
+
+            def lose_hubspot_reply(route):
+                assert not hubspot_calls
+                assert set(route.request.post_data_json) == {"confirm", "digest"}
+                actual = route.fetch()
+                assert actual.ok
+                operation = actual.json()["operationId"]
+                hubspot_calls.append(operation)
+                page.route("**/fixtures/hubspot/reviews/" + operation, lambda get: get.fulfill(
+                    status=504, json={"detail": "Fixture: recibo temporalmente inaccesible"}
+                ), times=1)
+                route.fulfill(status=504, json={"detail": "Fixture: se perdió la respuesta"})
+
+            page.route("**/fixtures/hubspot/reviews/*/confirm", lose_hubspot_reply)
+            hubspot.get_by_role("button", name="Confirmar nota ficticia").press("Enter")
+            expect(hubspot.get_by_role("heading", name="Resultado incierto.", exact=False)).to_be_focused()
+            expect(hubspot.get_by_role("button", name="Confirmar nota ficticia")).to_have_count(0)
+            hubspot.get_by_role("button", name="Consultar recibo de HubSpot").press("Enter")
+            expect(hubspot.get_by_role("heading", name="Nota CRM ficticia confirmada")).to_be_focused()
+            select_contact.click()
+            expect(hubspot.get_by_text("Notas ficticias en este contacto: 1")).to_be_visible()
+            assert len(hubspot_calls) == 1
             zendesk = page.get_by_role("region", name="Tickets Zendesk de laboratorio")
-            if width == 1280:
-                expect(zendesk).to_be_visible()
-                search_field = zendesk.get_by_label("Referencia o asunto del ticket")
-                search_field.fill("mantenimiento")
-                search_field.press("Enter")
-                expect(zendesk.get_by_role("heading", name="Tickets encontrados")).to_be_focused()
-                expect(zendesk.get_by_role("listitem")).to_have_count(2)
-                with page.expect_response("**/fixtures/zendesk/choose") as read_only:
-                    zendesk.get_by_role("button", name="Elegir ticket LAB-TALLER-2").press("Enter")
-                assert read_only.value.json()["canNote"] is False
-                expect(zendesk.get_by_role("heading", name="Ticket elegido")).to_be_focused()
-                expect(zendesk.get_by_role("button", name="Revisar nota interna")).to_have_count(0)
-                with page.expect_response("**/fixtures/zendesk/choose") as writable:
-                    zendesk.get_by_role("button", name="Elegir ticket LAB-TALLER-1").press("Enter")
-                assert writable.value.json()["canNote"] is True
-                expect(zendesk.get_by_role("heading", name="Ticket elegido")).to_be_focused()
-                zendesk.get_by_label("Texto de la nota interna").fill("<i>Nota sintética privada</i>")
-                zendesk.get_by_role("button", name="Revisar nota interna").press("Enter")
-                expect(zendesk.get_by_role("heading", name="Revisión de la nota interna")).to_be_focused()
-                expect(zendesk.get_by_text("Privada para agentes autorizados")).to_be_visible()
-                expect(zendesk.get_by_text("<i>Nota sintética privada</i>", exact=True)).to_be_visible()
-                calls = []
+            expect(zendesk).to_be_visible()
+            search_field = zendesk.get_by_label("Referencia o asunto del ticket")
+            search_field.fill("mantenimiento")
+            search_field.press("Enter")
+            expect(zendesk.get_by_role("heading", name="Tickets encontrados")).to_be_focused()
+            expect(zendesk.get_by_role("listitem")).to_have_count(2)
+            with page.expect_response("**/fixtures/zendesk/choose") as read_only:
+                zendesk.get_by_role("button", name="Elegir ticket LAB-TALLER-2").press("Enter")
+            assert read_only.value.json()["canNote"] is False
+            expect(zendesk.get_by_role("heading", name="Ticket elegido")).to_be_focused()
+            expect(zendesk.get_by_role("button", name="Revisar nota interna")).to_have_count(0)
+            with page.expect_response("**/fixtures/zendesk/choose") as writable:
+                zendesk.get_by_role("button", name="Elegir ticket LAB-TALLER-1").press("Enter")
+            assert writable.value.json()["canNote"] is True
+            expect(zendesk.get_by_role("heading", name="Ticket elegido")).to_be_focused()
+            zendesk.get_by_label("Texto de la nota interna").fill("<i>Nota sintética privada</i>")
+            zendesk.get_by_role("button", name="Revisar nota interna").press("Enter")
+            expect(zendesk.get_by_role("heading", name="Revisión de la nota interna")).to_be_focused()
+            expect(zendesk.get_by_text("Privada para agentes autorizados")).to_be_visible()
+            expect(zendesk.get_by_text("<i>Nota sintética privada</i>", exact=True)).to_be_visible()
+            calls = []
 
-                def drop_zendesk_response(route):
-                    assert not calls, "Unexpected retry of Zendesk confirmation"
-                    assert set(route.request.post_data_json) == {"confirm", "digest"}
-                    response = route.fetch()
-                    assert response.ok
-                    operation = response.json()["operationId"]
-                    calls.append(operation)
-                    page.route("**/fixtures/zendesk/reviews/" + operation, lambda get: get.fulfill(
-                        status=504, json={"detail": "Fixture: recibo temporalmente inaccesible"}
-                    ), times=1)
-                    route.fulfill(status=504, json={"detail": "Fixture: se perdió la respuesta"})
+            def drop_zendesk_response(route):
+                assert not calls, "Unexpected retry of Zendesk confirmation"
+                assert set(route.request.post_data_json) == {"confirm", "digest"}
+                response = route.fetch()
+                assert response.ok
+                operation = response.json()["operationId"]
+                calls.append(operation)
+                page.route("**/fixtures/zendesk/reviews/" + operation, lambda get: get.fulfill(
+                    status=504, json={"detail": "Fixture: recibo temporalmente inaccesible"}
+                ), times=1)
+                route.fulfill(status=504, json={"detail": "Fixture: se perdió la respuesta"})
 
-                page.route("**/fixtures/zendesk/reviews/*/confirm", drop_zendesk_response)
-                zendesk.get_by_role("button", name="Confirmar nota ficticia").press("Enter")
-                expect(zendesk.get_by_role("heading", name="Resultado incierto.", exact=False)).to_be_focused()
-                expect(zendesk.get_by_role("button", name="Confirmar nota ficticia")).to_have_count(0)
-                zendesk.get_by_role("button", name="Consultar recibo de Zendesk").press("Enter")
-                expect(zendesk.get_by_role("heading", name="Nota interna ficticia confirmada")).to_be_focused()
-                expect(zendesk.get_by_text("Recibo de prueba", exact=False)).to_contain_text(calls[0])
-                assert len(calls) == 1
-            else:
-                expect(zendesk).to_have_count(0)
+            page.route("**/fixtures/zendesk/reviews/*/confirm", drop_zendesk_response)
+            zendesk.get_by_role("button", name="Confirmar nota ficticia").press("Enter")
+            expect(zendesk.get_by_role("heading", name="Resultado incierto.", exact=False)).to_be_focused()
+            expect(zendesk.get_by_role("button", name="Confirmar nota ficticia")).to_have_count(0)
+            zendesk.get_by_role("button", name="Consultar recibo de Zendesk").press("Enter")
+            expect(zendesk.get_by_role("heading", name="Nota interna ficticia confirmada")).to_be_focused()
+            expect(zendesk.get_by_text("Recibo de prueba", exact=False)).to_contain_text(calls[0])
+            assert len(calls) == 1
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")

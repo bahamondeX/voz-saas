@@ -9,18 +9,20 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_platform import account, env, headers  # noqa: F401
 
-from voz import studio_zendesk_fixture as fixture
+from voz import studio_crm_note_fixture as fixture
 from voz.config import settings
 from voz.db import Operation
 from voz.security import unseal
 
+PATH = fixture.PREFIX + "/zendesk"
+
 
 def post(client, suffix, **body):
-    return client.post(fixture.PREFIX + suffix, headers=headers(client), json=body)
+    return client.post(PATH + suffix, headers=headers(client), json=body)
 
 
 def status(client, operation):
-    return client.get(fixture.PREFIX + f"/reviews/{operation}", headers=headers(client))
+    return client.get(PATH + f"/reviews/{operation}", headers=headers(client))
 
 
 def pick(client):
@@ -40,7 +42,7 @@ def saved_notes(factory):
     with factory() as db:
         return [
             note
-            for row in db.scalars(select(Operation).where(Operation.kind == fixture.COPY))
+            for row in db.scalars(select(Operation).where(Operation.kind == "zendesk-fixture-copy"))
             for note in unseal(row.data)["notes"]
         ]
 
@@ -130,7 +132,7 @@ def test_zendesk_timeout_and_rollback(pilot, env, monkeypatch, after_commit):
     original = Session.commit
 
     def interrupted(session):
-        if any(getattr(row, "kind", None) == fixture.REVIEW and row.status == "confirmed" for row in session.dirty):
+        if any(getattr(row, "kind", None) == "zendesk-fixture-review" and row.status == "confirmed" for row in session.dirty):
             if after_commit:
                 original(session)
             else:

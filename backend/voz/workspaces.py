@@ -120,7 +120,7 @@ def simulated_providers():
 @router.get("/state")
 def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request = None,
           simulation: bool = Depends(simulated_providers)):
-    from . import studio_zendesk_fixture
+    from . import studio_crm_note_fixture
 
     w = workspace_for(db, user)
     connected = {c.provider:c for c in db.scalars(select(Connection).where(Connection.workspace_id == w.id))}
@@ -171,7 +171,8 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "calendarFixture": settings().calendar_fixture_enabled,
         "driveFixture": settings().drive_fixture_enabled,
         "notionFixture": settings().notion_fixture_enabled,
-        "zendeskFixture": studio_zendesk_fixture.enabled(db),
+        "zendeskFixture": studio_crm_note_fixture.enabled(db, "zendesk"),
+        "hubspotFixture": studio_crm_note_fixture.enabled(db, "hubspot"),
         "crmLab": settings().studio_crm_lab and settings().acceptance_environment and not settings().secure,
         "retailLab": settings().studio_retail_lab and settings().acceptance_environment and not settings().secure,
         "b2bLab": settings().studio_b2b_lab and not settings().secure,

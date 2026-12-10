@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     acceptance_gmail_subject: str = ""
     studio_calendar_fixture: bool = False
     studio_drive_fixture: bool = False
+    studio_hubspot_fixture: bool = False
+    studio_hubspot_fixture_note: bool = False
+    studio_hubspot_fixture_grants: str = "{}"
     studio_zendesk_fixture: bool = False
     studio_zendesk_fixture_note: bool = False
     studio_zendesk_fixture_grants: str = "{}"

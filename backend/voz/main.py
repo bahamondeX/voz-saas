@@ -32,10 +32,10 @@ from . import (
     servicedesk,
     studio,
     studio_calendar_fixture,
+    studio_crm_note_fixture,
     studio_drive_fixture,
     studio_notion_fixture,
     studio_notion_mutations,
-    studio_zendesk_fixture,
     welcome_phone,
     workspaces,
 )
@@ -84,7 +84,7 @@ app.include_router(studio_calendar_fixture.router)
 app.include_router(studio_drive_fixture.router)
 app.include_router(studio_notion_fixture.router)
 app.include_router(studio_notion_mutations.router)
-app.include_router(studio_zendesk_fixture.router)
+app.include_router(studio_crm_note_fixture.router)
 app.include_router(google_lab.router)
 app.include_router(b2b_lab.router)
 app.include_router(crm_lab.router)

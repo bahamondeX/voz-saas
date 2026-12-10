@@ -2,7 +2,7 @@
 
 Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. Cada fila representa un registro, un despacho o un hueco identificado. Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.
 
-Entradas por superficie (226 en total): Apps (40), Asignación Composer (43), Catálogo (6), Fixture Composer (35), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
+Entradas por superficie (232 en total): Apps (40), Asignación Composer (43), Catálogo (6), Fixture Composer (41), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
 
 ## Inventario reproducible
 
@@ -118,6 +118,12 @@ Entradas por superficie (226 en total): Apps (40), Asignación Composer (43), Ca
 | hubspot | Apps | listing | El conector existente trabaja con contactos. Oportunidades y actividades están pendientes. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | hubspot | Asignación Composer | approval | Contacto de prueba | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | hubspot | Asignación Composer | read | Contacto de prueba | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| hubspot | Fixture Composer | GET /hubspot/reviews/{operation} | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_HUBSPOT_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium |
+| hubspot | Fixture Composer | POST /hubspot/choose | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_HUBSPOT_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium |
+| hubspot | Fixture Composer | POST /hubspot/review | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_HUBSPOT_FIXTURE + STUDIO_HUBSPOT_FIXTURE_NOTE y permiso | API PostgreSQL; Composer Chromium |
+| hubspot | Fixture Composer | POST /hubspot/reviews/{operation}/cancel | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_HUBSPOT_FIXTURE y permiso del actor | API PostgreSQL desechable; cancelación sin efecto |
+| hubspot | Fixture Composer | POST /hubspot/reviews/{operation}/confirm | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_HUBSPOT_FIXTURE + STUDIO_HUBSPOT_FIXTURE_NOTE y permiso | API PostgreSQL; Composer Chromium |
+| hubspot | Fixture Composer | POST /hubspot/search | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_HUBSPOT_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium |
 | hubspot | Lab B2B | prepare | Recibo de lectura del caso | Borrador local | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | hubspot | Lab B2B | read | Inventario exacto del workspace | Simulación/sandbox | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | hubspot | Voz /request | contact | Conexión del workspace | Borrador para aprobación del propietario | Credencial de herramienta, conexión y política del agente | Consultar suites y recibos del conector |
@@ -221,12 +227,12 @@ Entradas por superficie (226 en total): Apps (40), Asignación Composer (43), Ca
 | word | Graph comercial | generate-docx | Plantilla fijada y campos permitidos; carpeta OneDrive | Generación local y guardado bajo piloto comercial | MICROSOFT_COMMERCE_ENABLED y política de piloto | Consultar suites y recibos del conector |
 | zendesk | Asignación Composer | approval | Ticket de prueba | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | zendesk | Asignación Composer | read | Ticket de prueba | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
-| zendesk | Fixture Composer | GET /zendesk/reviews/{operation} | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium (escritorio) |
-| zendesk | Fixture Composer | POST /zendesk/choose | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium (escritorio) |
-| zendesk | Fixture Composer | POST /zendesk/review | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE + STUDIO_ZENDESK_FIXTURE_NOTE y permiso | API PostgreSQL; Composer Chromium (escritorio) |
+| zendesk | Fixture Composer | GET /zendesk/reviews/{operation} | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium |
+| zendesk | Fixture Composer | POST /zendesk/choose | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium |
+| zendesk | Fixture Composer | POST /zendesk/review | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE + STUDIO_ZENDESK_FIXTURE_NOTE y permiso | API PostgreSQL; Composer Chromium |
 | zendesk | Fixture Composer | POST /zendesk/reviews/{operation}/cancel | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE y permiso del actor | API PostgreSQL desechable; cancelación sin efecto |
-| zendesk | Fixture Composer | POST /zendesk/reviews/{operation}/confirm | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE + STUDIO_ZENDESK_FIXTURE_NOTE y permiso | API PostgreSQL; Composer Chromium (escritorio) |
-| zendesk | Fixture Composer | POST /zendesk/search | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium (escritorio) |
+| zendesk | Fixture Composer | POST /zendesk/reviews/{operation}/confirm | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE + STUDIO_ZENDESK_FIXTURE_NOTE y permiso | API PostgreSQL; Composer Chromium |
+| zendesk | Fixture Composer | POST /zendesk/search | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_ZENDESK_FIXTURE y permiso del actor | API PostgreSQL; Composer Chromium |
 | zendesk | Lab B2B | prepare | Recibo de lectura del caso | Borrador local | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | zendesk | Lab B2B | read | Inventario exacto del workspace | Simulación/sandbox | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | zoom | Apps | listing | Aplicación OAuth de Zoom y permisos para gestionar reuniones. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |

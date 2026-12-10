@@ -13,10 +13,10 @@ from . import (
     preview,
     retail_lab,
     studio_calendar_fixture,
+    studio_crm_note_fixture,
     studio_drive_fixture,
     studio_notion_fixture,
     studio_notion_mutations,
-    studio_zendesk_fixture,
 )
 
 GOOGLE = dict(zip(
@@ -126,7 +126,8 @@ def rows():
         ("google-drive", studio_drive_fixture.router),
         ("notion", studio_notion_fixture.router),
         ("notion", studio_notion_mutations.router),
-        ("zendesk", studio_zendesk_fixture.router),
+        ("zendesk", studio_crm_note_fixture.router),
+        ("hubspot", studio_crm_note_fixture.router),
     ):
         for route in router.routes:
             suffix = route.path.removeprefix(router.prefix)
@@ -135,7 +136,7 @@ def rows():
                 target = "google-sheets"
             elif suffix == "/diffs":
                 target = "google-docs"
-            path = route.path.removeprefix("/api/v1/studio/fixtures")
+            path = route.path.removeprefix("/api/v1/studio/fixtures").replace("{provider}", connector)
             items.append((target, "Fixture Composer", f"{','.join(sorted(route.methods))} {path}",
                           "Recurso sintético vinculado al espacio", "Solo fixture; flags OFF por defecto"))
     return sorted(items)
@@ -167,10 +168,11 @@ def gate(row):
         if "/mutations/" in operation:
             return "STUDIO_NOTION_FIXTURE + STUDIO_NOTION_FIXTURE_WRITE y permiso"
         return "STUDIO_NOTION_FIXTURE"
-    if connector == "zendesk":
+    if connector in {"zendesk", "hubspot"}:
+        flag = f"STUDIO_{connector.upper()}_FIXTURE"
         if operation.endswith(("/review", "/confirm")):
-            return "STUDIO_ZENDESK_FIXTURE + STUDIO_ZENDESK_FIXTURE_NOTE y permiso"
-        return "STUDIO_ZENDESK_FIXTURE y permiso del actor"
+            return f"{flag} + {flag}_NOTE y permiso"
+        return f"{flag} y permiso del actor"
     if connector == "google-calendar":
         return "STUDIO_CALENDAR_FIXTURE"
     if "fixture-confirm" in operation or "fixture-receipts" in operation:
@@ -180,10 +182,10 @@ def gate(row):
 
 def evidence(row):
     connector, surface, operation, *_ = row
-    if connector == "zendesk" and surface == "Fixture Composer":
+    if connector in {"zendesk", "hubspot"} and surface == "Fixture Composer":
         if operation.endswith("/cancel"):
             return "API PostgreSQL desechable; cancelación sin efecto"
-        return "API PostgreSQL; Composer Chromium (escritorio)"
+        return "API PostgreSQL; Composer Chromium"
     if connector != "notion":
         return "Consultar suites y recibos del conector"
     if surface == "Fixture Composer":

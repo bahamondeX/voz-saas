@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import { ApiError } from '~/composables/useApi';
 
-type Ticket = {id: number; reference: string; subject: string; context: string};
+type Ticket = {id: number; reference: string; subject: string; context: string; portal?: string};
 type Candidate = Ticket & {ticket: string};
-type Choice = {target: Ticket; ticket: string; revision: string; canNote: boolean};
-type Review = {target: Ticket; revision: string; operationId: string; digest: string; note: {body: string; public: false}};
+type Choice = {target: Ticket; ticket: string; revision: string; canNote: boolean; noteCount?: number};
+type Review = {target: Ticket; revision: string; operationId: string; digest: string; note: {body: string; public?: false; timestamp?: number; association?: {contactId: number; typeId: number}}};
 type State = 'confirmed' | 'cancelled' | 'expired' | 'revoked' | 'stale' | 'uncertain';
 type Receipt = {operationId: string; status: State | 'pending'};
 
 const {t} = useStudioPreferences();
-const path = 'studio/fixtures/zendesk';
+const props = defineProps<{provider: 'zendesk' | 'hubspot'}>();
+const path = `studio/fixtures/${props.provider}`;
+const hubspot = props.provider === 'hubspot';
+const headingId = `${props.provider}-fixture-title`;
+const reviewId = `${props.provider}-fixture-review-title`;
 const query = ref('');
 const matches = ref<Candidate[]>();
 const chosen = ref<Choice>();
@@ -27,11 +31,11 @@ const resultTitle = ref<HTMLElement>();
 const errorTitle = ref<HTMLElement>();
 
 const labels = {
-  confirmed: 'Nota interna ficticia confirmada',
-  cancelled: 'Nota interna ficticia cancelada',
+  confirmed: hubspot ? 'Nota CRM ficticia confirmada' : 'Nota interna ficticia confirmada',
+  cancelled: hubspot ? 'Nota CRM ficticia cancelada' : 'Nota interna ficticia cancelada',
   expired: 'La revisión ficticia venció.',
   revoked: 'El permiso cambió. No se aplicó la nota.',
-  stale: 'El ticket cambió. No se aplicó la nota.',
+  stale: hubspot ? 'El contacto cambió. No se aplicó la nota.' : 'El ticket cambió. No se aplicó la nota.',
   uncertain: 'Resultado incierto. Consulta el recibo antes de decidir.',
 } as const;
 
@@ -41,7 +45,7 @@ async function run(task: () => Promise<void>, focus: () => void) {
   error.value = '';
   try { await task(); }
   catch (cause) {
-    error.value = 'No se pudo consultar el laboratorio de Zendesk. Puedes reintentar.';
+    error.value = hubspot ? 'No se pudo consultar el laboratorio de HubSpot. Puedes reintentar.' : 'No se pudo consultar el laboratorio de Zendesk. Puedes reintentar.';
     if (cause instanceof ApiError && [403, 404, 409].includes(cause.status)) {
       chosen.value = undefined;
       matches.value = undefined;
@@ -131,48 +135,58 @@ function complete(action: 'confirm' | 'cancel') {
 </script>
 
 <template>
-  <section aria-labelledby="zendesk-fixture-title" class="zendesk-fixture">
-    <h3 id="zendesk-fixture-title">{{ t('Tickets Zendesk de laboratorio') }}</h3>
+  <section :aria-labelledby="headingId" class="crm-fixture">
+    <h3 :id="headingId">{{ t(hubspot ? 'Contactos HubSpot de laboratorio' : 'Tickets Zendesk de laboratorio') }}</h3>
     <form @submit.prevent="search">
-      <label class="field"><span>{{ t('Referencia o asunto del ticket') }}</span>
+      <label class="field"><span>{{ t(hubspot ? 'Referencia o alias del contacto' : 'Referencia o asunto del ticket') }}</span>
         <input v-model="query" :disabled="busy" maxlength="120" required/>
       </label>
-      <button class="button outline small" :disabled="busy || !query.trim()">{{ t('Buscar tickets autorizados') }}</button>
+      <button class="button outline small" :disabled="busy || !query.trim()">{{ t(hubspot ? 'Buscar contactos autorizados' : 'Buscar tickets autorizados') }}</button>
     </form>
     <p v-if="busy" role="status">{{ t('Consultando el laboratorio…') }}</p>
     <p v-if="error" ref="errorTitle" tabindex="-1" role="alert">{{ t(error) }}</p>
     <div v-if="matches">
-      <h4 ref="resultsTitle" tabindex="-1">{{ t('Tickets encontrados') }}</h4>
-      <p v-if="!matches.length">{{ t('No hay tickets autorizados con esa referencia.') }}</p>
+      <h4 ref="resultsTitle" tabindex="-1">{{ t(hubspot ? 'Contactos encontrados' : 'Tickets encontrados') }}</h4>
+      <p v-if="!matches.length">{{ t(hubspot ? 'No hay contactos autorizados con esa referencia.' : 'No hay tickets autorizados con esa referencia.') }}</p>
       <ul v-else>
         <li v-for="item in matches" :key="item.id">
           <p>{{ item.reference }} · {{ item.subject }} · {{ item.context }}</p>
           <button type="button" class="button outline small" :disabled="busy" @click="choose(item)">
-            {{ t('Elegir ticket {reference}', {reference: item.reference}) }}
+            {{ t(hubspot ? 'Elegir contacto {reference}' : 'Elegir ticket {reference}', {reference: item.reference}) }}
           </button>
         </li>
       </ul>
     </div>
     <div v-if="chosen">
-      <h4 ref="choiceTitle" tabindex="-1">{{ t('Ticket elegido') }}</h4>
+      <h4 ref="choiceTitle" tabindex="-1">{{ t(hubspot ? 'Contacto elegido' : 'Ticket elegido') }}</h4>
       <p>{{ chosen.target.reference }} · {{ chosen.target.subject }} · {{ chosen.target.context }}</p>
+      <p v-if="hubspot">{{ t('Permiso de laboratorio: consultar este contacto') }} · {{ chosen.target.portal }}</p>
+      <p v-if="chosen.noteCount !== undefined">{{ t('Notas ficticias en este contacto: {count}', {count: chosen.noteCount}) }}</p>
       <form v-if="chosen.canNote && !review && !operation" @submit.prevent="prepare">
-        <label class="field"><span>{{ t('Texto de la nota interna') }}</span>
+        <label class="field"><span>{{ t(hubspot ? 'Texto de la nota CRM' : 'Texto de la nota interna') }}</span>
           <textarea v-model="draft" :disabled="busy" maxlength="400" rows="3" required/>
         </label>
-        <button class="button outline small" :disabled="busy || !draft.trim()">{{ t('Revisar nota interna') }}</button>
+        <button class="button outline small" :disabled="busy || !draft.trim()">{{ t(hubspot ? 'Revisar nota CRM' : 'Revisar nota interna') }}</button>
       </form>
     </div>
-    <section v-if="review" class="zendesk-review" aria-labelledby="zendesk-review-title">
-      <h4 id="zendesk-review-title" ref="reviewTitle" tabindex="-1">{{ t('Revisión de la nota interna') }}</h4>
+    <section v-if="review" class="crm-review" :aria-labelledby="reviewId">
+      <h4 :id="reviewId" ref="reviewTitle" tabindex="-1">{{ t(hubspot ? 'Revisión de la nota CRM' : 'Revisión de la nota interna') }}</h4>
       <dl>
         <dt>{{ t('Destino exacto') }}</dt><dd>{{ review.target.reference }} · {{ review.target.subject }} · #{{ review.target.id }}</dd>
-        <dt>{{ t('Permiso de laboratorio') }}</dt><dd>{{ t('Añadir nota interna') }}</dd>
-        <dt>{{ t('Visibilidad') }}</dt><dd>{{ t('Privada para agentes autorizados') }}</dd>
+        <dt>{{ t('Permiso de laboratorio') }}</dt><dd>{{ t(hubspot ? 'Crear nota para este contacto' : 'Añadir nota interna') }}</dd>
+        <template v-if="hubspot && review.note.association && review.note.timestamp">
+          <dt>{{ t('Portal de laboratorio') }}</dt><dd>{{ review.target.portal }}</dd>
+          <dt>{{ t('Asociación') }}</dt><dd>{{ t('Solo este contacto') }} · #{{ review.note.association.contactId }}</dd>
+          <dt>{{ t('Fecha UTC de la nota') }}</dt>
+          <dd>{{ new Date(review.note.timestamp * 1000).toISOString() }}</dd>
+        </template>
+        <template v-else>
+          <dt>{{ t('Visibilidad') }}</dt><dd>{{ t('Privada para agentes autorizados') }}</dd>
+        </template>
         <dt>{{ t('Revisión') }}</dt><dd>{{ review.revision }}</dd>
         <dt>{{ t('Después') }}</dt><dd class="note">{{ review.note.body }}</dd>
       </dl>
-      <div class="zendesk-actions">
+      <div class="crm-actions">
         <button type="button" class="button primary small" :disabled="busy" @click="complete('confirm')">{{ t('Confirmar nota ficticia') }}</button>
         <button type="button" class="button outline small" :disabled="busy" @click="complete('cancel')">{{ t('Cancelar revisión ficticia') }}</button>
       </div>
@@ -181,15 +195,15 @@ function complete(action: 'confirm' | 'cancel') {
       <h4 ref="resultTitle" tabindex="-1">{{ t(labels[state]) }}</h4>
       <p v-if="receiptId">{{ t('Recibo de prueba') }} · {{ receiptId }}</p>
       <button v-if="operation" type="button" class="button outline small" :disabled="busy"
-        @click="run(reconcile, () => resultTitle?.focus())">{{ t('Consultar recibo de Zendesk') }}</button>
+        @click="run(reconcile, () => resultTitle?.focus())">{{ t(hubspot ? 'Consultar recibo de HubSpot' : 'Consultar recibo de Zendesk') }}</button>
     </div>
   </section>
 </template>
 
 <style scoped>
-.zendesk-fixture{border-top:1px solid var(--studio-line);padding-block:.65rem;overflow-wrap:anywhere}
-.zendesk-fixture ul{padding-inline-start:1.25rem}.zendesk-fixture li{margin-bottom:.65rem}
-.zendesk-review{background:var(--studio-soft);padding:.8rem;border-radius:.75rem}
-.zendesk-review dd{margin:0 0 .5rem}.note{white-space:pre-wrap}
-.zendesk-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.crm-fixture{border-top:1px solid var(--studio-line);padding-block:.65rem;overflow-wrap:anywhere}
+.crm-fixture ul{padding-inline-start:1.25rem}.crm-fixture li{margin-bottom:.65rem}
+.crm-review{background:var(--studio-soft);padding:.8rem;border-radius:.75rem}
+.crm-review dd{margin:0 0 .5rem}.note{white-space:pre-wrap}
+.crm-actions{display:flex;flex-wrap:wrap;gap:.5rem}
 </style>
