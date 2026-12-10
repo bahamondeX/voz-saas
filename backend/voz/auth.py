@@ -37,6 +37,7 @@ from .security import (
 from .welcome import grant_welcome
 
 router = APIRouter(prefix="/api/v1")
+CALENDAR_CALLBACK = "/api/v1/oauth/calendar/callback"
 
 
 class Credentials(BaseModel):
@@ -260,7 +261,7 @@ def oauth_config(provider):
     return config
 
 
-def start_oauth(provider, request, db, config, user_id=None, ob_subject=None, binding=None):
+def start_oauth(provider, request, db, config, user_id=None, ob_subject=None, binding=None, json_url=False):
     throttle(db, "oauth:" + client_identity(request), 30)
     state, browser, verifier, nonce = (secrets.token_urlsafe(32) for _ in range(4))
     flow = {"value": verifier, **(binding or {})}
@@ -297,8 +298,10 @@ def start_oauth(provider, request, db, config, user_id=None, ob_subject=None, bi
         params.update(access_type="offline", prompt="consent")
     if provider == "google-migration":
         params.update(prompt="select_account")
+    if config.get("incremental"):
+        params["include_granted_scopes"] = "true"
     url = config["authorize"] + "?" + urlencode(params)
-    response = JSONResponse({"url": url}) if ob_subject is not None else RedirectResponse(url, 302)
+    response = JSONResponse({"url": url}) if ob_subject is not None or json_url else RedirectResponse(url, 302)
     response.set_cookie(
         "voz_oauth",
         browser,
@@ -332,6 +335,36 @@ def oauth_start(provider: str, request: Request, db: DB = Depends(get_db)):
     ):
         raise HTTPException(403, "La autorización del laboratorio no corresponde a este espacio.")
     return start_oauth(provider, request, db, config, user_id=user.id if user else None)
+
+
+def studio_calendar_config():
+    return {
+        **oauth_config("calendar"),
+        "scope": GOOGLE_LAB_BASE_SCOPE,
+        "incremental": True,
+    }
+
+
+@router.post("/oauth/calendar/availability/start")
+def studio_calendar_start(request: Request, user=Depends(current_user), db: DB = Depends(get_db)):
+    workspace = workspace_for(db, user)
+    if settings().restricted_calendar:
+        raise HTTPException(409, "Usa el flujo de autorización del laboratorio.")
+    if db.scalar(select(Connection.id).where(
+        Connection.workspace_id == workspace.id, Connection.provider == "calendar",
+    )):
+        raise HTTPException(409, "Revisa la conexión de Calendar existente en Conexiones.")
+    return start_oauth(
+        "calendar", request, db, studio_calendar_config(), user_id=user.id,
+        binding={"studioWorkspace": workspace.id}, json_url=True,
+    )
+
+
+def studio_calendar_return(outcome):
+    path = "/panel?vista=asistente&studioOauth=" + outcome
+    response = RedirectResponse(settings().app_url.rstrip("/") + path, 302)
+    response.delete_cookie("voz_oauth", path="/api/v1/oauth/")
+    return response
 
 
 def consume_state(db, provider, state, request):
@@ -481,12 +514,22 @@ async def oauth_callback(
     db: DB = Depends(get_db),
 ):
     config = oauth_config(provider)
+    if provider == "calendar" and (query := request.scope.get("voz.oauth_query")):
+        state, code, error = (query.get(key, "") for key in ("state", "code", "error"))
     record = consume_state(db, provider, state, request)
     migration = provider == "google-migration"
     profile = await run_in_threadpool(require_ob_user, request) if migration else None
     flow = unseal(record.verifier)
     if profile and (profile.sub, settings().ob_auth_domain) != (flow.get("obSubject"), flow.get("obIssuer")):
         raise HTTPException(403, "La identidad de OB Auth cambió durante la vinculación.")
+    studio_workspace = flow.get("studioWorkspace") if provider == "calendar" else None
+    if studio_workspace:
+        user = await run_in_threadpool(current_user, request, db)
+        if user.id != record.user_id or workspace_for(db, user).id != studio_workspace:
+            raise HTTPException(403, "La sesión cambió durante la autorización.")
+        if error or not code:
+            return studio_calendar_return("denied" if error == "access_denied" else "cancelled")
+        config = studio_calendar_config()
     if error or not code:
         path = "/acceder?link=cancelled" if migration else "/panel?oauth=cancelled"
         response = RedirectResponse(settings().app_url.rstrip("/") + path, 302)
@@ -506,7 +549,40 @@ async def oauth_callback(
         }
         if provider != "hubspot":
             payload["code_verifier"] = flow["value"]
-        result = await client.post(config["token"], data=payload)
+        try:
+            result = await client.post(config["token"], data=payload)
+        except httpx.HTTPError:
+            if studio_workspace:
+                return studio_calendar_return("retry")
+            raise
+    if studio_workspace:
+        if result.status_code != 200:
+            return studio_calendar_return("retry")
+        try:
+            tokens = result.json()
+            if set(tokens.get("scope", "").split()) != {GOOGLE_LAB_BASE_SCOPE}:
+                return studio_calendar_return("denied")
+            if not isinstance(tokens["access_token"], str) or not tokens["access_token"]:
+                return studio_calendar_return("retry")
+            ttl = int(tokens["expires_in"])
+            if not 0 < ttl <= 86400:
+                return studio_calendar_return("retry")
+        except (ValueError, KeyError, AttributeError, TypeError):
+            return studio_calendar_return("retry")
+        # Insert only. This incremental flow must never replace another Calendar grant.
+        credentials = {"access_token": tokens["access_token"]}
+        if isinstance(tokens.get("refresh_token"), str) and tokens["refresh_token"]:
+            credentials["refresh_token"] = tokens["refresh_token"]
+        db.add(Connection(
+            workspace_id=studio_workspace, provider="calendar", scopes=GOOGLE_LAB_BASE_SCOPE,
+            tokens=seal(credentials), expires=int(time.time()) + ttl,
+        ))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return studio_calendar_return("retry")
+        return studio_calendar_return("connected")
     if result.status_code != 200:
         raise HTTPException(400, "El proveedor no completó la autorización. Inténtalo de nuevo.")
     tokens = result.json()

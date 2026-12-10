@@ -1,4 +1,10 @@
 import { navigateTo } from '#imports';
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function apiResponse(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<Response> {
   const csrf = document.cookie.split('; ').find(v => v.startsWith('voz_csrf='))?.slice(9) || '';
   const multipart = options.body instanceof FormData;
@@ -14,7 +20,7 @@ export async function apiResponse(path: string, options: { method?: string; body
     if (response.status === 401 && !path.startsWith('auth/')) {
       await navigateTo('/acceder');
     }
-    throw new Error(typeof data?.detail === 'string' ? data.detail : 'Revisa los datos del formulario.');
+    throw new ApiError(typeof data?.detail === 'string' ? data.detail : 'Revisa los datos del formulario.', response.status);
   }
   return response;
 }

@@ -43,7 +43,47 @@
 }
 
 html.dark, .app-shell { background: var(--studio-canvas); color: var(--studio-text); }
-.app-shell { font-variant-numeric: tabular-nums; }
+.app-shell {
+  --studio-canvas: #f4efe6;
+  --studio-card: #fffaf1;
+  --studio-raised: #ece5da;
+  --studio-line: #d4c9ba;
+  --studio-input-line: #85776b;
+  --studio-text: #262129;
+  --studio-muted: #5c5158;
+  --studio-accent: #665024;
+  --studio-focus: #815c15;
+  --studio-on-accent: #fffaf1;
+  --studio-soft: #f1e4c6;
+  --studio-sidebar: #29252b;
+  --studio-shadow: 0 12px 28px #241c2114, 0 2px 4px #241c210d;
+  font-variant-numeric: tabular-nums;
+}
+.dark .app-shell {
+  --studio-canvas: #161419;
+  --studio-card: #222027;
+  --studio-raised: #2b272e;
+  --studio-line: #554d55;
+  --studio-input-line: #867a83;
+  --studio-text: #f1ebe1;
+  --studio-muted: #c9bec5;
+  --studio-accent: #ebd593;
+  --studio-focus: #f0da94;
+  --studio-on-accent: #211b18;
+  --studio-soft: #3a3035;
+  --studio-sidebar: #1d1a20;
+  --studio-shadow: 0 15px 30px #0007, 0 2px 4px #0004;
+  --ink: var(--studio-text);
+  --muted: var(--studio-muted);
+  --line: var(--studio-line);
+  --green: var(--studio-accent);
+  --cream: var(--studio-canvas);
+}
+.app-shell .page-heading h1 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 600;
+  letter-spacing: -.025em;
+}
 .studio-sr-only {
   position: absolute;
   width: 1px;
@@ -57,9 +97,9 @@ html.dark, .app-shell { background: var(--studio-canvas); color: var(--studio-te
 .app-shell .sidebar nav button {
   transition: background .3s var(--studio-ease), color .3s var(--studio-ease), transform .25s var(--studio-ease);
 }
-.app-shell .sidebar nav button.active { background: #c7ffd61c; color: #f2faf4; }
-.app-shell .sidebar nav button:not(.active) { color: #c4d7cc; }
-.app-shell .sidebar :is(button, a):focus-visible { outline-color: #5de3b2; outline-offset: -3px; }
+.app-shell .sidebar nav button.active { background: #ebd59321; color: #f4eee5; }
+.app-shell .sidebar nav button:not(.active) { color: #c9bec5; }
+.app-shell .sidebar :is(button, a):focus-visible { outline-color: #f0da94; outline-offset: -3px; }
 .app-shell .app-header { background: var(--studio-card); border-color: var(--studio-line); color: var(--studio-text); }
 .app-shell .app-header .header-actions { display: flex; gap: .7rem; align-items: center; }
 .app-shell .app-header > b, .app-shell .app-header .icon-link { color: var(--studio-text); }

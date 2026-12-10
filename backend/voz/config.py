@@ -26,6 +26,27 @@ class Settings(BaseSettings):
     acceptance_gmail_anchor: str = ""
     acceptance_gmail_case: str = ""
     acceptance_gmail_subject: str = ""
+    studio_calendar_fixture: bool = False
+    studio_drive_fixture: bool = False
+    studio_slack_draft_fixture: bool = False
+    studio_slack_draft_fixture_save: bool = False
+    studio_slack_draft_fixture_grants: str = "{}"
+    studio_gmail_draft_fixture: bool = False
+    studio_gmail_draft_fixture_save: bool = False
+    studio_gmail_draft_fixture_grants: str = "{}"
+    studio_hubspot_fixture: bool = False
+    studio_hubspot_fixture_note: bool = False
+    studio_hubspot_fixture_grants: str = "{}"
+    studio_zendesk_fixture: bool = False
+    studio_zendesk_fixture_note: bool = False
+    studio_zendesk_fixture_grants: str = "{}"
+    studio_notion_fixture: bool = False
+    studio_notion_fixture_write: bool = False
+    studio_notion_fixture_grants: str = "{}"
+    studio_drive_fixture_draft_grants: str = "{}"
+    studio_drive_fixture_sheet_grants: str = "{}"
+    studio_drive_fixture_sheet_confirm: bool = False
+    studio_calendar_fixture_grants: str = "{}"
     studio_workspace_lab: bool = False
     studio_crm_lab: bool = False
     acceptance_crm_json: SecretStr = SecretStr("")
@@ -106,6 +127,18 @@ class Settings(BaseSettings):
     mcp_issuer: str = ""
     mcp_jwks_url: str = ""
     mcp_audience: str = ""
+
+    @property
+    def notion_fixture_enabled(self):
+        return self.studio_notion_fixture and self.environment == "development" and not self.acceptance_environment
+
+    @property
+    def drive_fixture_enabled(self):
+        return self.studio_drive_fixture and self.environment == "development" and not self.acceptance_environment
+
+    @property
+    def calendar_fixture_enabled(self):
+        return self.studio_calendar_fixture and self.environment == "development" and not self.acceptance_environment
 
     @property
     def restricted_calendar(self):

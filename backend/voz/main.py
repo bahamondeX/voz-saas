@@ -31,6 +31,13 @@ from . import (
     retail_lab,
     servicedesk,
     studio,
+    studio_calendar_fixture,
+    studio_crm_note_fixture,
+    studio_drive_fixture,
+    studio_gmail_draft_fixture,
+    studio_notion_fixture,
+    studio_notion_mutations,
+    studio_slack_draft_fixture,
     welcome_phone,
     workspaces,
 )
@@ -75,6 +82,13 @@ app = FastAPI(
 app.include_router(auth.router)
 app.include_router(workspaces.router)
 app.include_router(studio.router)
+app.include_router(studio_calendar_fixture.router)
+app.include_router(studio_drive_fixture.router)
+app.include_router(studio_notion_fixture.router)
+app.include_router(studio_notion_mutations.router)
+app.include_router(studio_gmail_draft_fixture.router)
+app.include_router(studio_slack_draft_fixture.router)
+app.include_router(studio_crm_note_fixture.router)
 app.include_router(google_lab.router)
 app.include_router(b2b_lab.router)
 app.include_router(crm_lab.router)
@@ -95,7 +109,7 @@ app.include_router(preview.router)
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    if request.scope["path"] == servicedesk.CALLBACK:
+    if request.scope["path"] in (servicedesk.CALLBACK, auth.CALENDAR_CALLBACK):
         # Keep the short-lived OAuth code out of ASGI access logs, including rejected requests.
         request.scope["voz.oauth_query"] = request.query_params
         request.scope["query_string"] = b""

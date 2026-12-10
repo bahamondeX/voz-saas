@@ -164,6 +164,15 @@ def title(item):
     return "Página sin título"
 
 
+def next_cursor(data):
+    if data.get("has_more") is not True:
+        return None
+    cursor = data.get("next_cursor")
+    if not isinstance(cursor, str) or not cursor:
+        raise HTTPException(502, "Notion no devolvió el cursor de la siguiente página.")
+    return cursor
+
+
 def own_page(db, wid, page_id):
     selection = db.get(AppResource, (wid, "notion", str(page_id)))
     if not selection:
@@ -177,14 +186,17 @@ async def pages(q: str = Query("", max_length=120), cursor: str = Query("", max_
     w = workspace_for(db, user)
     throttle(db, "notion-search:" + w.id, 30, 300)
     picked = list(db.scalars(select(AppResource).where(AppResource.workspace_id == w.id, AppResource.app == "notion")))
-    payload = {"filter": {"property": "object", "value": "page"}, "page_size": 20, "query": q}
+    payload = {"filter": {"property": "object", "value": "page"}, "page_size": 20}
+    if q:
+        payload["query"] = q
     if cursor:
         payload["start_cursor"] = cursor
     data = await request_notion("POST", "search", tokens=await active_tokens(db, w.id), payload=payload)
     return {
-        "pages": [{"id": p["id"], "title": title(p)} for p in data.get("results", []) if p.get("object") == "page"],
+        "pages": [{"id": p["id"], "title": title(p)} for p in data.get("results", [])
+                  if p.get("object") == "page" and not p.get("in_trash")],
         "selected": [{"id": p.resource_id, "title": p.label} for p in picked],
-        "nextCursor": data.get("next_cursor") if data.get("has_more") else None,
+        "nextCursor": next_cursor(data),
     }
 
 
@@ -221,11 +233,13 @@ async def read_page(page_id: UUID, cursor: str = Query("", max_length=200),
     data = await request_notion("GET", f"blocks/{page_id}/children", params=params, tokens=await active_tokens(db, w.id))
     items = []
     for block in data.get("results", []):
+        if block.get("in_trash"):
+            continue
         kind = block.get("type", "")
         text = "".join(item.get("plain_text", "") for item in block.get(kind, {}).get("rich_text", []))
         if text:
             items.append({"id": block["id"], "text": text[:2000]})
-    return {"blocks": items, "nextCursor": data.get("next_cursor") if data.get("has_more") else None}
+    return {"blocks": items, "nextCursor": next_cursor(data)}
 
 
 class AppendNote(BaseModel):

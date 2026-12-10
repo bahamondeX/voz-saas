@@ -1,0 +1,428 @@
+# Voz Studio · entrega de las ventanas 1 y 2
+
+**Rama local** `studio/voz-saas-window-1`
+
+**Worktree en el MacBook** `/Users/oscarbahamonde/Desktop/voz-studio-window-1`
+
+**Base** `becbf43`, `origin/main` local al inicio, con el Studio revisionado y el merge existente de ServiceDesk Plus Cloud.
+
+El checkout original en `/Users/oscarbahamonde/Desktop/voz` quedó en `review/voz-agent-catalogs` a `91a2b0a`. El `main` local coincidía con ese SHA. El `origin/main` local tenía 110 commits adicionales y contenía `91a2b0a`. Se creó el worktree desde el candidato inicial y se movió solo la rama nueva a `becbf43` para ampliar el Composer existente. La rama queda disponible para revisión local.
+
+| Commit | Contenido |
+| --- | --- |
+| `94c7d12` | Propuesta guiada sobre Composer SSE, catálogo de disponibilidad, OAuth ligado a sesión/espacio y simulación de texto con revisión guardada |
+| `bd23a26` | Estimado de uso entrante con tarifa de configuración y redondeo del ledger |
+| `b9a0a62` | Recorrido editable en el panel, experiencia de conexiones, pruebas, uso, cotización y estilos de Studio |
+| `2117bc4` | Conflicto visible al recibir 409, preservación de grants en carrera, consumo desde el ledger y cotización comprobada en navegador |
+| `294d7e9` | Regresión de navegador anterior actualizada para el panel y Chromium local |
+
+## Ventana 2 · documentos autorizados
+
+La ventana parte de `db46a05` en el mismo worktree. Se reutilizaron Nuxt, FastAPI y los entornos locales. El checkout original permanece en `91a2b0a`.
+
+| Commit | Entrega |
+| --- | --- |
+| `4effdd6` | Picker ficticio, grants por archivo, filtro antes del ranking, cursor y lectura ligada a selección y revisión. |
+| `cecc991` | Búsqueda, elección y fragmentos citados desde el Composer existente. |
+| `f631f58` | Diff local con permiso separado y aplicación deshabilitada. Retiro de resultados en el panel cuando se revoca el acceso. |
+
+### Demo reproducible
+
+El runner de Chromium activa `STUDIO_DRIVE_FIXTURE` solo en memoria, crea datos ficticios y establece un grant de diff independiente en escritorio. Para una ejecución manual en una base descartable, la bandera se habilita con `STUDIO_DRIVE_FIXTURE=true` en desarrollo. `STUDIO_DRIVE_FIXTURE_DRAFT_GRANTS` acepta un JSON que mapea IDs de espacios a listas de IDs de archivos ficticios. Sin ese grant, la lectura sigue disponible para los archivos permitidos y el botón de diff no aparece. El servidor rechaza la ruta del fixture en producción y en aceptación.
+
+```sh
+npm --prefix frontend run generate
+PYTHONPATH="$BROWSER_DEPS" \
+  VOZ_BROWSER_EXECUTABLE="/Applications/Chromium.app/Contents/MacOS/Chromium" \
+  VOZ_CAPTURE_DIR="/private/tmp/voz-window2-evidence" \
+  "$PY_VOZ" -m pytest -q scripts/check-studio-onboarding.py
+```
+
+1. En el Composer, conectar la cuenta ficticia y elegir archivos en el Picker. El selector muestra únicamente opciones del catálogo ficticio de esa cuenta. La búsqueda empieza cuando el propietario guarda una selección.
+2. Escribir «Encuentra la guía de mantenimiento». Hay tres candidatos de la primera página. Operaciones solo permite metadatos. Avanzar a la segunda página y elegir Taller sur.
+3. Abrir de forma explícita los fragmentos del archivo elegido. Se muestran título, carpeta, revisión y hasta dos líneas citadas. Un resultado de búsqueda único tampoco se abre automáticamente.
+4. Con el grant separado, seleccionar la línea 2 y proponer un texto. La revisión muestra antes y después. El backend calcula una huella ligada a actor, workspace, época de selección, archivo, revisión, línea y valores. No existe una ruta para aplicar el diff.
+5. Revocar los archivos en la selección e intentar abrir de nuevo. El servidor rechaza el ticket anterior. El panel retira los resultados y refleja cero archivos seleccionados. Si la búsqueda tarda demasiado, el usuario puede reintentar.
+
+[Homónimos en móvil](evidence/studio/window-2/drive-homonimos-390.png) · [Fragmentos citados en escritorio](evidence/studio/window-2/drive-fragmentos-1280.png) · [Diff que permanece sin aplicar](evidence/studio/window-2/drive-diff-local.png)
+
+| Verificado | Pendiente |
+| --- | --- |
+| Dos espacios ficticios, archivo no seleccionable ausente, búsqueda de títulos y carpetas tras filtrar por actor y selección, tres candidatos por página, segunda página y cero coincidencias. | Ranking semántico. |
+| Cursores cifrados vinculados a búsqueda, actor y época de selección. Elección cifrada separada de la lectura. Revocación, cambio de revisión e intento de usar URL o ticket ajeno rechazados. | Picker, scopes y revisión del proveedor con una cuenta de laboratorio autorizada. |
+| Fragmentos acotados renderizados como texto. Un archivo de prueba contiene texto con etiquetas y órdenes. El sistema lo devuelve como dato y no lo ejecuta. | Contenido y permisos provenientes de Drive real. |
+| Diff con grant separado y huella reproducible. Sin efecto al revisar y sin API de aplicación. | Edición de Docs o Sheets en proveedor. |
+| 41 pruebas focalizadas en SQLite y 41 en PostgreSQL desechable, incluidas regresiones de Calendar y ManageEngine. Dos recorridos Chromium a 390 y 1280 px con foco, Escape, modo de movimiento reducido, timeout y reintento. Typecheck, locales ES/EN y generación Nuxt aprobados. | Validación con proveedores reales. |
+
+El código implementa ranking por coincidencia de palabras y título. Las referencias al contrato de [`drive.file` y Picker](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) sirven de criterio de alcance. No se habilitó búsqueda global, escritura de documentos, OAuth real, servicios de pago, llamadas ni despliegue. Twilio sigue siendo el único proveedor de telefonía.
+
+### Segundo corte de la ventana 2 · rangos de Sheets
+
+`acfd99e` añade permisos de rango y recibos de diff en el backend. `e2f05ab` integra el libro y la revisión en el Composer existente. Tras elegir el candidato **Inventario del taller**, el usuario selecciona **Repuestos** y abre `A1:C3`. Ve nueve valores, incluida una fórmula literal. En escritorio el grant permite proponer un reemplazo de texto solo en `B2`. En móvil hay lectura sin permiso de borrador. Los controles de lectura de Docs permanecen separados y el botón **Aplicar cambio** de Sheets está deshabilitado.
+
+La bandera existente `STUDIO_DRIVE_FIXTURE` controla el laboratorio. El Picker otorga acceso de metadatos al archivo ficticio seleccionado. Las pestañas aparecen únicamente cuando son visibles y tienen algún rango autorizado. Lectura y borrador se configuran por separado con `STUDIO_DRIVE_FIXTURE_SHEET_GRANTS` en la forma `{workspace: {archivo: {pestaña: {read: [...], draft: [...]}}}}`. El runner usa `read: ["A1:C3","A2:B3"]` y `draft: ["B2"]` en escritorio. Los valores del grant se comparan antes de leer una celda.
+
+El contrato acepta una celda o un rectángulo A1 dentro de A–Z y filas 1–99, con máximo **3 columnas × 4 filas**. Se normaliza a mayúsculas. Cada solicitud debe caber por completo en un solo rango autorizado. Los rangos completos, invertidos, discontinuos, con referencias a pestañas, las pestañas ocultas y los IDs ajenos se rechazan. Los valores pueden ser texto, números o fórmulas literales. La propuesta de este corte reemplaza una sola celda con texto literal de hasta 120 caracteres, incluso si comienza con `=`. El fixture no evalúa fórmulas ni abre enlaces.
+
+- El [recibo del diff](evidence/studio/window-2/sheets-recibo-local.json) incluye la huella que liga actor y espacio, selección, archivo y revisión, pestaña y revisión, rango activo, celda, permiso, valores y operación. Una vista más reciente o una nueva elección invalida el ticket anterior. También se verifica expiración y revocación al preparar el diff. No existe una API de aplicación.
+- [Rango y diff en escritorio](evidence/studio/window-2/sheets-rango-y-diff.png) y [rango de solo lectura en móvil](evidence/studio/window-2/sheets-rango-movil.png). El mismo comando de Chromium de la demo anterior reproduce Docs y Sheets. Verifica cambio de tipo, navegación de teclado y foco, ES/EN, movimiento reducido, timeout con reintento, cambio de rango y eliminación de la vista después de revocar lectura.
+- 42 pruebas focalizadas aprobadas en SQLite y 42 en PostgreSQL desechable, con las regresiones de Docs, Calendar y ManageEngine. Pasaron los dos recorridos Chromium, el typecheck y las pruebas de locales. Se reutilizaron dependencias y se mantuvo más de 20 GiB disponibles.
+- El laboratorio valida un único cambio de celda y usa exclusivamente datos ficticios. Quedan fuera de la evidencia la API real de Sheets, cuentas, scopes y permisos reales, escritura y fórmulas evaluadas. Twilio permanece como único proveedor telefónico y no se tocaron llamadas, números ni cotizaciones.
+
+### Tercer corte de la ventana 2 · lotes de Sheets y confirmación aislada
+
+- `aa8f5c1` amplía la revisión a lotes de **2 a 4 celdas** del mismo rango activo. La ruta conserva el contrato anterior de una celda. Autoriza todas las coordenadas y valida todos los reemplazos antes de leer los valores de la propuesta. Rechaza el lote completo si una coordenada se repite, no está permitida, queda fuera del rango o el cambio no usa texto literal. Ordena por fila y columna antes de calcular la huella, por lo que cambiar el orden de envío no altera el recibo.
+- En la [revisión de escritorio](evidence/studio/window-2/sheets-lote-local.png), el taller cambia el stock de `B2` y propone texto que empieza con `=` en `C2`. El [recibo del lote](evidence/studio/window-2/sheets-recibo-lote.json) muestra los dos valores anteriores y propuestos. El selector deshabilita coordenadas duplicadas, cambiar a **Turnos** limpia el diff y **Aplicar cambio** permanece deshabilitado. El recorrido móvil conserva solo lectura.
+- `4f4a6ef` agrega una confirmación exclusivamente de backend bajo `STUDIO_DRIVE_FIXTURE_SHEET_CONFIRM`, segunda bandera apagada por defecto. Solo funciona con SQLite en memoria o PostgreSQL local en la base descartable `voz_platform_test`. El endpoint exige confirmación explícita, token firmado con vencimiento, actor, espacio, selección y ejecución del laboratorio, y huella coincidente. Revalida vista, permisos y revisión antes de modificar una copia ficticia. Escribe la copia y un único recibo en la misma transacción. Un fallo al registrar el recibo revierte todo el lote. Un reintento válido recupera el mismo recibo.
+- Pasaron **46 pruebas focalizadas en SQLite y 46 en PostgreSQL desechable**, con duplicados, revocación, expiración, actor, cambios concurrentes, obsolescencia y rollback. También pasaron dos recorridos Chromium con el segundo flag apagado, typecheck y comprobaciones de locales. La suite incluye regresiones de Calendar y ManageEngine. No se probó un proveedor real, no hay transporte externo de escritura y la confirmación de backend carece de entrada en el panel.
+
+El comando Chromium de la demo anterior reproduce el lote con ambas capturas y el recibo de revisión. Para repetir solo las comprobaciones del lote y la confirmación en base desechable, ejecutar desde `backend` con el entorno de pruebas local.
+
+```sh
+"$PY_VOZ" -m pytest -q tests/test_studio_drive_fixture.py -k 'batch or confirmation'
+```
+
+### Cuarto corte de la ventana 2 · recibos entre sesiones
+
+El commit `38c0690` separa la lectura histórica de una operación de los permisos actuales sobre archivo, pestaña y rango. Con ambas banderas habilitadas en la base descartable, el plan de Sheets devuelve `operationId` y `digest` antes de confirmar. Si se pierde la respuesta, una sesión autenticada del mismo propietario consulta:
+
+```text
+GET /api/v1/studio/fixtures/drive/sheets/fixture-receipts/{operationId}?digest={digest}
+```
+
+La respuesta contiene únicamente `fixture`, `status`, `operationId`, `digest` y `recordedAt`. No incluye archivo, rango, celdas ni valores. El recibo se compromete junto a la copia de fixture y se vincula al actor y a su espacio. Un ID inexistente, ajeno, malformado, con huella distinta o con evidencia que no coincide devuelve la misma respuesta 404. Un fallo de almacenamiento devuelve 503 y se vuelve a intentar el GET. Un 404 deja el resultado sin evidencia para el solicitante y nunca desencadena otra confirmación. Los registros locales anteriores sin actor y operación vinculados carecen de recibo histórico verificable.
+
+| Contrato común | Calendar | Docs y Sheets |
+| --- | --- | --- |
+| Revisión previa | Identidad, calendario, intervalo, versión y guardas de autorización. | Identidad, selección exacta, archivo, revisión, pestaña, rango y permisos de celdas según la operación. |
+| Confirmación | Un intento sobre el payload revisado. `done` mantiene su nombre en el panel de Calendar. | Docs se queda en un diff. Sheets sólo confirma la copia desechable bajo la segunda bandera. La proyección histórica usa `confirmed`. |
+| Conciliación | GET consulta evidencia de esa operación. `uncertain` conserva la franja. | GET devuelve el recibo mínimo tras el commit, incluso si venció la confirmación o se revocaron los grants de contenido. |
+| Ausencia y errores | Una consulta sin evidencia conserva el estado incierto. | Un 404 uniforme o un 503 deja pendiente la verificación. Se vuelve a leer, sin reenviar una escritura. |
+
+`studio_receipts.py` define el vocabulario de estados de revisión y la forma mínima de recibo. El JSON anterior de Calendar conserva el campo `status` y su propio comprobante. No se unifican las autorizaciones ni los adaptadores. Un proveedor futuro debe demostrar cómo entrega evidencia de la misma operación antes de implementar reconciliación automática.
+
+Se verificó una respuesta perdida después del commit, dos sesiones auténticamente separadas del mismo usuario ficticio, vencimiento y revocación, ausencia y colisiones, digest incorrecto y fallo de lectura. La recuperación emitió un solo POST de confirmación y las consultas siguientes fueron GET. Pasaron 47 pruebas focalizadas en SQLite, 47 en PostgreSQL descartable y dos recorridos Chromium con los assets existentes. Ambos flags permanecen apagados por defecto. El panel sigue sin una acción pública de escritura, y Twilio queda intacto como único proveedor de telefonía.
+
+```sh
+(cd backend && "$PY_VOZ" -m pytest -q tests/test_studio_drive_fixture.py -k receipt)
+```
+
+### Quinto corte de la ventana 2 · Notion de laboratorio
+
+| Commit | Entrega |
+| --- | --- |
+| `b26e4b0` | Búsqueda acotada, paginación y lectura explícita de páginas o hijos con grants separados. |
+| `fb9961c` | Selección, lectura de bloques citados y navegación de hijos en Composer. |
+| `30243c0` | Propuesta local de subpágina con revisión del padre exacto y creación deshabilitada. |
+
+El panel **Páginas Notion de laboratorio** usa `STUDIO_NOTION_FIXTURE`, apagada por defecto y limitada a desarrollo. `STUDIO_NOTION_FIXTURE_GRANTS` vincula cada espacio de prueba con páginas sintéticas. El runner configura ambos en memoria. Cada grant tiene una revisión y permisos separados para metadatos, lectura, hijos y propuesta local. La autorización se resuelve por actor y espacio antes del ranking por título. El cursor queda ligado a ese conjunto, su contexto y revisiones. Una página que solo tiene metadatos se puede distinguir por su contexto, sin permitir abrirla.
+
+La lectura exige elegir la página y luego abrirla de forma explícita. Devuelve hasta dos fragmentos de texto con IDs de bloque. El panel renderiza las etiquetas y órdenes como texto literal. Un padre solo enumera hijos incluidos expresamente en su grant y con su propio grant. El cursor de hijos pertenece al padre exacto y la lectura posterior revalida también esa relación.
+
+En escritorio, Taller sur tiene autorización separada para preparar un título y hasta 400 caracteres de contenido mínimo. La revisión muestra el título, contexto y revisión del padre exacto y una huella vinculada a actor, espacio, grant y contenido propuesto. **Crear subpágina** queda deshabilitado y no existe una ruta para ejecutar la propuesta. En móvil, la demo conserva lectura sin permiso de propuesta.
+
+[Lectura móvil](evidence/studio/window-2/notion-pagina-390.png) · [Lectura y subpáginas en escritorio](evidence/studio/window-2/notion-pagina-1280.png) · [Propuesta sin crear](evidence/studio/window-2/notion-subpagina-propuesta.png)
+
+Pasaron 51 pruebas focalizadas con SQLite y 26 con PostgreSQL desechable (Notion, Calendar y ManageEngine). También pasaron los dos recorridos Chromium (390 y 1280 px), el chequeo de tipos y la generación de Nuxt, cuatro pruebas de locales, tema y marca, y Ruff.
+
+El mismo runner Chromium de la demo anterior comprueba los dos tamaños con teclado, foco, movimiento reducido, timeout y reintento, homónimos, páginas de solo metadatos, hijo no autorizado y revocación entre selección y apertura. Las pruebas de API añaden separación de espacios, cursores cruzados, cambios de revisión, límite de bloques y ausencia de una ruta de escritura. No se consultó Notion personal ni un proveedor real. Tampoco se verificó OAuth, permisos o paginación de la API real de Notion. Twilio se conserva como único proveedor de telefonía.
+
+```sh
+(cd backend && "$PY_VOZ" -m pytest -q tests/test_studio_notion_fixture.py tests/test_studio_drive_fixture.py tests/test_studio_calendar_fixture.py tests/test_studio_onboarding.py tests/test_studio.py tests/test_servicedesk.py)
+```
+
+### Sexto corte de la ventana 2 · Bloques Notion paginados
+
+La página seleccionada mantiene su ticket de lectura. `POST /read` acepta un cursor opcional cifrado y autenticado de cinco minutos. Liga la continuación a su actor, espacio, grant, capacidad de lectura raíz, página, revisión y, si se eligió desde un padre, a ese origen. Cambios en el conjunto ordenado de fragmentos visibles invalidan el cursor incluso si la revisión del fixture quedó sin actualizar.
+
+Se muestran dos bloques por página y hasta 24 por lectura, en orden del fixture. Antes de emitir el cursor se excluyen enlaces, bloques con padre y bloques fuera de la lista permitida si el grant la define. Los IDs repetidos cuentan una vez. No se devuelve un total. El Composer sustituye la página de fragmentos, mantiene la selección y mueve el foco al encabezado numerado o al error. Ante un timeout se puede reintentar la misma continuación y ante un conflicto o revocación se limpia la selección.
+
+```sh
+(cd backend && PYTHONDONTWRITEBYTECODE=1 ../../voz/backend/.venv/bin/python -m pytest -p no:cacheprovider -q tests/test_studio_notion_fixture.py)
+node --test frontend/tests/studio-preferences.test.mjs
+```
+
+Se verificaron SQLite (6 pruebas), locales/tema/marca (4 pruebas), Ruff y la compilación en memoria del componente Vue y su plantilla. Queda pendiente comprobar en Chromium móvil y escritorio que el foco pasa al encabezado de la página 2 o al aviso de error, que el reintento conserva la página seleccionada y que la revocación deja el panel sin fragmentos. Reutilizar la demo de **Taller sur** con un build local cuando el disco tenga margen.
+
+## Primer tramo de escritura y actualización · PostgreSQL
+
+Base local `b72be69` en `studio/voz-saas-window-1`. La referencia local `origin/main` estaba en `becbf43`. El [inventario reproducible](VOZ-CONNECTOR-INVENTORY.md) contiene 220 filas de catálogo, Composer, fixtures, voz y ejecución registrada. La [guía de revisión y publicación](VOZ-CONNECTOR-RELEASE.md) registra los permisos y operaciones prioritarios, el nivel de prueba y el procedimiento de staging, smoke y reversión. Falta auditar cada operación aplicable contra el proveedor, sobre todo los API y scopes mínimos fuera del grupo prioritario. El inventario no certifica la cobertura de escritura del producto.
+
+| Commit | Cambio |
+| --- | --- |
+| `0f8aeb0` | Runner de aceptación con comprobación del clúster PostgreSQL desechable y navegador migrado a PostgreSQL. |
+| `46fea3a` | Revisar, confirmar, cancelar y conciliar alta de subpágina, edición de título o edición de un bloque permitido, solo sobre una copia sintética. |
+| `d989fa8` | Inventario y guía de publicación. |
+
+Pasaron 39 pruebas focalizadas en PostgreSQL 14.17 desechable, con inventario, Notion, Calendar y ManageEngine. Pasaron 2 recorridos Chromium de la paginación Notion en PostgreSQL, a 390 y 1280 px, incluidos foco, timeout/reintento y revocación. La prueba de escritura usó API. El botón público de creación sigue deshabilitado. El recibo histórico muestra solo ID, huella y fecha para el actor, sin contenido ni permiso de escritura. Los timeouts antes/después de confirmar se conciliaron con GET sin segundo POST. El ensayo no utilizó cuentas, telefonía ni transportes externos. Twilio conserva la telefonía.
+
+Con el clúster PostgreSQL descartable local ya arrancado y un intérprete existente:
+
+```sh
+export PY_VOZ="$PWD/../voz/backend/.venv/bin/python"
+export TEST_VOZ_PLATFORM_DATABASE_URL=postgresql+psycopg://voz_window2@127.0.0.1:55439/voz_platform_test
+export TEST_VOZ_DISPOSABLE_PGDATA=/private/tmp/voz-window2-pg.7ORQmf/data
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py
+# Con frontend/.output/public generado y margen APFS:
+PYTHONPATH=/private/tmp/voz-studio-window-1-browser312 \
+  VOZ_BROWSER_EXECUTABLE='/Applications/Chromium.app/Contents/MacOS/Chromium' \
+  scripts/check-studio-postgres.sh ../scripts/check-studio-onboarding.py
+```
+
+Próximo tramo para revisión: conectar al Composer la revisión del padre y de un campo de texto permitido, exponer la consulta segura de recibo después del timeout y repetir las pruebas de dos sesiones en navegador. Mantener apagada la capacidad por defecto y revisar el contrato oficial de Notion para validar recurso y campo antes de proponer un transporte real.
+
+## Segundo tramo de escritura · Notion en Composer
+
+Implementación y prueba del recorrido en `f7b944a`, sobre la base `11656f3`.
+
+El panel de laboratorio presenta solo las acciones autorizadas por el backend. La selección y la revisión son pasos separados de la confirmación. Se ve el destino exacto, permiso, revisión, vencimiento y antes/después. La confirmación guarda la copia sintética y el recibo en la misma transacción. Los conflictos y revocaciones se vuelven terminales para la revisión rechazada. Ante una respuesta perdida la interfaz conserva el identificador y consulta por GET. Si el recibo no está disponible, la UI mantiene el resultado incierto y solo ofrece volver a consultarlo.
+
+El flag `STUDIO_NOTION_FIXTURE_WRITE` sigue apagado por defecto, exige el fixture de Notion en desarrollo, el PostgreSQL local `voz_platform_test` y un permiso separado del workspace. El título y el bloque leídos reflejan la copia autorizada. La búsqueda sigue basada en el catálogo sintético inicial. La subpágina creada tiene un ID sintético en el recibo y el almacén, sin conceder acceso automático a ese recurso. El recibo del panel queda disponible durante la sesión del componente. Para recuperar tras recargar, el GET protegido exige el ID de operación y el mismo actor.
+
+```sh
+# Reusar las variables del tramo anterior, Chromium local y frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+node --test frontend/tests/studio-preferences.test.mjs
+```
+
+Pasaron 39 pruebas focalizadas de API e inventario y 2 recorridos Chromium sobre PostgreSQL desechable. También pasaron Nuxt typecheck y generate, cuatro pruebas de locales/tema/marca y Ruff. Los dos tamaños de Chromium prueban selección por teclado, foco al revisar y al terminar, cancelación, creación con pérdida de acuse y un solo POST, y ausencia de controles con el flag apagado. Móvil confirma un bloque y comprueba una revocación. Escritorio confirma un título y comprueba que una edición adelantada impide confirmar una revisión obsoleta. Sin staging ni proveedor real. [Candidata y checklist](VOZ-CONNECTOR-RELEASE.md) · [Siguiente contrato, Zendesk](VOZ-ZENDESK-FIXTURE-CONTRACT.md)
+
+## Tercer tramo de escritura · Zendesk
+
+Base `2bbdf21`, implementación y navegador en `40d29b2`. El [contrato Zendesk](VOZ-ZENDESK-FIXTURE-CONTRACT.md) enlaza las operaciones oficiales y delimita la copia local. El [inventario](VOZ-CONNECTOR-INVENTORY.md) suma seis entradas por ruta de fixture y anota evidencia independiente en búsqueda, elección, revisión, confirmación, cancelación y recibo.
+
+El Composer busca por referencia o asunto y devuelve hasta tres tickets después de filtrar por workspace, actor y cuenta ficticia. El usuario elige el ticket y revisa la nota con visibilidad privada fija, destino exacto y revisión. El servidor construye `public=false` y rechaza una propiedad de visibilidad en cualquier cuerpo del cliente. La nota y el recibo se guardan atómicamente en la copia de PostgreSQL. Ambas banderas siguen apagadas. La confirmación no puede cambiar visibilidad, destinatarios, adjuntos ni campos del ticket.
+
+Pasaron **45 pruebas sobre PostgreSQL desechable**, incluidas 4 de Zendesk y 2 recorridos Chromium. Escritorio ejercitó resultados homónimos, ticket de solo lectura, foco, confirmación privada, pérdida de acuse y recuperación por GET con un solo POST. Móvil verificó que Zendesk queda ausente cuando la bandera está apagada. Cancelación, concurrencia, separación de espacios, revocación y rollback antes de commit se probaron por API. Pasaron typecheck y generación acotada de Nuxt, cuatro pruebas de frontend y Ruff.
+
+```sh
+# Reusar las variables del primer tramo y Chromium local con frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_zendesk_fixture.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+```
+
+Pendientes de validación real: scopes y rol efectivos, concurrencia con `safe_update`, respuesta 429 y disparadores que puedan notificar en un tenant. Tampoco se verificó una escritura en el navegador móvil con el fixture encendido. La demo no usó credenciales, servicios externos ni datos reales. Twilio queda intacto. El próximo microcorte propuesto es [una nota de CRM ligada a un contacto HubSpot seleccionado](VOZ-HUBSPOT-NOTE-CONTRACT.md).
+
+## Cuarto tramo de escritura · HubSpot
+
+Base `31926ff`, implementación y pruebas en `c211419`. HubSpot y Zendesk comparten las rutas de revisión y recibo y el componente del Composer. Cada proveedor conserva sus permisos, datos, copias y recibos aislados. El [inventario](VOZ-CONNECTOR-INVENTORY.md) incorpora seis entradas para HubSpot con evidencia por operación. Las banderas de HubSpot y de su nota permanecen apagadas por defecto.
+
+El Composer filtra contactos ficticios por actor, workspace y portal antes de la búsqueda. Muestra alias, referencia y contexto, sin correo. Elección y confirmación son acciones separadas. La revisión muestra portal, contacto exacto, texto y fecha UTC. PostgreSQL vincula la nota a ese único contacto y guarda la asociación y el recibo en el mismo commit. El estado incierto permite consultar el recibo por GET sin reenviar. Al elegir de nuevo el contacto autorizado, el contador confirma el efecto de la copia.
+
+Pasaron **49 pruebas sobre PostgreSQL desechable**, incluidos dos recorridos Chromium a **390 y 1280 px**. Ambos confirmaron HubSpot con un solo POST tras perder el acuse y comprobaron una nota en el contacto seleccionado. También pasaron Zendesk móvil y escritorio con el fixture habilitado. Tras añadir la aserción de revisión competidora, se repitieron **8 pruebas focalizadas de HubSpot y Zendesk**. Cubren IDs iguales entre portales, permiso vencido, cambio de portal, cancelación, doble confirmación, revisión obsoleta, rollback y timeout. Pasaron Nuxt typecheck, generación acotada, cuatro pruebas de frontend y Ruff.
+
+```sh
+# Reusar las variables PostgreSQL y Chromium del primer tramo, con frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_hubspot_fixture.py tests/test_studio_zendesk_fixture.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+```
+
+Los recibos históricos de Zendesk conservan su formato y claves. Una selección o revisión Zendesk emitida antes de este cambio necesita volver a abrirse para incorporar la nueva vinculación al proveedor. El recibo del Composer conserva el ID durante la sesión del componente. La [prueba local](VOZ-HUBSPOT-NOTE-CONTRACT.md) no verifica OAuth, visibilidad real, cuentas de HubSpot, staging ni despliegue. Twilio quedó intacto. El siguiente corte recomendado es la revisión de un borrador Gmail solo en fixtures, documentada en el [roadmap](VOZ-SAAS-ROADMAP.md).
+
+## Quinto tramo de escritura · Borrador Gmail
+
+Base `b8808eb`, implementación y pruebas en `c118a02`. El Composer exige elegir una dirección sintética autorizada y revisar destinatario, asunto y cuerpo de texto simple. La vista previa y el guardado tienen permisos separados. Cancelar abre el editor sin un permiso de guardado heredado. Una revisión posterior invalida la anterior. El servidor revalida la huella contra su propio payload sellado, el actor, el espacio, el grant y el vencimiento. Guarda la copia y el recibo en la misma transacción PostgreSQL. Un acuse perdido da paso a GET sin otro POST de confirmación.
+
+Pasaron **53 pruebas sobre PostgreSQL desechable**, incluidos **dos recorridos Chromium a 390 y 1280 px**, más **10 pruebas focalizadas de Gmail e inventario** tras endurecer la denegación de destinatarios. Escritorio editó, volvió a revisar y recuperó el recibo tras perder la respuesta, con un solo intento de guardado. Móvil comprobó el permiso de solo vista previa. La API comprobó vencimiento, revocación, concurrencia, rollback, aislamiento y rechazo de CC, CCO, HTML, adjuntos y envío. El POST de prueba a envío dio 404 en la API y 405 bajo el montaje estático del navegador. El ejecutor legado rechazó el ID de la copia. Nuxt typecheck, generación acotada, cuatro pruebas de frontend y Ruff también pasaron.
+
+```sh
+# Reusar PostgreSQL y Chromium del primer tramo, con frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_gmail_draft_fixture.py tests/test_studio_hubspot_fixture.py tests/test_studio_zendesk_fixture.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+```
+
+Las banderas siguen apagadas. El ID del recibo permanece durante la sesión del componente. La prueba no usó OAuth, Gmail API ni cuentas reales, y no incluyó staging. El [inventario](VOZ-CONNECTOR-INVENTORY.md) separa vista previa, guardado y envío ausente. El [checklist de release](VOZ-CONNECTOR-RELEASE.md) distingue los cambios de laboratorio revisables con flags apagados de los gates con cuentas de prueba. El [contrato](VOZ-GMAIL-DRAFT-CONTRACT.md) deja como siguiente corte un borrador Slack local para un canal elegido. Twilio permanece intacto.
+
+## Sexto tramo de escritura · Slack
+
+Base `c5b8005`, implementación y navegador en `9bf87fe`. El [contrato Slack](VOZ-SLACK-DRAFT-CONTRACT.md) describe elección por ID exacto, permisos separados para consultar y guardar, pertenencia al canal y texto literal. El panel muestra nombre, ID, equipo, visibilidad y texto antes de confirmar. La confirmación revalida revisión y permisos. La copia y el recibo se guardan juntos en PostgreSQL; la reconciliación solo consulta GET.
+
+Pasaron **57 pruebas con PostgreSQL desechable**, incluidos dos recorridos Chromium a 390 y 1280 px. Escritorio eligió un canal privado y recuperó el recibo después de perder el acuse con un solo POST. Móvil probó vista previa sin permiso de guardado. La API cubrió menciones, pertenencia, canales ajenos con IDs repetidos, revisión obsoleta, revocación, cancelación, concurrencia y rollback. La API devuelve 404 al intentar publicar, alterar canales o ejecutar el borrador con el flujo legado. No hubo tráfico Slack. Pasaron Nuxt typecheck, generación acotada, cuatro pruebas de frontend y Ruff.
+
+```sh
+# Reusar las variables PostgreSQL y Chromium del primer tramo con frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_slack_draft_fixture.py tests/test_studio_gmail_draft_fixture.py tests/test_studio_hubspot_fixture.py tests/test_studio_zendesk_fixture.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+scripts/check-studio-postgres.sh tests/test_connector_release_guards.py tests/test_connector_inventory.py tests/test_studio_slack_draft_fixture.py
+```
+
+La evaluación de release se separó del código. Hubo **14 pruebas PostgreSQL** de banderas, inventario y Slack. Incluyen valores por defecto y rutas inactivas con banderas forzadas en configuración de staging, producción y aceptación. La [evaluación local](VOZ-RELEASE-READINESS-LOCAL.md) compara el corte de código con `origin/main` registrado en `becbf43`. GitHub exigió autenticación en la consulta anónima del HEAD remoto. Quedan pendientes la punta remota viva, versión desplegada y smoke con cuentas de prueba en staging. Twilio no se modificó.
+
+## Tramo de aceptación · contrato Notion fijado
+
+Base `3697d79`. En `0d64e43` se conserva `Notion-Version: 2026-03-11`. El cliente web omitió la consulta vacía, excluyó páginas y bloques en papelera y diferencia un cursor incompleto de un fin de lista. El [contrato Notion](VOZ-NOTION-PINNED-CONTRACT.md) incluye las guías oficiales, las fronteras del lector conectado y las diferencias entre fixture y transporte.
+
+Pasaron **24 pruebas en PostgreSQL desechable**. Dos sesiones y dos PIDs confirmaron la misma propuesta de laboratorio, con una subpágina y un recibo compartido. Otra prueba con dos PIDs mantuvo el PATCH ficticio pendiente mientras una segunda solicitud recibió 409. La repetición posterior obtuvo el acuse del flujo legado con un solo PATCH total. La prueba de compatibilidad preservó conexión, selección y acuse previo al inicializar las tablas existentes sin DDL. Las comprobaciones locales confirmaron que los estados de autorización de fixtures siguen apagados y las rutas representativas devuelven 404 fuera de desarrollo permitido.
+
+```sh
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_notion_pinned_contract.py tests/test_studio_notion_mutations.py \
+  tests/test_studio_notion_fixture.py tests/test_connector_release_guards.py \
+  tests/test_catalog_http.py tests/test_platform.py -k 'notion or fixture_routes'
+```
+
+Quedan pendientes la paginación visible del panel Notion conectado, la conciliación de timeouts del append legado con el proveedor y el smoke en staging. El siguiente corte propuesto es un recorrido Chromium que consuma el cursor del contenido en Ajustes sin recorrer hijos y que congele el criterio de búsqueda por cursor. La unidad menor para revisión de release es el cambio de lectura API de Notion con su contrato HTTP ficticio, al aplicar una selección de commits sobre la punta remota autorizada. No hubo llamada a Notion real ni cambios de despliegue; Twilio se preservó.
+
+## Continuación de la ventana 1
+
+| Commit | Cambio verificado |
+| --- | --- |
+| `784a10d` | Respuestas confirmadas en servidor, recuperación en una sesión nueva, descarte y revisión independiente del intake. |
+| `dd35ee1` | El Composer exige la revisión guardada del intake y rechaza preparar o aplicar sobre un avance descartado, vencido o sustituido. |
+| `be9a032` | Contrato aislado de cita en Calendar con adaptador ficticio e idempotencia transaccional. |
+| `6772459` | Recuperación de avances de la versión anterior, guardados solo en la pestaña, y captura del conflicto entre sesiones. |
+
+La prueba de escritorio registra la cuenta desde el formulario, guarda el objetivo y abre un segundo contexto de Chromium con un login independiente. La segunda sesión retoma el avance. Una edición adelantada en esa sesión impide sobrescribirlo desde la primera hasta cargar la revisión guardada. Se repitieron la omisión y el retorno de OAuth, la edición y la simulación de texto. El navegador guarda solo la respuesta aún sin confirmar y el estado de interfaz en su pestaña. El servidor guarda respuestas confirmadas y el paso durante 24 horas desde la última edición. El descarte y la aplicación de una propuesta ligada borran el avance de forma explícita. El contenido vencido se elimina en la siguiente consulta. La conexión, sus secretos y los permisos del agente se gestionan por separado.
+
+El contrato de cita usa `/api/v1/studio/fixtures/calendar`. Está limitado al entorno local `development` con `STUDIO_CALENDAR_FIXTURE=true` y fuera del modo de aceptación con proveedores. La bandera viene apagada. El endpoint devuelve 404 fuera de ese entorno. El contrato ofrece franjas ficticias de 30 minutos, valida una zona IANA y devuelve un resumen junto a una huella de la propuesta, tenant, payload, revisión y vencimiento de cinco minutos. Confirmar hace una sola inserción ficticia en la base local. Un reintento da el mismo recibo con cargo cero. La API rechaza un intervalo ocupado, una revisión cambiada, una confirmación de otro tenant y un vínculo alterado o vencido. En ese corte, el fixture aún carecía de entrada en el panel. El adaptador usa exclusivamente la base local.
+
+### Evidencia de la continuación
+
+- **307 pruebas de backend aprobadas, 15 omitidas** en la suite normal. **16 aprobadas** en el conjunto focalizado de Studio, onboarding y cita ficticia, con SQLite y con PostgreSQL desechable. La variante PostgreSQL confirma desde dos solicitudes concurrentes y comprueba un solo evento.
+- **2 recorridos de Chromium aprobados**. Móvil migra y descarta un avance de la versión anterior. Escritorio prueba el [conflicto entre sesiones](evidence/studio/window-1/conflicto-sesiones.png). Los servicios externos fueron interceptados. También pasaron los tipos de Nuxt, la generación del panel, las cuatro verificaciones de locales, contraste y marca, y Ruff en los archivos Python nuevos o editados.
+- Comandos focalizados desde `backend` con Python de pruebas y, para la concurrencia PostgreSQL, `TEST_VOZ_PLATFORM_DATABASE_URL` apuntando solo a la base descartable `voz_platform_test`.
+
+```sh
+"$PY_VOZ" -m pytest -q tests/test_studio.py tests/test_studio_onboarding.py tests/test_studio_calendar_fixture.py
+```
+
+La recuperación se verificó con sesiones independientes de la cuenta ficticia y con aislamiento entre propietarios. El caso de cita cubre el contrato de confirmación y el efecto transaccional local. En ese corte seguían pendientes la validación con proveedor, el selector de calendario autorizado, la revisión en el panel y la conciliación frente a timeout. En ese corte el ensayo era un guion fijo de texto para el taller.
+
+## Cierre de la ventana · citas en el panel
+
+| Commit | Cambio |
+| --- | --- |
+| `fb08a94` | Cancelación transaccional, bloqueo de confirmaciones invalidadas y consulta de recibo para resultados inciertos. |
+| `f2013a4` | Revisión de cita, corrección, confirmación y conciliación visibles en Pruebas bajo la bandera del fixture. |
+
+Desde **Pruebas → Citas de laboratorio**, el propietario elige una franja, indica zona IANA y escribe el resumen. El modal de revisión muestra calendario ficticio, inicio, fin y resumen. Cancelar o pulsar Escape cancela esa propuesta y permite corregir el formulario. Una propuesta vencida, de otra revisión o de una ejecución anterior del laboratorio requiere una nueva revisión. La bandera permanece apagada por defecto y la API devuelve 404 fuera del entorno local permitido.
+
+Si el envío pierde su respuesta, el panel conserva el identificador de la operación en la pestaña y muestra el resultado como incierto. **Consultar estado** realiza una lectura. Si existe recibo del mismo identificador, muestra la confirmación. Si el adaptador no dejó un recibo, mantiene el estado pendiente y la franja ocupada para impedir otro intento. El adaptador ficticio deposita sus efectos en SQLite o PostgreSQL local. Para una integración real aún hay que definir conservación de idempotencia, consulta de evidencias del proveedor, reconciliación y manejo operativo de reservas pendientes.
+
+- **17 pruebas focalizadas aprobadas** en SQLite y PostgreSQL desechable para Studio, onboarding y Calendar. Cubren bandera apagada, doble confirmación concurrente en PostgreSQL, cancelación sin efecto, revisión obsoleta, expiración, revocación, timeout con recibo y timeout sin recibo. El caso de revocación frente al reinicio fue verificado en SQLite.
+- **2 recorridos de Chromium aprobados** con regresión del onboarding. Móvil verifica que la bandera apagada oculte el control y cierre la API. Escritorio verifica foco, Escape, cancelación, doble activación y pérdida de respuesta después de un único POST. La consulta de estado recuperó el recibo sin otro envío.
+- [Revisión de la cita](evidence/studio/window-1/cita-revision.png), [resultado incierto](evidence/studio/window-1/cita-incierta.png) y [recibo conciliado](evidence/studio/window-1/cita-conciliada.png). Las capturas usan datos ficticios. Pasaron TypeScript, la generación de Nuxt, las pruebas de locales y contraste y Ruff de los módulos revisados.
+
+## Permisos por calendario y demo local
+
+Los commits `789d84f` y `2d522cb` separan permisos de **disponibilidad** y **creación** para los calendarios ficticios `calendar-fixture` y `calendar-overflow`. El fixture conserva un borrador activo por workspace. El listado resuelve el propietario en servidor y solo muestra calendarios habilitados para ese espacio. La API de creación vuelve a validar el calendario y los campos `start`, `end`, `timezone` y `summary`. La revisión liga actor, tenant, calendario, campos, revisión de grant y borrador. Cambiar un grant exige una revisión nueva. Los recibos anteriores y los resultados inciertos siguen consultables por su actor sin ejecutar de nuevo.
+
+El laboratorio usa `STUDIO_CALENDAR_FIXTURE=true` y `STUDIO_CALENDAR_FIXTURE_GRANTS`, un objeto JSON de workspaces a calendarios. La configuración por defecto deja la bandera apagada y los grants vacíos. El runner configura ambos en memoria y usa dos calendarios, uno con lectura y creación y otro solo de lectura. La configuración manual, si se requiere en un entorno descartable, tiene este formato. El identificador de workspace debe pertenecer a un usuario ficticio.
+
+```json
+{
+  "ID_DEL_WORKSPACE_FICTICIO": {
+    "calendar-fixture": {
+      "revision": "v1",
+      "availability": true,
+      "create": true,
+      "fields": ["start", "end", "timezone", "summary"]
+    },
+    "calendar-overflow": {
+      "revision": "v1",
+      "availability": true,
+      "create": false
+    }
+  }
+}
+```
+
+Para reproducir el alta, la reanudación del onboarding, el ensayo de texto, la selección de calendario y la reserva ficticia, ejecutar desde el worktree con las dependencias locales descritas abajo.
+
+```sh
+npm --prefix frontend run generate
+PYTHONPATH="$BROWSER_DEPS" \
+  VOZ_BROWSER_EXECUTABLE="/Applications/Chromium.app/Contents/MacOS/Chromium" \
+  VOZ_CAPTURE_DIR="/private/tmp/voz-window1-grants-evidence" \
+  "$PY_VOZ" -m pytest -q scripts/check-studio-onboarding.py
+```
+
+| Verificado | Límite de la evidencia |
+| --- | --- |
+| 30 pruebas focalizadas en SQLite y 30 en PostgreSQL desechable. Dos espacios, dos calendarios, lectura sin creación, creación sin lectura por API, ID ajeno, campos restringidos, revocación, actualización posterior y dos confirmaciones concurrentes sobre una franja. | Autorización de un borrador por workspace en el fixture. No evalúa un catálogo de varios agentes por workspace ni scopes de Google reales. |
+| Rechazos definitivos del adaptador falso 403/409/429, con código de máquina y `Retry-After` para 429. Timeout con y sin recibo, incluido acceso de conciliación después de revocar creación. | Una respuesta definitiva no tiene recibo. Un resultado desconocido retiene la franja para conciliación. No hay transporte real ni cola operativa de conciliación. |
+| Dos recorridos Chromium con alta, onboarding, prueba, cotización, [calendario solo de lectura sin confirmación habilitada](evidence/studio/window-1/cita-calendario-solo-lectura.png) y confirmación en calendario autorizado. ManageEngine aprobado por su suite focalizada. | La prueba de escritorio pierde la respuesta de un POST ficticio y recupera el recibo con GET. No usa credenciales reales. |
+| Números y cotizaciones siguen sobre la integración existente de Twilio y sus fixtures. | Twilio es el único proveedor de telefonía hasta nuevo aviso. No se ejecutaron compras, llamadas, cargos, cambios externos, push ni despliegue. |
+
+## Frontera tipada del adaptador Calendar
+
+El commit `6fd46f7` introduce en `backend/voz/calendar_booking.py` disponibilidad, reserva de un solo intento y conciliación de solo lectura. El adaptador local devuelve `Reserved`, `Rejected` o `Uncertain`. La API conserva las respuestas del panel. El adaptador simulado puede devolver 403, 409 o 429 como rechazos definitivos, o un resultado incierto con evidencia disponible o ausente. Esos resultados no reejecutan la escritura.
+
+El identificador del evento nuevo deriva del espacio y la operación. El recibo queda ligado a ese identificador, al calendario y a la huella del payload autorizado. La conciliación verifica tanto el recibo como los datos de la fila de evidencia. Se rechazan divergencias de operación, calendario, ID de evento, huella y contenido. Los recibos locales anteriores mantienen su ID cuando una fila del mismo espacio y operación contiene los mismos campos. Una conciliación sin evidencia coincidente conserva la franja y la incertidumbre.
+
+- Pasaron 37 pruebas focalizadas en SQLite y 37 en PostgreSQL desechable para Studio, Calendar, onboarding y ManageEngine, incluidos permisos revocados, colisión concurrente, 429, timeout con y sin evidencia, y metadatos de recibo cruzados. La UI mantiene su contrato de respuesta y los dos recorridos de Chromium aprobados conservan el onboarding y comprueban un solo POST seguido por consulta de estado.
+- El smoke test desde `backend` usa las pruebas locales y configura la bandera y los grants en memoria. No requiere cuentas, secretos ni scopes de proveedor.
+
+```sh
+"$PY_VOZ" -m pytest -q tests/test_studio_calendar_fixture.py
+```
+
+La receta Chromium de la sección anterior arma el recorrido completo de forma aislada. Para una integración futura quedan por decidir la evidencia que entregará el proveedor, la política de retención y conciliación, y su validación en una cuenta de pruebas autorizada. La implementación actual carece de transporte de escritura real. La integración de Twilio se conserva.
+
+## Ensayo determinista con dos borradores
+
+El commit `0ab55e0` usa el saludo de la revisión guardada y proyecta objetivo, tareas, permisos y derivación a un conjunto fijo de guiones. Evalúa el permiso vigente además de la configuración del agente antes de mencionar Calendar o una solicitud de cita. Una prohibición reconocida de agendar mantiene el recorrido de recepción. Las instrucciones privadas solo se usan para reconocer intenciones limitadas. Las respuestas son plantillas y la única frase del borrador que se reproduce es el saludo público. El ensayo no verifica ni predice cómo razonaría un modelo.
+
+- [Taller en escritorio](evidence/studio/window-1/ensayo-taller-1280.png). Disponibilidad de Calendar permitida en el borrador, con el alcance ficticio de solo lectura. El guion dice explícitamente que no consultó horarios. La urgencia termina en una derivación de ejemplo.
+- [Recepción en móvil](evidence/studio/window-1/ensayo-recepcion-390.png). Nuevo saludo guardado, consulta general y toma de mensaje. El guion omite Calendar y las reservas.
+- Pasaron 38 pruebas focalizadas en SQLite y 38 en PostgreSQL desechable, incluidas Calendar y ManageEngine. Verifican revisión obsoleta, sustitución del saludo, permiso expirado, determinismo, ausencia de secretos en la respuesta y cero solicitudes a proveedores durante el ensayo. Los dos recorridos de Chromium también pasaron. Para reproducirlos, usar el comando del navegador aislado de la sección de demo. La prueba de escritorio usa OAuth y Calendar ficticios.
+- Twilio sigue siendo el único proveedor de telefonía. El ensayo usa el backend local y no emite llamadas, no consume créditos y no genera efectos externos.
+
+## Caso recorrido
+
+1. Alta ficticia desde Acceder y entrada a Agentes. Studio pide objetivo, tareas, reglas y escalamiento en turnos separados.
+2. El objetivo de agendar mantenimientos activa la recomendación de Calendar. La tarjeta del servidor explica la consulta de libre/ocupado del calendario principal. El teclado abre y cierra el modal y recupera el foco.
+3. Tras denegar, el usuario retoma sus respuestas. En móvil se omite. En escritorio se reintenta y se acepta un grant ficticio. El grant y el permiso de lectura para el agente se deciden por separado.
+4. El Composer prepara y recupera la propuesta de servidor. Antes de aplicar se puede corregir saludo e instrucciones. Una revisión obsoleta devuelve 409. Se descarta, se crea otra a partir de la revisión actual, se edita y se vuelve a cargar.
+5. El ensayo lee el saludo y selecciona un guion de recepción o de citas con base en la intención, las acciones permitidas y la regla de derivación guardadas. La voz, una consulta real de disponibilidad y la generación libre permanecen fuera de esta evidencia.
+6. Uso muestra saldo leído del servidor, crédito promocional, consumo contabilizado y un estimado condicional. El catálogo abre una cotización con vigencia y alquiler separados. Se cerró sin adquirir un número.
+
+## Matriz de evidencia
+
+| Superficie | Real local | Fixture | Pendiente |
+| --- | --- | --- | --- |
+| Alta, sesión, panel y borrador | Chromium, Nuxt compilado y FastAPI. Persistencia de propuesta y revisión del espacio. | Cuenta de prueba, taller ficticio, base aislada. | Alta OB Auth con una cuenta de prueba autorizada. Recuperación entre dispositivos. |
+| Calendar | URL oficial de Google, PKCE, estado de un uso, validación de sesión y tenant, token cifrado, verificación de scope al revisar. | Denegación, cancelación, fallo de intercambio, scope excesivo, reintento, grant mínimo y desconexión/revocación antes de aplicar. | Consentimiento real y lectura en Google. Confirmar la política del cliente OAuth ante scopes que se acumulan. |
+| Ensayo | Backend y vista leen una revisión guardada. En caso de revisión obsoleta se rechaza la operación. | Texto para el taller. Cero cargos, sesiones de voz, llamadas y escrituras en proveedor. | Prueba con audio y coste medido en un entorno autorizado. |
+| Saldo, uso y cotización | Ledger y lectura de saldo, formato de tarifa y vigencia, vista de cotización. | Filas de uso por tenant e inventario de EE. UU. simulado. | Precio o disponibilidad con un proveedor real. Checkout y compra quedan para validación separada. |
+| Conectores del roadmap | Contratos y catálogos existentes revisados. | La tarjeta nueva cubre Calendar. | Capacidades adicionales, recurso, campos y confirmaciones de cada proveedor. |
+
+## Evidencia visual
+
+- [Calendar denegado en móvil](evidence/studio/window-1/recorrido-390.png) y [permiso de disponibilidad](evidence/studio/window-1/permiso-390.png).
+- [Revisión del borrador](evidence/studio/window-1/borrador-1280.png) y [ensayo de texto](evidence/studio/window-1/ensayo-1280.png).
+- [Cotización con tarifas e inventario ficticios](evidence/studio/window-1/cotizacion-390.png).
+
+## Verificación local
+
+La base del Composer pasó 11 pruebas antes del cambio. El checkout inicial estaba limpio y tenía 37 GiB disponibles. El Mac conserva 34 GiB libres después de la verificación. La prueba del recorrido compilado abrió servidores de loopback en puertos libres. El ensayo legado usó el puerto 3089 con PostgreSQL desechable UTF-8 en loopback. La app productiva y los procesos de Cauce quedaron fuera del laboratorio.
+
+Ejecutar desde este worktree con los entornos de pruebas locales `PY_VOZ` y `BROWSER_DEPS` definidos. `PY_VOZ` apunta a un Python 3.12 con los paquetes bloqueados del backend. `BROWSER_DEPS` apunta a los paquetes de Playwright para ese mismo intérprete.
+
+```sh
+(cd backend && "$PY_VOZ" -m pytest -q)
+npm --prefix frontend ci --prefer-offline --no-audit --no-fund
+npm --prefix frontend run typecheck
+npm --prefix frontend run generate
+node scripts/build-worker.mjs
+node --test tests/worker.test.mjs frontend/tests/*.test.mjs
+PYTHONPATH="$BROWSER_DEPS" \
+  VOZ_BROWSER_EXECUTABLE="/Applications/Chromium.app/Contents/MacOS/Chromium" \
+  VOZ_CAPTURE_DIR="/private/tmp/voz-studio-window-1-evidence" \
+  "$PY_VOZ" -m pytest -q scripts/check-studio-onboarding.py
+```
+
+- Backend local con SQLite. **305 pruebas aprobadas, 15 omitidas**. Las variantes omitidas requieren PostgreSQL desechable para sus escenarios de transacción y bloqueos.
+- Composer y OAuth en SQLite tras las últimas guardas. **3 pruebas focalizadas aprobadas**. Se comprueba cambio de sesión con el mismo navegador, preservación del grant previo y scope revocado durante revisión.
+- Chromium local. **2 recorridos aprobados** a 390 y 1280 px con movimiento reducido. Alta visible, cambio a inglés y vuelta a español, denegación/cancelación de modal, omisión/reintento, restauración, rechazo de revisión obsoleta, cotización sin compra, cero cargos y foco de ensayo.
+- PostgreSQL desechable UTF-8. **16 pruebas aprobadas** para Composer y onboarding, incluidos los 2 recorridos anteriores con Chromium, SDK de audio, micrófono y Calendar sintéticos. La verificación usa `TEST_VOZ_PLATFORM_DATABASE_URL` contra la base descartable `voz_platform_test` y ejecuta `pytest -q backend/tests/test_studio.py backend/tests/test_studio_onboarding.py scripts/check-studio.py` con `backend` y Playwright en `PYTHONPATH`.
+- Tipos Nuxt, generación estática, compilación del Worker y **12 pruebas Node aprobadas**. Ruff y `git diff --check` aprobados en los archivos revisados.
+- Referencias públicas inspeccionadas con Chromium del Mac. [Vapi Composer](https://docs.vapi.ai/composer), [OAuth de Google](https://developers.google.com/identity/protocols/oauth2/web-server), [Calendar freeBusy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) y [alcances de Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth).
+
+## Decisiones de alcance
+
+- Las respuestas confirmadas del intake, la propuesta y la revisión aplicada permanecen en servidor. Las respuestas aún sin confirmar y las ediciones de revisión sin aplicar se recuperan en la pestaña. Se eligió un recorrido autenticado y se postergó la vista de invitado.
+- La detección de agenda parte de objetivo y tareas. La propuesta guiada compone instrucciones directamente desde las cuatro respuestas. La edición manual y las plantillas anteriores siguen disponibles.
+- Calendar solicita solo `calendar.freebusy` en el flujo nuevo. Se rechaza la acumulación de scopes más amplios que devuelva Google y se preservan conexiones existentes. El callback oficial coincide con el de Calendar del proyecto. El paso de revisar permite habilitar la lectura de forma explícita si el grant sigue vigente.
+- El estimado usa 30–60 llamadas entrantes de 5 minutos a un número estadounidense, con fecha de cálculo, tarifa de plataforma configurada y redondeo por llamada. La medición deshabilitada se muestra como estimación no disponible. El alquiler del número va separado. El consumo registrado sale de movimientos `usage` del workspace y muestra segundos y cargos contabilizados.
+- La rama se ejecutó localmente con datos ficticios. No se hizo push, despliegue, adquisición, envío, escritura remota de negocio ni cambio de permisos del equipo.
+
+## Siguiente prompt
+
+> Siguiente hito pequeño. Agrega paginación de bloques al lector de Notion ya autorizado. Liga cada cursor al actor, espacio, página y revisión, y vuelve a comprobar el grant antes de cada página. Conserva fragmentos como texto literal y demuestra que revocar el permiso entre páginas impide seguir leyendo. Usa fixtures y deja la propuesta de subpágina sin ejecutar.

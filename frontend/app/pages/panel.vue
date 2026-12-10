@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AudioLines, Bot, Clock3, Wallet, UserRound, Phone, ExternalLink, RefreshCw, LoaderCircle, ShieldCheck, Users, X, Mic, Volume2 } from 'lucide-vue-next';
+import { AudioLines, Bot, Clock3, Wallet, UserRound, Phone, ExternalLink, RefreshCw, LoaderCircle, ShieldCheck, Users, X, Mic, Volume2, Plug } from 'lucide-vue-next';
 import { createAuthClient, type AuthUser } from '@oscarbahamonde/auth/core';
 import { languageLabel, languageName, matchingVoiceVariants, preferredVoiceVariant, voiceDescription, voicePreviewUrl, type CatalogVoice, type VoiceLanguage } from '~/utils/voiceText';
 import { trapDialogFocus } from '~/utils/dialogFocus';
@@ -15,15 +15,20 @@ type PhoneNumber = { number: string; status: string; monthlyCents: number;
 type Quote = { quote: string; number: string; monthlyCents: number; minutePen: string; locality?: string;
   expires: number; includedInTrial?: boolean; chargeTodayCents?: number; estimatedRenewAt?: number };
 type CatalogView = 'voices' | 'numbers' | 'confirm';
-type Rates = { minutePen: string; meteringEnabled: boolean; billingRule: string };
+type Estimate = {
+  asOf: number; direction: 'inbound'; region: 'US'; calls: [number, number];
+  minutesPerCall: number; minutes: [number, number]; amountCents: [number, number];
+};
+type Rates = { minutePen: string; meteringEnabled: boolean; billingRule: string; estimate?: Estimate | null };
 type Billing = {
   available: boolean; live: boolean; reason?: string;
+  recordedUsage?: { seconds: number; chargedCents: number };
   orders: { id: string; title: string; priceCents: number; status: string; created: number; checkoutUrl: string | null }[];
   entries: { id: string; kind: string; description: string; amountCents: number; created: number }[];
 };
 type State = {
   obAuth: boolean; user: { name: string; email: string; googleLinked: boolean; emailVerified: boolean };
-  canPublish?:boolean; workspaceLab?:boolean; b2bLab?:boolean; retailLab?:boolean; crmLab?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
+  canPublish?:boolean; calendarFixture?:boolean; driveFixture?:boolean; notionFixture?:boolean; zendeskFixture?:boolean; hubspotFixture?:boolean; gmailDraftFixture?:boolean; slackDraftFixture?:boolean; workspaceLab?:boolean; b2bLab?:boolean; retailLab?:boolean; crmLab?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
   telephonyActive: boolean; activated: boolean; balancePenCents: number; rates: Rates;
   previewBudget?: { available: boolean; maxSeconds: number; reason?:string };
   promotion?: { status: string; remainingCents: number; remainingSeconds: number; expires: number } | null;
@@ -36,10 +41,12 @@ type Tab = 'agente' | 'actividad' | 'costos' | 'cuenta' | 'avanzado';
 
 const { t } = useStudioPreferences();
 const menu = [
-  { id: 'agente', label: 'Agentes', icon: Bot },
-  { id: 'actividad', label: 'Actividad', icon: Clock3 },
-  { id: 'costos', label: 'Saldo', icon: Wallet },
-  { id: 'cuenta', label: 'Mi cuenta', icon: UserRound },
+  { id: 'agente', label: 'Agentes', icon: Bot, step: 2 },
+  { id: 'agente', label: 'Pruebas', icon: Mic, step: 5 },
+  { id: 'agente', label: 'Conexiones', icon: Plug, step: 4 },
+  { id: 'costos', label: 'Uso', icon: Wallet, step: null },
+  { id: 'actividad', label: 'Actividad', icon: Clock3, step: null },
+  { id: 'cuenta', label: 'Mi cuenta', icon: UserRound, step: null },
 ] as const;
 const journey = [{id:2,title:'Configurar'},{id:5,title:'Probar'},{id:6,title:'Activar'}];
 const configurationTabs = [{id:2,title:'Borrador'},{id:3,title:'Archivos'},{id:4,title:'Herramientas'},{id:1,title:'Números'}];
@@ -160,7 +167,14 @@ let savedDraft = '';
 let write = Promise.resolve();
 let hydrated = false;
 
-const heading = computed(() => t(menu.find(item => item.id === tab.value)?.label || 'Herramientas avanzadas'));
+const activeMenu = computed(() => menu.find(item => (
+  item.id === tab.value && (item.step === null || item.step === step.value)
+)) ?? menu.find(item => item.id === tab.value));
+const heading = computed(() => t(activeMenu.value?.label || 'Herramientas avanzadas'));
+function openSection(item: typeof menu[number]) {
+  tab.value = item.id;
+  if (item.step !== null) step.value = item.step;
+}
 const activeNumber = computed(() => {
   const active = state.value?.numbers.filter(item=>item.status==='active') || [];
   return active.find(item=>item.number===profile.value?.reviewNumber) || active[0];
@@ -174,6 +188,9 @@ const capabilities = computed(() => toolDefinitions.map(tool => ({
   ...tool, available:!!state.value?.connections.some(c=>!c.tokenExpired && c[tool.flag])
 })));
 const service = computed(() => activeNumber.value?.service);
+const dateTimeLabel = (stamp: number) => new Intl.DateTimeFormat('es-PE', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Lima',
+}).format(stamp * 1000);
 const dateLabel = (stamp:number) => new Date(stamp*1000).toLocaleDateString('es-PE',{timeZone:'America/Lima'});
 const validAmount = computed(() => Number.isInteger(amount.value) && amount.value >= 20 && amount.value <= 5000);
 const soles = (cents: number) => new Intl.NumberFormat('es-PE', { style: 'currency', currency: 'PEN' }).format(cents / 100);
@@ -534,7 +551,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
       <NuxtLink to="/" class="wordmark"><AudioLines :size="27"/>voz<i>•</i></NuxtLink>
       <div class="workspace-switch"><span class="workspace-icon">{{ profile?.business[0] || 'V' }}</span><b>{{ profile?.business || t('Mi espacio') }}</b></div>
       <nav :aria-label="t('Navegación principal')">
-        <button v-for="item in menu" :key="item.id" :class="{active: tab===item.id}" :aria-current="tab===item.id ? 'page' : undefined" @click="tab=item.id">
+        <button v-for="item in menu" :key="item.label" :class="{active: activeMenu===item}" :aria-current="activeMenu===item ? 'page' : undefined" @click="openSection(item)">
           <component :is="item.icon" :size="18"/><span>{{ t(item.label) }}</span>
         </button>
       </nav>
@@ -543,6 +560,9 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
       <header class="app-header">
         <b>{{ heading }}<small v-if="state?.studioSimulation"> · {{ t('Simulación de laboratorio') }}</small></b>
         <div class="header-actions"><span v-if="state" class="pilot-pill"><i/>{{ state.telephonyActive ? t('Telefonía activa') : t('En configuración') }}</span>
+        <button v-if="state" class="header-balance button outline small" type="button" @click="tab='costos'">
+          {{ t('Saldo · {amount}', {amount: Number.isFinite(state.balancePenCents) ? soles(state.balancePenCents) : t('No disponible')}) }}
+        </button>
         <StudioPreferences/>
         <NuxtLink to="/" class="icon-link" :aria-label="t('Ver página principal')"><ExternalLink :size="17"/></NuxtLink></div>
       </header>
@@ -607,10 +627,16 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
           <CrmLab v-if="state.crmLab && step===5" :key="state.workspaceId"/>
           <RetailLab v-if="state.retailLab && step===5" :key="state.workspaceId"/>
           <B2BIntegrationLab v-if="state.b2bLab && step===5" :key="state.workspaceId"/>
+          <section v-if="step===5" class="card form-card studio-rehearsal">
+            <h2>{{ t('Prueba de texto') }}</h2>
+            <StudioRehearsal :version="revision" :flush="saveDraft" :disabled="locked"/>
+          </section>
+          <StudioCalendarFixture v-if="state.calendarFixture && step===5" :key="state.workspaceId"
+            :workspace="state.workspaceId" :timezone="profile.timezone" :version="revision" :flush="saveDraft"/>
           <GoogleWorkspaceLab ref="googleLab" v-if="state.workspaceLab && [2,5,6].includes(step)" :key="state.workspaceId" :step="step" @navigate="step=$event"/>
           <div v-if="step===2 || step===5" :class="step===2?'studio-columns':'studio-test'">
           <div v-if="step===2" class="studio-editor">
-          <StudioComposer @reception="googleLab?.editProposal()" ref="composer" :key="state.workspaceId" :models="state.studioModels || []" :numbers="state.numbers.filter(n=>n.status==='active').map(n=>n.number)" :tools="capabilities" :simulation="state.studioSimulation" :voice="selectedVoice" @catalog="reviewingVoice=true;openCatalog('voices')" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied"/>
+          <StudioComposer @reception="googleLab?.editProposal()" ref="composer" :drive-fixture="state.driveFixture" :notion-fixture="state.notionFixture" :zendesk-fixture="state.zendeskFixture" :hubspot-fixture="state.hubspotFixture" :gmail-draft-fixture="state.gmailDraftFixture" :slack-draft-fixture="state.slackDraftFixture" :key="state.workspaceId" :workspace="state.workspaceId" :models="state.studioModels || []" :numbers="state.numbers.filter(n=>n.status==='active').map(n=>n.number)" :tools="capabilities" :simulation="state.studioSimulation" :voice="selectedVoice" @catalog="reviewingVoice=true;openCatalog('voices')" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied" @connections="step=4"/>
           <fieldset :disabled="locked" class="card form-card">
             <div class="card-heading"><h2>{{ t('Editor manual') }}</h2><span role="status" class="micro">{{ t(draftStatus) }}</span></div>
             <div class="field-grid">
@@ -674,7 +700,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
             @close="afterCatalogClose" @cancel="busy === 'activate' && $event.preventDefault()" @keydown="trapDialogFocus">
             <div class="catalog-header">
               <div class="card-heading">
-                <h2 id="catalog-title" ref="catalogTitle" tabindex="-1">{{catalogView==='voices'?t('Elegir voz'):catalogView==='numbers'?t('Elegir número'):t('Revisa la adquisición')}}</h2>
+                <h2 id="catalog-title" ref="catalogTitle" tabindex="-1">{{catalogView==='voices'?t('Elegir voz'):catalogView==='numbers'?t('Elegir número'):t('Cotización del número')}}</h2>
                 <button class="icon-link" type="button" :aria-label="t('Cerrar catálogo')" :disabled="busy==='activate'" @click="closeCatalog"><X :size="20"/></button>
               </div>
               <template v-if="catalogView==='voices'">
@@ -709,6 +735,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
             <div ref="catalogBody" class="catalog-body">
               <template v-if="catalogView==='confirm' && quote">
                 <p><b>{{phoneDisplay(quote.number)}}</b><span v-if="quote.locality"> · {{quote.locality}}</span></p>
+                <p class="micro">{{ t('Consultar la cotización no genera cargos. Vigencia hasta {date} (hora de Lima).', {date: dateTimeLabel(quote.expires)}) }}</p>
                 <dl class="quote-terms">
                   <div><dt>{{ t('Cobro de VOZ hoy') }}</dt><dd>{{soles(chargeToday)}}</dd></div>
                   <div><dt>{{ t('Alquiler mensual') }}</dt><dd>{{soles(quote.monthlyCents)}}</dd></div>
@@ -820,8 +847,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
           <div class="two-columns">
             <section class="card form-card">
               <h2>{{ t('Tu saldo') }}</h2>
-              <div class="cost-row"><b>{{ t('Saldo recargado') }}</b><span>{{soles(state.balancePenCents)}}</span></div>
-              <div class="cost-row"><b>{{ t('Crédito promocional') }}</b><span>{{soles(state.promotion?.remainingCents || 0)}}</span></div>
+              <div class="cost-row"><b>{{ t('Saldo recargado') }}</b><span>{{ Number.isFinite(state.balancePenCents) ? soles(state.balancePenCents) : t('No disponible') }}</span></div>
+              <div class="cost-row"><b>{{ t('Crédito promocional') }}</b><span>{{ state.promotion ? soles(state.promotion.remainingCents) : t('Sin crédito promocional') }}</span></div>
               <p v-if="state.promotion?.remainingCents" class="micro">{{ t('Los minutos gratuitos vencen el {date}.', { date: dateLabel(state.promotion.expires) }) }}</p>
               <p v-if="service?.retainUntil">{{ t('Recarga antes del {date} para conservar {number}.', { date: dateLabel(service.retainUntil), number: activeNumber?.number ?? '' }) }}</p>
               <p v-if="service?.renewAt">{{ t('Próxima renovación del mismo número: {date}.', { date: dateLabel(service.renewAt) }) }}</p>
@@ -829,9 +856,26 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
               <p v-if="service?.state==='releasing'">{{ t('La liberación del número está en confirmación.') }}</p>
               <p v-if="state.numbers.some(n=>n.status==='trial-released') && !activeNumber">{{ t('Twilio confirmó la liberación de tu número anterior.') }}</p>
               <div class="cost-row"><b>{{ t('Prueba web') }}</b><span>{{ state.previewBudget?.available ? t('Hasta {seconds} s', { seconds: state.previewBudget.maxSeconds }) : t('Cuota no disponible') }}</span></div>
-              <div class="cost-row"><b>{{ t('Tarifa por minuto') }}</b><span>{{minute(state.rates.minutePen)}}</span></div>
+              <div class="cost-row"><b>{{ t('Consumo telefónico registrado') }}</b>
+                <span>{{ billing?.recordedUsage ? t('{seconds} s · {amount}', {
+                  seconds: billing.recordedUsage.seconds, amount: soles(billing.recordedUsage.chargedCents),
+                }) : t('No disponible') }}</span>
+              </div>
+              <div class="cost-row"><b>{{ t('Tarifa configurada por minuto') }}</b><span>{{ state.rates.estimate ? minute(state.rates.minutePen) : t('No disponible') }}</span></div>
+              <template v-if="state.rates.estimate">
+                <div class="cost-row"><b>{{ t('Estimado mensual de conversación') }}</b>
+                  <span>{{ soles(state.rates.estimate.amountCents[0]) }} – {{ soles(state.rates.estimate.amountCents[1]) }}</span>
+                </div>
+                <p class="micro">{{ t('{low}–{high} minutos en {minCalls}–{maxCalls} llamadas de {length} min. Entrada a número de EE. UU. · {date}.', {
+                  low: state.rates.estimate.minutes[0], high: state.rates.estimate.minutes[1],
+                  minCalls: state.rates.estimate.calls[0], maxCalls: state.rates.estimate.calls[1],
+                  length: state.rates.estimate.minutesPerCall, date: dateLabel(state.rates.estimate.asOf),
+                }) }}</p>
+                <p class="micro">{{ t('Estimación con la tarifa configurada y el redondeo por llamada. El alquiler del número se calcula por separado.') }}</p>
+              </template>
+              <p v-else class="micro">{{ t('Estimación de consumo no disponible para este espacio.') }}</p>
               <div v-if="activeNumber" class="cost-row"><b>{{ t('Alquiler mensual') }}</b><span>{{soles(activeNumber.monthlyCents)}}</span></div>
-              <p class="micro">{{state.rates.billingRule}}</p>
+              <p v-if="state.rates.estimate" class="micro">{{ t(state.rates.billingRule) }}</p>
               <button class="button outline small" :disabled="!!busy" @click="run('billing',loadBilling)">{{ t('Actualizar saldo') }}</button>
             </section>
             <section class="card form-card">
@@ -851,7 +895,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
           </div>
           <section class="card form-card">
             <h2>{{ t('Recargas y movimientos') }}</h2>
-            <p v-if="!visibleBillingOrders.length && !billing?.entries.length">{{ t('Todavía no hay movimientos.') }}</p>
+            <p v-if="!billing">{{ t('Movimientos no disponibles') }}</p>
+            <p v-else-if="!visibleBillingOrders.length && !billing.entries.length">{{ t('Todavía no hay movimientos.') }}</p>
             <article v-for="order in visibleBillingOrders" :key="order.id" class="number-row">
               <b>{{order.title}} · {{soles(order.priceCents)}}</b><span class="status">{{ t(paymentStatus(order.status)) }}</span>
               <a v-if="order.checkoutUrl" class="button outline small" :href="order.checkoutUrl">{{ t('Continuar pago') }}</a>
@@ -887,6 +932,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
 .account-avatar{display:grid;place-items:center;flex:none;width:3.5rem;height:3.5rem;border-radius:50%;font-weight:750;letter-spacing:.04em;color:#fff;background:linear-gradient(145deg,hsl(var(--avatar-hue) 55% 32%),hsl(calc(var(--avatar-hue) + 40) 55% 25%))}
 
 .studio-numbers li{padding:.5rem 0}.studio-numbers span,.studio-numbers small{display:block}
+.studio-rehearsal{margin-bottom:1rem}.header-balance{white-space:nowrap}
+@media(max-width:375px){.app-header> b{display:none}}
 .studio-columns{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(275px,.85fr);align-items:start;gap:1rem}
 .studio-columns>.agent-preview:only-child{grid-column:1/-1}.studio-editor{min-width:0;display:grid;gap:1rem}.studio-editor fieldset{min-width:0;margin:0}
 @media(max-width:900px){.studio-columns{grid-template-columns:minmax(0,1fr)}}
@@ -917,10 +964,10 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
 .number-row .inline-actions{flex-wrap:wrap}
 @media(max-width:750px){
   .app-main{margin-left:0;width:100%;min-width:0}
-  .panel-content{padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
+  .panel-content{padding-bottom:calc(8rem + env(safe-area-inset-bottom))}
   .sidebar{inset:auto 0 0;width:100%;height:auto;padding:.4rem max(.5rem,env(safe-area-inset-right)) calc(.4rem + env(safe-area-inset-bottom));display:block}
   .sidebar>.wordmark,.sidebar>.workspace-switch{display:none}
-  .sidebar nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.25rem}
+  .sidebar nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.25rem}
   .sidebar nav button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:.25rem;font-size:.73rem;line-height:1.2;padding:.5rem .25rem;width:100%;min-height:3rem}
   .sidebar nav button span{display:inline}
   .agent-steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}

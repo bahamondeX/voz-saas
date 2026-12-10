@@ -218,6 +218,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                 pw.chromium.connect_over_cdp(endpoint)
                 if endpoint
                 else pw.chromium.launch(
+                    executable_path=os.getenv("VOZ_BROWSER_EXECUTABLE"),
                     args=[
                         "--use-fake-device-for-media-stream",
                         "--use-fake-ui-for-media-stream",
@@ -241,6 +242,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                 ),
             )
             page = context.new_page()
+            page.set_default_timeout(10000)
             errors = []
             page.on(
                 "response",
@@ -253,12 +255,15 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(ORIGIN + "/panel/")
             button = lambda name: page.get_by_role("button", name=name, exact=True)
+            tab = lambda name: page.get_by_role("tab", name=name, exact=True)
+            review = page.locator(".studio-review")
             button("Crear").focus()
             page.keyboard.press("Enter")
+            button("Usar editor manual o plantilla").click()
             button("Recepción y agenda").click()
-            page.get_by_label("Nombre propuesto").fill("Alba")
-            page.get_by_label("Tiempo de respuesta").select_option("patient")
-            page.get_by_label("Continuar hablando", exact=False).first.check()
+            review.get_by_label(re.compile("^Nombre")).fill("Alba")
+            review.get_by_label("Tiempo de respuesta").select_option("patient")
+            review.get_by_label("Continuar hablando", exact=False).check()
             button("Revisar voces y muestras").click()
             button("Escuchar muestra: Alba de laboratorio").click()
             button("Elegir voz: Alba de laboratorio").click()
@@ -267,7 +272,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             assert draft["draftVersion"] == 0 and not draft["profile"]["voiceId"]
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.locator(".studio-review").screenshot(path=OUT / f"propuesta-{label}.png",
-                style=".sidebar {visibility:hidden} .studio-review {background:white}")
+                style=".sidebar {visibility:hidden}")
             button("Aplicar al borrador").click()
             expect(page.get_by_label("Nombre del asistente")).to_have_value("Alba")
             page.get_by_label("Nombre del negocio").fill("Taller del barrio")
@@ -291,18 +296,19 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             expect(button("Detener muestra: Alba de laboratorio")).to_be_visible()
             button("Voz elegida: Alba de laboratorio").click()
             button("Volver al borrador").click()
-            button("Herramientas").click()
+            tab("Herramientas").click()
             page.get_by_label("Consultar disponibilidad en Google Calendar").check()
-            button("Configurar").click()
+            tab("Configurar").click()
             expect(page.get_by_text("Borrador guardado", exact=True)).to_be_visible()
             page.get_by_text(
                 "Diseña la conversación", exact=True
             ).scroll_into_view_if_needed()
             page.screenshot(path=OUT / f"studio-{label}.png")
-            button("Herramientas").click()
-            expect(page.get_by_text("Simulación de laboratorio", exact=True)).to_be_visible()
-            page.locator(".integration-grid").screenshot(path=OUT / f"herramientas-{label}.png")
-            button("Configurar").click()
+            tab("Herramientas").click()
+            expect(page.locator(".app-header small")).to_contain_text("Simulación de laboratorio")
+            expect(page.locator(".integration-catalog > .app-grid button.app-card").first).to_be_visible()
+            page.locator(".integration-catalog > .app-grid").screenshot(path=OUT / f"herramientas-{label}.png")
+            tab("Configurar").click()
             button("Probar mi agente").click()
             requests = []
             page.on(
@@ -393,7 +399,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             page.wait_for_function(
                 "window.labTracks.length > 0 && window.labTracks.every(t=>t.readyState==='ended')"
             )
-            button("Activar").click()
+            tab("Activar").click()
             expect(page.get_by_text("Falta un número activo", exact=False)).to_be_visible()
             page.get_by_role("heading", name="Activar llamadas").locator("..").screenshot(path=OUT / f"activar-{label}.png")
             button("Historial").click()
@@ -421,7 +427,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                 )
                 db.commit()
             button("Agentes").click()
-            button("Probar").click()
+            tab("Probar").click()
             # Let an obsolete SDK handshake SUCCEED after the replacement is live.
             # Only the obsolete socket and its admission are fixtures in this scenario.
             late = {}
@@ -511,6 +517,11 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                             },
                         },
                         {
+                            "step_id": "open-manual",
+                            "action": "click",
+                            "locator": {"kind": "role", "role": "button", "name": "Usar editor manual o plantilla"},
+                        },
+                        {
                             "step_id": "template",
                             "action": "wait_for",
                             "locator": {
@@ -525,7 +536,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                             "action": "click",
                             "locator": {
                                 "kind": "role",
-                                "role": "button",
+                                "role": "tab",
                                 "name": "Probar",
                             },
                         },

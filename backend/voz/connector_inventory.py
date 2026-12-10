@@ -1,0 +1,251 @@
+"""Deterministic inventory of catalog, laboratory and voice dispatch surfaces."""
+
+from collections import Counter
+from typing import get_args
+
+from . import (
+    app_catalog,
+    b2b_lab,
+    commerce_voice,
+    crm_lab,
+    google_lab,
+    integration_catalog,
+    preview,
+    retail_lab,
+    studio_calendar_fixture,
+    studio_crm_note_fixture,
+    studio_drive_fixture,
+    studio_gmail_draft_fixture,
+    studio_notion_fixture,
+    studio_notion_mutations,
+    studio_slack_draft_fixture,
+)
+
+GOOGLE = dict(zip(
+    ("Calendar", "Sheets", "Gmail", "Docs", "Drive", "Tasks", "Meet", "Slides"),
+    ("google-calendar", "google-sheets", "gmail", "google-docs", "google-drive", "google-tasks",
+     "google-meet", "google-slides"),
+    strict=True,
+))
+
+LEGACY_VOICE = {
+    "calendar": ("availability", "meeting"),
+    "gmail": ("email",),
+    "microsoft": ("availability", "meeting", "email"),
+    "hubspot": ("contact",),
+}
+COMMERCE_TARGET = {
+    "quote": "Comercio (trabajo local y documentos)", "price": "Comercio (SKU)",
+    "stock": "Comercio (SKU)", "availability": "Agenda seleccionada",
+    "meeting_create": "Agenda seleccionada", "meeting_update": "Cita VOZ", "meeting_cancel": "Cita VOZ",
+    "mail": "Buzón y documento VOZ", "contact_find": "Contacto por correo",
+    "contact_create": "Contacto por correo", "lead": "Tabla de seguimiento", "status": "Trabajo de la llamada",
+}
+NOTION = (
+    ("search", "Conexión OAuth, título y cursor", "POST /v1/search; Read content", "Lectura existente"),
+    ("read", "Página seleccionada; texto hijo directo", "GET /v1/blocks/{page}/children; Read content",
+     "Lectura existente"),
+    ("append-note", "Página seleccionada; párrafo de hasta 1800 caracteres",
+     "PATCH /v1/blocks/{page}/children; Insert content", "Escritura existente; confirmación booleana"),
+    ("create-child", "Padre seleccionado; título y párrafo", "POST /v1/pages; Insert content",
+     "Revisión y confirmación en copia PostgreSQL; sin transporte proveedor"),
+    ("update-title", "Página seleccionada; título", "PATCH /v1/pages/{page}; Update content", "Copia PostgreSQL; proveedor pendiente"),
+    ("update-block", "Página y bloque de texto seleccionados", "PATCH /v1/blocks/{block}; Update content",
+     "Copia PostgreSQL; proveedor pendiente"),
+)
+
+
+def rows():
+    items = []
+    app_ids = {entry.id for entry in app_catalog.APPLICATIONS}
+    lab_ids = set(integration_catalog.ENTRIES)
+    upcoming = {row[0] for row in integration_catalog.UPCOMING}
+    for connector in sorted(app_ids | lab_ids | upcoming):
+        if connector in app_ids:
+            entry = next(app for app in app_catalog.APPLICATIONS if app.id == connector)
+            items.append((connector, "Apps", "listing", entry.requirement or entry.capability,
+                          "Registro de producto; no acredita operaciones"))
+        if connector in lab_ids:
+            entry = integration_catalog.ENTRIES[connector]
+            for operation in integration_catalog.operations(entry):
+                items.append((connector, "Asignación Composer", operation["id"], entry.resource,
+                              f"{operation['type']}; asignación guardada como borrador"))
+        elif connector in upcoming:
+            items.append((connector, "Catálogo", "listing", "Sin asignación publicada", "Anunciado"))
+    for operation, (provider, label, target, scope) in google_lab.TOOLS.items():
+        status = "Consulta" if operation in google_lab.READS else "Revisión antes de ejecutar"
+        items.append((GOOGLE[provider], "Lab Google", operation, f"{target}: {label}",
+                      f"{status}; scope {scope}"))
+    for provider, operations in sorted(LEGACY_VOICE.items()):
+        for operation in operations:
+            status = "Consulta" if operation == "availability" else "Borrador para aprobación del propietario"
+            items.append((provider, "Voz /request", operation, "Conexión del workspace", status))
+    for operation in commerce_voice.TOOLS:
+        items.append(("commerce", "Voz comercial", operation, COMMERCE_TARGET[operation],
+                      "Por política comercial y receta; mutaciones en flujo de revisión"))
+    for provider in get_args(b2b_lab.Provider):
+        items.extend([
+            (provider.lower(), "Lab B2B", "read", "Inventario exacto del workspace", "Simulación/sandbox"),
+            (provider.lower(), "Lab B2B", "prepare", "Recibo de lectura del caso", "Borrador local"),
+        ])
+    items.append(("slack", "Lab B2B", "approve", "Canal del borrador", "Aprobación local sin publicar"))
+    for provider in get_args(crm_lab.Provider):
+        connector = provider.lower().replace(" ", "-")
+        items.append((connector, "Lab CRM", "read", "Referencia del caso y recurso configurado",
+                      "Fixture o lectura sandbox"))
+        for target, proposal in crm_lab.CHANGES[provider]:
+            items.append((connector, "Lab CRM", "prepare", target, proposal.rstrip(".") + "; borrador local"))
+    for provider in get_args(retail_lab.Provider):
+        connector = provider.lower()
+        items.append((connector, "Lab retail", "read", "Caso y cuenta de prueba",
+                      "Fixture o sandbox con inventario vinculado"))
+        items.append((connector, "Lab retail", "prepare", "Caso del recibo",
+                      retail_lab.PROPOSALS[provider] + " Borrador local"))
+    for operation, target, api, status in NOTION:
+        items.append(("notion", "Notion web/fixture", operation, target, f"{api}; {status}"))
+    items.extend((
+        ("google-calendar", "Voz en Preview", preview.TOOL, "Calendario vinculado, intervalo RFC3339",
+         "Solo lectura; permiso de disponibilidad"),
+        ("outlook-calendar", "Graph comercial", "list-calendars", "/me/calendars; id, name, canEdit",
+         "Lectura Calendars.ReadBasic; política piloto"),
+        ("onedrive", "Graph comercial", "list-items", "Cuenta, drive e item exactos; hasta 250 hijos",
+         "El código usa Files.ReadWrite; permiso mínimo de lectura por validar"),
+        ("onedrive", "Graph comercial", "create-file", "Carpeta y nombre exactos; conflicto falla",
+         "Trabajo comercial; Files.ReadWrite"),
+        ("excel", "Graph comercial", "list-tables-columns", "Cuenta de trabajo, drive y libro; tabla para columnas",
+         "El código usa Files.ReadWrite; libro personal excluido"),
+        ("excel", "Graph comercial", "create-lead-row", "Libro, tabla y columnas de seguimiento configuradas",
+         "Trabajo comercial con revisión; Files.ReadWrite"),
+        ("word", "Graph comercial", "generate-docx", "Plantilla fijada y campos permitidos; carpeta OneDrive",
+         "Generación local y guardado bajo piloto comercial"),
+        ("servicedesk", "Voz en Preview", "get_ticket_status", "Número y solicitante en portal vinculado",
+         "Consulta acotada; SDPOnDemand.requests.READ"),
+        ("servicedesk", "Voz en Preview", "create_ticket", "Título, resumen y prioridad permitida",
+         "Confirmación y conciliación; SDPOnDemand.requests.CREATE"),
+    ))
+    for connector, router in (
+        ("google-calendar", studio_calendar_fixture.router),
+        ("google-drive", studio_drive_fixture.router),
+        ("notion", studio_notion_fixture.router),
+        ("notion", studio_notion_mutations.router),
+        ("zendesk", studio_crm_note_fixture.router),
+        ("hubspot", studio_crm_note_fixture.router),
+        ("gmail", studio_gmail_draft_fixture.router),
+        ("slack", studio_slack_draft_fixture.router),
+    ):
+        for route in router.routes:
+            suffix = route.path.removeprefix(router.prefix)
+            target = connector
+            if suffix.startswith("/sheets"):
+                target = "google-sheets"
+            elif suffix == "/diffs":
+                target = "google-docs"
+            path = route.path.removeprefix("/api/v1/studio/fixtures").replace("{provider}", connector)
+            items.append((target, "Fixture Composer", f"{','.join(sorted(route.methods))} {path}",
+                          "Recurso sintético vinculado al espacio", "Solo fixture; flags OFF por defecto"))
+    items.append(("gmail", "Fixture Composer", "send", "Fuera del alcance del borrador",
+                  "Sin ruta ni transporte de envío en el fixture"))
+    items.append(("slack", "Fixture Composer", "publish", "Fuera del alcance del borrador",
+                  "Sin ruta ni transporte de publicación en el fixture"))
+    return sorted(items)
+
+
+GATES = {
+    "Apps": "Registro del producto",
+    "Catálogo": "Registro anunciado",
+    "Asignación Composer": "Recurso y recibo de verificación",
+    "Lab Google": "Configuración de lab, consentimiento y modo",
+    "Voz /request": "Credencial de herramienta, conexión y política del agente",
+    "Voz comercial": "MICROSOFT_COMMERCE_ENABLED y política de piloto",
+    "Graph comercial": "MICROSOFT_COMMERCE_ENABLED y política de piloto",
+    "Lab B2B": "STUDIO_B2B_LAB y aceptación",
+    "Lab CRM": "STUDIO_CRM_LAB y aceptación",
+    "Lab retail": "STUDIO_RETAIL_LAB y aceptación",
+    "Notion web/fixture": "Conexión/configuración web o flags de fixture",
+    "Voz en Preview": "Opcional por sesión y capacidad autorizada",
+}
+
+
+def gate(row):
+    connector, surface, operation, *_ = row
+    if surface == "Notion web/fixture" and operation in {"create-child", "update-title", "update-block"}:
+        return "STUDIO_NOTION_FIXTURE + STUDIO_NOTION_FIXTURE_WRITE y permiso"
+    if surface != "Fixture Composer":
+        return GATES[surface]
+    if connector == "notion":
+        if "/mutations/" in operation:
+            return "STUDIO_NOTION_FIXTURE + STUDIO_NOTION_FIXTURE_WRITE y permiso"
+        return "STUDIO_NOTION_FIXTURE"
+    if connector in {"zendesk", "hubspot"}:
+        flag = f"STUDIO_{connector.upper()}_FIXTURE"
+        if operation.endswith(("/review", "/confirm")):
+            return f"{flag} + {flag}_NOTE y permiso"
+        return f"{flag} y permiso del actor"
+    if connector == "gmail":
+        if operation == "send":
+            return "Capacidad ausente"
+        if operation.endswith("/confirm"):
+            return "STUDIO_GMAIL_DRAFT_FIXTURE + STUDIO_GMAIL_DRAFT_FIXTURE_SAVE y permiso de destinatario"
+        return "STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado"
+    if connector == "slack":
+        if operation == "publish":
+            return "Capacidad ausente"
+        if operation.endswith("/confirm"):
+            return "STUDIO_SLACK_DRAFT_FIXTURE + STUDIO_SLACK_DRAFT_FIXTURE_SAVE y permiso del canal"
+        return "STUDIO_SLACK_DRAFT_FIXTURE y actor autorizado"
+    if connector == "google-calendar":
+        return "STUDIO_CALENDAR_FIXTURE"
+    if "fixture-confirm" in operation or "fixture-receipts" in operation:
+        return "STUDIO_DRIVE_FIXTURE + STUDIO_DRIVE_FIXTURE_SHEET_CONFIRM"
+    return "STUDIO_DRIVE_FIXTURE"
+
+
+def evidence(row):
+    connector, surface, operation, *_ = row
+    if connector in {"zendesk", "hubspot"} and surface == "Fixture Composer":
+        if operation.endswith("/cancel"):
+            return "API PostgreSQL desechable; cancelación sin efecto"
+        return "API PostgreSQL; Composer Chromium"
+    if connector == "gmail" and surface == "Fixture Composer":
+        if operation == "send":
+            return "POST de prueba devuelve 404; no hay transporte"
+        return "API PostgreSQL y Composer Chromium"
+    if connector == "slack" and surface == "Fixture Composer":
+        if operation == "publish":
+            return "POST de prueba devuelve 404; el ejecutor legado rechaza el borrador"
+        if operation.endswith("/cancel"):
+            return "API PostgreSQL; cancelación sin efecto"
+        return "API PostgreSQL y Composer Chromium"
+    if connector != "notion":
+        return "Consultar suites y recibos del conector"
+    if surface == "Fixture Composer":
+        if operation.endswith("/copy/view"):
+            return "API PostgreSQL desechable"
+        return "API PostgreSQL y recorrido Chromium"
+    if surface == "Notion web/fixture":
+        if operation in {"create-child", "update-title", "update-block"}:
+            return "Copia PostgreSQL y recorrido Chromium; proveedor pendiente"
+        return "Contrato 2026-03-11 con HTTP ficticio; proveedor real pendiente"
+    return "Registro de la superficie"
+
+
+def markdown():
+    entries = rows()
+    counts = Counter(row[1] for row in entries)
+    breakdown = ", ".join(f"{surface} ({count})" for surface, count in sorted(counts.items()))
+    header = (
+        "# Inventario de operaciones por superficie\n\n"
+        "Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. "
+        "Cada fila representa un registro, un despacho o un hueco identificado. "
+        "Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. "
+        "La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.\n\n"
+        f"Entradas por superficie ({len(entries)} en total): {breakdown}.\n\n"
+        "## Inventario reproducible\n\n"
+        "| Conector | Superficie | Operación | Destino | Estado en el código | Puerta | Evidencia |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+    )
+    return header + "".join("| " + " | ".join(cell.replace("|", "\\|") for cell in (*row, gate(row), evidence(row))) + " |\n" for row in entries)
+
+
+if __name__ == "__main__":
+    print(markdown(), end="")

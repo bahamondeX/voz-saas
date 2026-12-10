@@ -11,6 +11,7 @@ import pytest
 import respx
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from platform_postgres import disposable_url, verify_cluster
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -40,9 +41,13 @@ def env(request, tmp_path):
     s.google_client_secret = "google-secret"
     s.elevenlabs_webhook_secret = "hook-secret"
     database = os.environ.get("TEST_VOZ_PLATFORM_DATABASE_URL")
+    expected_cluster = os.environ.get("TEST_VOZ_DISPOSABLE_PGDATA")
+    if os.environ.get("VOZ_REQUIRE_TEST_POSTGRES") == "1" and not (database and expected_cluster):
+        pytest.fail("PostgreSQL acceptance requires TEST_VOZ_PLATFORM_DATABASE_URL and TEST_VOZ_DISPOSABLE_PGDATA.")
     if database:
-        assert urlparse(database).path == "/voz_platform_test", "Use the disposable platform test database."
-        engine = create_engine(database)
+        engine = create_engine(disposable_url(database))
+        if expected_cluster:
+            verify_cluster(engine, expected_cluster)
         Base.metadata.drop_all(engine)
     elif getattr(request, "param", None) == "browser":
         # Concurrent HTTP and WebSocket sessions need independent connections.
