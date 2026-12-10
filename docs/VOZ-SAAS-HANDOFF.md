@@ -202,6 +202,21 @@ scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_st
 
 Pendientes de validación real: scopes y rol efectivos, concurrencia con `safe_update`, respuesta 429 y disparadores que puedan notificar en un tenant. Tampoco se verificó una escritura en el navegador móvil con el fixture encendido. La demo no usó credenciales, servicios externos ni datos reales. Twilio queda intacto. El próximo microcorte propuesto es [una nota de CRM ligada a un contacto HubSpot seleccionado](VOZ-HUBSPOT-NOTE-CONTRACT.md).
 
+## Cuarto tramo de escritura · HubSpot
+
+Base `31926ff`, implementación y pruebas en `c211419`. HubSpot y Zendesk comparten las rutas de revisión y recibo y el componente del Composer. Cada proveedor conserva sus permisos, datos, copias y recibos aislados. El [inventario](VOZ-CONNECTOR-INVENTORY.md) incorpora seis entradas para HubSpot con evidencia por operación. Las banderas de HubSpot y de su nota permanecen apagadas por defecto.
+
+El Composer filtra contactos ficticios por actor, workspace y portal antes de la búsqueda. Muestra alias, referencia y contexto, sin correo. Elección y confirmación son acciones separadas. La revisión muestra portal, contacto exacto, texto y fecha UTC. PostgreSQL vincula la nota a ese único contacto y guarda la asociación y el recibo en el mismo commit. El estado incierto permite consultar el recibo por GET sin reenviar. Al elegir de nuevo el contacto autorizado, el contador confirma el efecto de la copia.
+
+Pasaron **49 pruebas sobre PostgreSQL desechable**, incluidos dos recorridos Chromium a **390 y 1280 px**. Ambos confirmaron HubSpot con un solo POST tras perder el acuse y comprobaron una nota en el contacto seleccionado. También pasaron Zendesk móvil y escritorio con el fixture habilitado. Tras añadir la aserción de revisión competidora, se repitieron **8 pruebas focalizadas de HubSpot y Zendesk**. Cubren IDs iguales entre portales, permiso vencido, cambio de portal, cancelación, doble confirmación, revisión obsoleta, rollback y timeout. Pasaron Nuxt typecheck, generación acotada, cuatro pruebas de frontend y Ruff.
+
+```sh
+# Reusar las variables PostgreSQL y Chromium del primer tramo, con frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_hubspot_fixture.py tests/test_studio_zendesk_fixture.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+```
+
+Los recibos históricos de Zendesk conservan su formato y claves. Una selección o revisión Zendesk emitida antes de este cambio necesita volver a abrirse para incorporar la nueva vinculación al proveedor. El recibo del Composer conserva el ID durante la sesión del componente. La [prueba local](VOZ-HUBSPOT-NOTE-CONTRACT.md) no verifica OAuth, visibilidad real, cuentas de HubSpot, staging ni despliegue. Twilio quedó intacto. El siguiente corte recomendado es la revisión de un borrador Gmail solo en fixtures, documentada en el [roadmap](VOZ-SAAS-ROADMAP.md).
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
