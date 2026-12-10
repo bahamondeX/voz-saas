@@ -1,6 +1,6 @@
 # Voz Studio · hoja de ruta del piloto
 
-El resultado del primer recorrido es un borrador editable para un taller que quiere coordinar mantenimientos. La primera prueba usa el saludo de la revisión guardada y dos intervenciones de ejemplo, sin contactar a proveedores ni consumir saldo. La señal de valor es que el propietario puede llegar a esa prueba sin decidir de antemano qué aplicaciones necesita.
+El resultado del primer recorrido es un borrador editable para un taller que quiere coordinar mantenimientos. La primera prueba usa el saludo, la intención, las acciones permitidas y las reglas de derivación de la revisión guardada para elegir un guion fijo. El ensayo no contacta proveedores ni consume saldo. La señal de valor es que el propietario puede llegar a esa prueba sin decidir de antemano qué aplicaciones necesita.
 
 La estructura toma la descripción, las preguntas aclaratorias y el ciclo de revisión y prueba del [Composer público de Vapi](https://docs.vapi.ai/composer). Voz Studio conserva su ruta de trabajo, la propuesta SSE existente, las revisiones del espacio y el editor manual.
 
@@ -59,3 +59,7 @@ Cada operación requiere identidad, tenant, conexión y permiso de agente. La co
 - Las respuestas confirmadas del intake se recuperan desde otra sesión del propietario durante 24 horas con revisión y descarte. Las respuestas aún sin confirmar y la edición sin aplicar de una propuesta permanecen en la pestaña. Evaluar purga programada y recuperación de esas ediciones antes de ampliar el acceso.
 - La API del proveedor y el tenant pueden imponer políticas, cuotas, visibilidad y campos distintos. Mantener cambios de alcance bajo prueba y evitar presentar una conexión como prueba de que pasó una operación.
 - La revisión de salidas y permisos del piloto requiere evidencia de proveedor. Una pasada de navegador con fixtures acredita recorrido y guardas del producto. Para habilitar la beta se requiere medir latencia, gasto y margen con una cuenta de laboratorio autorizada y preparar reversión por conector y por agente.
+
+## Próxima ventana · primer corte documental
+
+Buscar y leer documentos de fixtures con autorización por archivo. Empezar por un índice con dos espacios y nombres homónimos. Filtrar por workspace, actor y archivos seleccionados antes de buscar. Devolver hasta tres candidatos y pedir selección cuando haya ambigüedad. Revalidar el archivo al abrirlo y probar revocación, cursor y separación de espacios. La entrega termina con una lectura autorizada y evidencia reproducible. La edición, renombrado, alcance OAuth real y escritura en un proveedor se revisan por separado.

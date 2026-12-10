@@ -39,7 +39,7 @@ El contrato de cita usa `/api/v1/studio/fixtures/calendar`. Está limitado al en
 "$PY_VOZ" -m pytest -q tests/test_studio.py tests/test_studio_onboarding.py tests/test_studio_calendar_fixture.py
 ```
 
-La recuperación se verificó con sesiones independientes de la cuenta ficticia y con aislamiento entre propietarios. El caso de cita cubre el contrato de confirmación y el efecto transaccional local. En ese corte seguían pendientes la validación con proveedor, el selector de calendario autorizado, la revisión en el panel y la conciliación frente a timeout. El primer ensayo de voz sigue siendo un guion de texto etiquetado.
+La recuperación se verificó con sesiones independientes de la cuenta ficticia y con aislamiento entre propietarios. El caso de cita cubre el contrato de confirmación y el efecto transaccional local. En ese corte seguían pendientes la validación con proveedor, el selector de calendario autorizado, la revisión en el panel y la conciliación frente a timeout. En ese corte el ensayo era un guion fijo de texto para el taller.
 
 ## Cierre de la ventana · citas en el panel
 
@@ -112,13 +112,22 @@ El identificador del evento nuevo deriva del espacio y la operación. El recibo 
 
 La receta Chromium de la sección anterior arma el recorrido completo de forma aislada. Para una integración futura quedan por decidir la evidencia que entregará el proveedor, la política de retención y conciliación, y su validación en una cuenta de pruebas autorizada. La implementación actual carece de transporte de escritura real. La integración de Twilio se conserva.
 
+## Ensayo determinista con dos borradores
+
+El commit `0ab55e0` usa el saludo de la revisión guardada y proyecta objetivo, tareas, permisos y derivación a un conjunto fijo de guiones. Evalúa el permiso vigente además de la configuración del agente antes de mencionar Calendar o una solicitud de cita. Una prohibición reconocida de agendar mantiene el recorrido de recepción. Las instrucciones privadas solo se usan para reconocer intenciones limitadas. Las respuestas son plantillas y la única frase del borrador que se reproduce es el saludo público. El ensayo no verifica ni predice cómo razonaría un modelo.
+
+- [Taller en escritorio](evidence/studio/window-1/ensayo-taller-1280.png). Disponibilidad de Calendar permitida en el borrador, con el alcance ficticio de solo lectura. El guion dice explícitamente que no consultó horarios. La urgencia termina en una derivación de ejemplo.
+- [Recepción en móvil](evidence/studio/window-1/ensayo-recepcion-390.png). Nuevo saludo guardado, consulta general y toma de mensaje. El guion omite Calendar y las reservas.
+- Pasaron 38 pruebas focalizadas en SQLite y 38 en PostgreSQL desechable, incluidas Calendar y ManageEngine. Verifican revisión obsoleta, sustitución del saludo, permiso expirado, determinismo, ausencia de secretos en la respuesta y cero solicitudes a proveedores durante el ensayo. Los dos recorridos de Chromium también pasaron. Para reproducirlos, usar el comando del navegador aislado de la sección de demo. La prueba de escritorio usa OAuth y Calendar ficticios.
+- Twilio sigue siendo el único proveedor de telefonía. El ensayo usa el backend local y no emite llamadas, no consume créditos y no genera efectos externos.
+
 ## Caso recorrido
 
 1. Alta ficticia desde Acceder y entrada a Agentes. Studio pide objetivo, tareas, reglas y escalamiento en turnos separados.
 2. El objetivo de agendar mantenimientos activa la recomendación de Calendar. La tarjeta del servidor explica la consulta de libre/ocupado del calendario principal. El teclado abre y cierra el modal y recupera el foco.
 3. Tras denegar, el usuario retoma sus respuestas. En móvil se omite. En escritorio se reintenta y se acepta un grant ficticio. El grant y el permiso de lectura para el agente se deciden por separado.
 4. El Composer prepara y recupera la propuesta de servidor. Antes de aplicar se puede corregir saludo e instrucciones. Una revisión obsoleta devuelve 409. Se descarta, se crea otra a partir de la revisión actual, se edita y se vuelve a cargar.
-5. El ensayo lee el saludo de la revisión guardada y muestra una conversación de ejemplo etiquetada. Usa un guion fijo para el taller y no evalúa el razonamiento de un modelo. La voz, una consulta real de disponibilidad y respuestas generadas permanecen fuera de esta evidencia.
+5. El ensayo lee el saludo y selecciona un guion de recepción o de citas con base en la intención, las acciones permitidas y la regla de derivación guardadas. La voz, una consulta real de disponibilidad y la generación libre permanecen fuera de esta evidencia.
 6. Uso muestra saldo leído del servidor, crédito promocional, consumo contabilizado y un estimado condicional. El catálogo abre una cotización con vigencia y alquiler separados. Se cerró sin adquirir un número.
 
 ## Matriz de evidencia
@@ -173,4 +182,4 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Siguiente prompt
 
-> Continúa en el worktree local de Voz Studio. Cierra la recuperación de operaciones inciertas entre sesiones y crea una vista de conciliación que solo lea evidencia del recibo. Después prepara la validación de Calendar en un entorno autorizado con recurso explícito, scopes separados y confirmación de campos. Conserva la matriz de regresión de ManageEngine. Para números, cotizaciones y pruebas de telefonía, usa la integración existente de Twilio con fixtures locales. Actualiza el handoff y la [hoja de ruta](VOZ-SAAS-ROADMAP.md).
+> Para la siguiente ventana, empieza en el worktree local con una búsqueda de documentos de solo lectura detrás de bandera y con fixtures. Prepara dos espacios y archivos con nombres idénticos, incluyendo un documento no autorizado y otro de otro tenant. Representa la selección por archivo que más adelante vendrá de Google Picker y limita la búsqueda a ese conjunto antes de buscar por texto o semántica. Devuelve hasta tres candidatos autorizados con título, tipo y contexto mínimo, pide elección ante homónimos y vuelve a verificar acceso en la lectura posterior. Verifica revocación, cursor de otra búsqueda, separación de espacios y contenido de documento tratado como datos. Usa títulos y contenido ficticios, sin scopes reales, búsqueda global ni escrituras. Actualiza la matriz y la receta reproducible antes de avanzar a edición revisable.
