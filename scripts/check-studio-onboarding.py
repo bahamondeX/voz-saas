@@ -49,6 +49,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
     release_socket.bind(("127.0.0.1", 0))
     origin = f"http://127.0.0.1:{release_socket.getsockname()[1]}"
     monkeypatch.setattr(settings(), "app_url", origin)
+    monkeypatch.setattr(settings(), "studio_calendar_fixture", width == 1280)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [release_socket]}, daemon=True)
@@ -218,6 +219,51 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
                 region.screenshot(path=Path(out) / f"ensayo-{width}.png")
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
+            lab = page.get_by_role("heading", name="Citas de laboratorio")
+            if width == 390:
+                expect(lab).to_have_count(0)
+                assert client.get("/api/v1/studio/fixtures/calendar/availability").status_code == 404
+            else:
+                expect(lab).to_be_visible()
+                picker = page.get_by_label("Inicio disponible")
+                picker.select_option(index=1)
+                page.get_by_label("Resumen de la cita de prueba").fill("Mantenimiento ficticio")
+                button("Revisar cita de prueba").click()
+                modal = page.get_by_role("dialog", name="Revisión de la cita de prueba")
+                cancellation = button("Cancelar revisión y corregir")
+                expect(cancellation).to_be_focused()
+                expect(modal.get_by_text("America/Lima", exact=True)).to_be_visible()
+                if out:
+                    modal.screenshot(path=Path(out) / "cita-revision.png")
+                page.keyboard.press("Escape")
+                expect(modal).not_to_be_visible()
+                expect(button("Revisar cita de prueba")).to_be_focused()
+                expect(page.get_by_text("Cita de prueba cancelada", exact=True)).to_be_visible()
+                assert len(client.get("/api/v1/studio/fixtures/calendar/availability").json()["slots"]) == 3
+
+                button("Revisar cita de prueba").click()
+                confirmations = []
+
+                def discard_confirm_response(route):
+                    response = route.fetch(max_retries=0)
+                    assert response.ok
+                    confirmations.append(route.request.url)
+                    route.abort("timedout")
+
+                page.route("**/studio/fixtures/calendar/proposals/*/confirm", discard_confirm_response)
+                button("Confirmar cita de prueba").evaluate("(button) => { button.click(); button.click(); }")
+                uncertain = page.get_by_text("Resultado incierto. Pendiente de conciliación.", exact=True)
+                expect(uncertain).to_be_visible()
+                expect(button("Confirmar cita de prueba")).not_to_be_visible()
+                if out:
+                    page.locator(".calendar-fixture").screenshot(path=Path(out) / "cita-incierta.png")
+                button("Consultar estado").click()
+                expect(page.get_by_text("Cita de prueba confirmada", exact=True)).to_be_visible()
+                expect(page.get_by_text("Recibo de prueba", exact=False)).to_be_visible()
+                assert len(confirmations) == 1
+                assert len(client.get("/api/v1/studio/fixtures/calendar/availability").json()["slots"]) == 2
+                if out:
+                    page.locator(".calendar-fixture").screenshot(path=Path(out) / "cita-conciliada.png")
             button("Uso").click()
             expect(page.get_by_text("Estimación de consumo no disponible para este espacio.")).to_be_visible()
             expect(page.get_by_text("Consumo telefónico registrado")).to_be_visible()
