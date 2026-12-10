@@ -1334,3 +1334,85 @@ def test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay(
             "message": {"subject": payload["title"], "body": {"contentType": "text", "content": payload["message"]},
                         "toRecipients": [{"emailAddress": {"address": payload["email"]}}]},
         }
+
+
+@pytest.mark.parametrize("invite", [False, True])
+def test_outlook_voice_meeting_needs_write_scope_and_separate_invite(env, invite):
+    from datetime import UTC, datetime, timedelta
+
+    from voz.db import Operation, ToolCredential
+    from voz.security import digest, seal
+
+    owner, foreign = account(), account("outside-outlook-meeting@example.com")
+    wid = activate(env)
+    with env() as db:
+        grant = Connection(workspace_id=wid, provider="microsoft", scopes="Calendars.ReadBasic",
+                           tokens=seal({"access_token": "calendar-fixture"}), expires=int(time.time()) + 1800)
+        db.add_all([
+            grant,
+            Operation(id=wid + ":published-tools", workspace_id=wid, kind="published-tools",
+                      status="done", data='["legacy:microsoft"]'),
+            ToolCredential(workspace_id=wid, token_hash=digest("outlook-meeting-fixture"),
+                           token=seal({"value": "outlook-meeting-fixture"})),
+        ])
+        db.commit()
+        grant_id = grant.id
+
+    def set_scope(scope):
+        with env() as db:
+            db.get(Connection, grant_id).scopes = scope
+            db.commit()
+
+    start = datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)
+    end = start + timedelta(minutes=30)
+    voice = f"/agent-tools/{wid}/request"
+    key = {"X-VOZ-Tool-Key": "outlook-meeting-fixture"}
+    payload = {"provider": "microsoft", "action": "meeting", "start": start.isoformat(), "end": end.isoformat(),
+               "email": "customer@example.com", "title": "Revisión de mantenimiento", "message": "Descripción exacta"}
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        busy = upstream.get("https://graph.microsoft.com/v1.0/me/calendar/calendarView").respond(json={"value": []})
+        created = upstream.post("https://graph.microsoft.com/v1.0/me/events").respond(201, json={"id": "fixture-event"})
+        if invite:
+            created.side_effect = httpx.ReadTimeout("Fixture acknowledgement lost")
+        assert owner.post(voice, json=payload, headers=key).status_code == 403
+        set_scope("Calendars.ReadWrite")
+        assert owner.post(voice, json={**payload, "calendarId": "another"}, headers=key).status_code == 422
+        review = owner.post(voice, json=payload, headers=key).json()
+        assert review["status"] == "approval" and not upstream.calls
+        base = f"/api/v1/actions/{review['id']}"
+        assert foreign.post(base + "/calendar-invitation", json={"invite": True}, headers=headers(foreign)).status_code == 404
+        execute = base + "/execute"
+        assert owner.post(execute, json={"confirm": True, "calendarInvite": True}, headers=headers(owner)).status_code == 409
+        assert not upstream.calls
+        decision = {"confirm": True, "calendarInvite": False}
+        if invite:
+            proof = owner.post(base + "/calendar-invitation", json={"invite": True}, headers=headers(owner))
+            assert proof.is_success
+            decision = {"confirm": True, "calendarInvitationProof": proof.json()["proof"]}
+            with env() as db:
+                connection = db.get(Connection, grant_id)
+                original = connection.tokens
+                connection.tokens = seal({"access_token": "different-calendar-fixture"})
+                db.commit()
+            assert owner.post(execute, json=decision, headers=headers(owner)).status_code == 409
+            with env() as db:
+                db.get(Connection, grant_id).tokens = original
+                db.commit()
+        set_scope("Calendars.Read")
+        assert owner.post(execute, json=decision, headers=headers(owner)).status_code == 403
+        assert not upstream.calls
+        set_scope("Calendars.ReadWrite")
+        assert owner.post(execute, json=decision, headers=headers(owner)).status_code == (502 if invite else 200)
+        assert foreign.get(base + "/status").status_code == 404
+        assert owner.get(base + "/mail-status").status_code == 404
+        assert owner.get(base + "/status").json()["status"] == ("uncertain" if invite else "accepted")
+        assert owner.post(execute, json=decision, headers=headers(owner)).status_code == (409 if invite else 200)
+        assert busy.call_count == created.call_count == 1
+        request = json.loads(created.calls.last.request.content)
+        assert request["subject"] == payload["title"] and request["body"]["content"] == payload["message"]
+        assert request["start"] == {"dateTime": start.replace(tzinfo=None).isoformat(), "timeZone": "UTC"}
+        if invite:
+            assert request["attendees"] == [{"emailAddress": {"address": payload["email"]}, "type": "required"}]
+        else:
+            assert "attendees" not in request

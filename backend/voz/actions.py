@@ -38,6 +38,7 @@ MICROSOFT_CALENDAR_READ = {
 }
 GOOGLE_CALENDAR_WRITE = {"https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events"}
 GOOGLE_GMAIL_SEND = {"https://www.googleapis.com/auth/gmail.send"}
+MICROSOFT_CALENDAR_WRITE = {"Calendars.ReadWrite", "https://graph.microsoft.com/Calendars.ReadWrite"}
 MICROSOFT_MAIL_SEND = {"Mail.Send", "https://graph.microsoft.com/Mail.Send"}
 HUBSPOT_CONTACT_WRITE = {"crm.objects.contacts.write"}
 
@@ -170,17 +171,17 @@ def calendar_target(action):
         return google_calendar_id(action.calendarId)
     if settings().restricted_calendar and action.action in ("availability", "meeting"):
         raise HTTPException(403, "El laboratorio solo permite el calendario Voz Lab.")
+    if action.provider == "microsoft" and action.action in ("availability", "meeting") and action.calendarId is not None:
+        raise HTTPException(422, "La solicitud usa el calendario principal de Microsoft.")
 
 
 def action_write_scope(provider):
-    return {"calendar": GOOGLE_CALENDAR_WRITE, "gmail": GOOGLE_GMAIL_SEND,
+    return {"calendar": GOOGLE_CALENDAR_WRITE, "gmail": GOOGLE_GMAIL_SEND, "microsoft": MICROSOFT_CALENDAR_WRITE,
             "hubspot": HUBSPOT_CONTACT_WRITE}.get(provider)
 
 
 async def availability(db, w, a):
     target = calendar_target(a)
-    if a.provider == "microsoft" and a.calendarId is not None:
-        raise HTTPException(422, "La consulta usa el calendario principal de Microsoft.")
     token = await connection_token(
         db, w.id, a.provider,
         any_scope=GOOGLE_CALENDAR_READ if a.provider == "calendar" else MICROSOFT_CALENDAR_READ,
@@ -371,9 +372,16 @@ class InvitationChoice(BaseModel):
 INVITATION_REVIEW_REQUIRED = "Para invitar, vuelve a abrir Ajustes y confirma la invitación en el formulario actualizado."
 
 
-def invitation_binding(op, user, target):
-    return {"purpose": "calendar-invitation-v1", "operation": op.id, "actor": user.id,
-            "workspace": op.workspace_id, "revision": digest(op.data), "calendar": target}
+def invitation_binding(db, op, user, action, target):
+    binding = {"purpose": "calendar-invitation-v1", "operation": op.id, "actor": user.id,
+               "workspace": op.workspace_id, "revision": digest(op.data), "calendar": target}
+    if action.provider == "microsoft":
+        connection = db.scalar(select(Connection).where(Connection.workspace_id == op.workspace_id,
+                               Connection.provider == "microsoft").execution_options(populate_existing=True))
+        if not connection or not connection.tokens:
+            raise HTTPException(403, "Vuelve a autorizar el calendario principal.")
+        binding.update(installation=connection.id, credential=digest(connection.tokens))
+    return binding
 
 
 @router.post("/api/v1/actions/{action_id}/calendar-invitation")
@@ -388,15 +396,15 @@ def calendar_invitation(action_id: str, body: InvitationChoice, user=Depends(cur
         action = Action.model_validate_json(op.data)
     except ValidationError:
         raise HTTPException(409, INVITATION_REVIEW_REQUIRED) from None
-    if action.action != "meeting" or action.provider != "calendar":
+    if action.action != "meeting" or action.provider not in {"calendar", "microsoft"}:
         raise HTTPException(409, INVITATION_REVIEW_REQUIRED)
-    target = google_calendar_id(action.calendarId)
+    target = calendar_target(action)
     expires = min(op.expires, int(time.time()) + 120)
-    return {"proof": seal({**invitation_binding(op, user, target), "expires": expires})}
+    return {"proof": seal({**invitation_binding(db, op, user, action, target), "expires": expires})}
 
 
-def invited(body, op, user, action, target, kind):
-    if action.provider != "calendar" or action.action != "meeting":
+def invited(db, body, op, user, action, target, kind):
+    if action.provider not in {"calendar", "microsoft"} or action.action != "meeting":
         return False
     proof = getattr(body, "calendarInvitationProof", None)
     if not proof and body.calendarInvite is not True:
@@ -405,7 +413,7 @@ def invited(body, op, user, action, target, kind):
         raise HTTPException(409, INVITATION_REVIEW_REQUIRED)
     try:
         data = unseal(proof)
-        binding = invitation_binding(op, user, target)
+        binding = invitation_binding(db, op, user, action, target)
         if all(data.get(key) == value for key, value in binding.items()) and data["expires"] > time.time():
             return True
     except (InvalidToken, AttributeError, KeyError, TypeError, ValueError):
@@ -434,7 +442,7 @@ def dispatch_status(action_id, user, db, *, mail_only=False):
     if not op or op.workspace_id != w.id or op.kind != "action":
         raise HTTPException(404, "Solicitud no encontrada.")
     action = json.loads(op.data).get("action")
-    if action not in ({"email"} if mail_only else {"email", "contact"}):
+    if action not in ({"email"} if mail_only else {"email", "contact", "meeting"}):
         raise HTTPException(404, "Solicitud no encontrada.")
     status = {"approval": "pending", "executing": "uncertain", "done": "accepted", "rejected": "cancelled"}
     return {"id": action_id, "status": status.get(op.status, "uncertain")}
@@ -474,7 +482,7 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
         raise HTTPException(403, "El destinatario de laboratorio debe estar confirmado.")
     target = calendar_target(a)
     revision_data = op.data
-    send_invitation = invited(body, op, user, a, target, kind)
+    send_invitation = invited(db, body, op, user, a, target, kind)
     if a.action == "email":
         require_mail_approval(db, body, op, user, a)
     legacy_dispatch = kind == "action" and a.action in {"email", "contact"}
@@ -504,6 +512,11 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
     if a.action == "meeting" and not (await availability(db, w, a))["available"]:
         raise HTTPException(409, "El horario ya está ocupado. No se creó la cita.")
     if a.action == "meeting":
+        if a.provider == "microsoft":
+            # A token refresh during availability can commit and release the first lock.
+            db.expire_all()
+            if token != await connection_token(db, w.id, a.provider, any_scope=required_scope):
+                raise HTTPException(409, "La conexión cambió. Revisa la solicitud.")
         # Serialize local admissions, even across distinct approval IDs. An uncertain
         # provider response retains the claim until the requested interval ends.
         db.scalar(select(Workspace.id).where(Workspace.id == w.id).with_for_update())
@@ -514,7 +527,7 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
         if overlap:
             raise HTTPException(409, "Ya hay una reserva confirmada o en revisión para ese horario.")
         if send_invitation:
-            invited(body, op, user, a, target, kind)
+            invited(db, body, op, user, a, target, kind)
         db.add(MeetingClaim(action_id=op.id, workspace_id=w.id, provider=a.provider, starts=starts, ends=ends))
     changed = db.execute(
         update(Operation)
@@ -563,7 +576,8 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
                         "dateTime": a.end.astimezone(UTC).replace(tzinfo=None).isoformat(),
                         "timeZone": "UTC",
                     },
-                    "attendees": [{"emailAddress": {"address": str(a.email)}, "type": "required"}],
+                    **({"attendees": [{"emailAddress": {"address": str(a.email)}, "type": "required"}]}
+                       if send_invitation else {}),
                 },
             )
         if not receipt.get("id") or receipt.get("status") == "cancelled" or receipt.get("isCancelled"):
