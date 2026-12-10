@@ -168,6 +168,7 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "studioSimulation": simulation,
         "calendarFixture": settings().calendar_fixture_enabled,
         "driveFixture": settings().drive_fixture_enabled,
+        "notionFixture": settings().notion_fixture_enabled,
         "crmLab": settings().studio_crm_lab and settings().acceptance_environment and not settings().secure,
         "retailLab": settings().studio_retail_lab and settings().acceptance_environment and not settings().secure,
         "b2bLab": settings().studio_b2b_lab and not settings().secure,

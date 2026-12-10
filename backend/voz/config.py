@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     acceptance_gmail_subject: str = ""
     studio_calendar_fixture: bool = False
     studio_drive_fixture: bool = False
+    studio_notion_fixture: bool = False
+    studio_notion_fixture_grants: str = "{}"
     studio_drive_fixture_draft_grants: str = "{}"
     studio_drive_fixture_sheet_grants: str = "{}"
     studio_drive_fixture_sheet_confirm: bool = False
@@ -112,6 +114,10 @@ class Settings(BaseSettings):
     mcp_issuer: str = ""
     mcp_jwks_url: str = ""
     mcp_audience: str = ""
+
+    @property
+    def notion_fixture_enabled(self):
+        return self.studio_notion_fixture and self.environment == "development" and not self.acceptance_environment
 
     @property
     def drive_fixture_enabled(self):

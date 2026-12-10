@@ -33,6 +33,7 @@ from . import (
     studio,
     studio_calendar_fixture,
     studio_drive_fixture,
+    studio_notion_fixture,
     welcome_phone,
     workspaces,
 )
@@ -79,6 +80,7 @@ app.include_router(workspaces.router)
 app.include_router(studio.router)
 app.include_router(studio_calendar_fixture.router)
 app.include_router(studio_drive_fixture.router)
+app.include_router(studio_notion_fixture.router)
 app.include_router(google_lab.router)
 app.include_router(b2b_lab.router)
 app.include_router(crm_lab.router)
