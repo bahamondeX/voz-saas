@@ -109,6 +109,10 @@ class Settings(BaseSettings):
     mcp_audience: str = ""
 
     @property
+    def calendar_fixture_enabled(self):
+        return self.studio_calendar_fixture and self.environment == "development" and not self.acceptance_environment
+
+    @property
     def restricted_calendar(self):
         # Acceptance always fails closed. A local fixture may also pin its own target.
         return self.acceptance_environment or bool(self.acceptance_calendar_id)
