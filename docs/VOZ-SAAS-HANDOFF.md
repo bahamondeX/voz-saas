@@ -840,3 +840,28 @@ Trabajo en `review/notion-connected-pagination` desde las 16:09 UTC en el Mac. L
 La matriz queda en 74/83 para Ajustes, 19/24 para voz (17 recorridos sintéticos) y 27/29 para Composer. Las cifras registran evidencia local. El transporte interceptado no acredita proveedor activo, entrega ni staging. El gate de release sigue siendo el navegador del par exacto en un entorno privado autorizado. El siguiente corte local de mayor valor es `commerce / voice / meeting_create`: separar el permiso de publicar la herramienta y el permiso de enviar invitaciones, probar el calendario exacto con una receta sintética y dejar la entrega real apagada.
 
 A las 16:37 UTC el inventario final aprobó siete casos en 0,84 s. También se ejecutaron 29 guardas y regresiones de Composer antes de los deltas Word/OneDrive y Meet. Las pruebas de la matriz se repitieron tras esos deltas. El árbol de esquema, dependencias y deploy no cambió frente a `b61dc84`; el ID de imagen y la huella Worker siguen registrados en el manifiesto.
+
+## Cierre de citas por voz y Ajustes desde 0071d61
+
+Se retomó el Mac a las 16:38 UTC en `review/notion-connected-pagination`. La conexión inicial figuró fuera de línea y se recuperó por ID exacto. El worktree original quedó intacto. El par congelado sigue siendo API ARM64 `b61dc84` con ID `sha256:ad2e3264b3b66887f291cb14440e63fc61effbfe70e82650e613005122c113ab` más Worker SHA-256 `faba7199b819099c904d2bc76a91d1b14f4e94a0f0068b506e1f8ce830c9a7b4`.
+
+- **Cita por voz comercial** (`36401a7`). El titular revisa calendario, zona, título, intervalo y destinatario. Dos comprobantes caducables permiten crear sin invitados o crear e invitar al destinatario exacto. Se vinculan a actor, conversación, agente, tenant, instalación, credencial, receta y acción. Los destinatarios preautorizados dejan de saltarse esa revisión en voz. La API y el worker revalidan el grant antes del efecto. Se registra un solo POST interceptado; el mismo evento debe confirmar ID, asunto, horario, destinatario elegido y correlación antes de pasar a completado. Ante acuse perdido o respuesta incompatible no se reintenta. El componente Vue pasó compilación de script y plantilla tras corregir la ubicación de un campo de tipo. No se reconstruyó ni se probó en navegador. [Evento de Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0)
+- **Ajustes** (`a257e53`). QuickBooks y Telegram condicionan el borrador local al objeto y permiso que verificaron la lectura. Gmail comprueba alcance efectivo, separa creación de borrador de consulta de estado y guarda un vínculo interno a la misma conexión. Un recibo viejo o una credencial rotada no autorizan consultar el borrador desde otra conexión. La lectura de hilo en Lab Google tiene su propia prueba de operación y recibo, separada de la verificación para asignación. Cambiar el mensaje seleccionado o revocar/vencer el permiso bloquea antes de solicitar contenido. Ninguna ruta de esta tanda envía. Permanecen abiertas las dos filas de WhatsApp: el ejemplo sintético y su borrador local no acreditan un recibo de entrega vinculado al proveedor.
+
+La tanda ampliada de regresión se interrumpió tras detectar el inicio de una medición de Cauce. Se interrumpió solo el proceso propio y se descartó ese resultado. El siguiente pase focalizado comprueba de nuevo la contención durante su ejecución. Ver [readiness, migración y rollback por artefacto](VOZ-LOCAL-DELTA-MANIFEST.md#recomendación-para-una-candidata-posterior-a-b61dc84).
+
+```sh
+scripts/check-studio-postgres.sh --tb=short tests/test_commerce.py \
+  -k 'postgres and (voice_booking_requires_exact_owner_review or voice_appointment_approves_exact_source or voice_actions_require_approval_and_call_scoped_status or voice_mail_requires_the_current_conversations_document)'
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_crm_lab.py::test_quickbooks_settings_binds_followup_to_exact_synthetic_invoice \
+  tests/test_crm_lab.py::test_telegram_settings_binds_local_notification_to_the_current_callback \
+  tests/test_google_lab.py::test_gmail_settings_draft_and_readback_share_exact_effective_mailbox \
+  tests/test_google_lab.py::test_only_read_created_gmail_draft tests/test_google_lab_gmail.py
+```
+
+La regresión focalizada de citas pasó 11 casos en 7,04 s, incluido cambio del tenant y descarte antes de la ejecución. Ajustes pasó 20 casos en 12,47 s. Los dos tramos se ejecutaron en el PostgreSQL 14.17 desechable local. El ensayo conjunto de la imagen congelada conserva su propia evidencia PostgreSQL 17.9.
+
+La regresión corta, con guardia durante la ejecución, pasó 14 casos en 12,49 s. Incluyó cotización desde voz (`d9d8c0d`): propuesta y adjuntos del caso exacto, destinatario visible al titular y descarte sin enviar correo. El inventario final pasó siete casos en 1,24 s. La cobertura local quedó en 81/83 para Ajustes, 21/24 para voz (19 sintéticas) y 27/29 para Composer. Las tres filas ausentes de voz son reagendar Calendar, crear subpágina Notion y añadir nota interna Zendesk. El resto pendiente depende del contrato de proveedor, staging y operación autorizada, no de repetir los ensayos locales.
+
+La revisión de cambios desde `b61dc84` encontró 54 archivos: 20 de backend, nueve de interfaz, 15 de pruebas, siete de documentación y tres guiones. No cambió el esquema, el lockfile, el Dockerfile ni deploy. Tampoco se ejecutaron llamadas, envío, rebuild, push, despliegue ni cambios de Twilio. La recomendación es promover más adelante un par único de seguridad y revisión, con pausa y rollback probados antes de abrir tráfico.

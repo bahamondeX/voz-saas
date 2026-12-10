@@ -48,3 +48,30 @@ El último `git diff` se usa para advertir cambios en dependencias, deploy o esq
 ### Próxima prueba local reversible
 
 Para `commerce / voice / meeting_create`, publicar en PostgreSQL una receta sintética con calendario fijado y sin preautorizaciones. Proponer dos veces la misma cita desde `/agent-tools/{workspace}/commercial/meeting_create` y comprobar una sola operación. Confirmar con `/api/v1/commerce/jobs/{id}/decision` como titular, verificar por contrato si el permiso de crear y el de invitar comparten o separan el mismo acto de aprobación, y comprobar que el transporte interceptado nunca recibe otro calendario ni otro destinatario. Probar retiro de permiso antes del worker y acuse perdido sin reenvío. Consultar el resultado desde `/agent-tools/{workspace}/commercial/status` con conversación exacta y denegar otra conversación. Mantener cualquier invitación real fuera del ensayo.
+
+## Recomendación para una candidata posterior a b61dc84
+
+El delta incluye tres tipos de cambio que requieren aceptación diferente:
+
+| Grupo | Qué cambia | Gate |
+| --- | --- | --- |
+| Backend y Worker de producto | Revalidación de grants, estado y recibos en Outlook, voz comercial y Ajustes; nuevas reglas de cita por voz y verificación posterior de Graph. | Pruebas de integración de la pareja del mismo SHA y worker consumidor controlado. Verificar que un trabajo con resultado incierto se consulte y que el titular no pueda producir un segundo efecto. |
+| Interfaz | La aprobación de citas por voz presenta calendario, intervalo, destinatario y dos decisiones separadas. Los cambios de frontend son fuentes locales; el Worker congelado carece de esa interfaz. | Probar el clic con la API emparejada. Un cliente anterior no puede emitir la prueba de revisión nueva; un proveedor de pruebas debe estar interceptado. |
+| Catálogo y evidencia | Los archivos de inventario/cobertura, fixtures y pruebas ejercitan límites; el adaptador Gmail de prueba queda fuera del contexto Docker. | Las pruebas no habilitan Gmail enviar ni Slack publicar en Composer. Mantener sus flags de laboratorio apagados en staging. |
+
+Recomiendo empaquetar una futura candidata de seguridad con las guardas de Outlook y voz, la UI de revisión del mismo SHA y las comprobaciones de alcance y acuse. Conservar como evidencia separada los cambios que solo corresponden a pruebas, documentación e inventario. Mantener cualquier ampliación de piloto de envío o publicación fuera del primer par promovido.
+
+**Migración y compatibilidad.** El delta reutiliza `operations` y `commerce_jobs`; no modifica esquema, Dockerfile, lockfile ni manifiestos de despliegue. Las aprobaciones de cita por voz anteriores carecen de la prueba nueva. Deben revisarse o descartarse sin convertirlas en autorización implícita. Los recibos Gmail anteriores sin vínculo de buzón conservan su estado histórico, pero no autorizan volver a consultar desde una conexión diferente.
+
+**Promoción y rollback.** Antes de ensayar recambio en el entorno privado, identificar arquitectura y digests de API y Worker/frontend anteriores y verificar la versión PostgreSQL. Suspender la admisión y el consumo de trabajos de calendario y correo comercial, identificar pendientes y separar resultados inciertos. Mantener esa pausa hasta que ambos artefactos nuevos se hayan verificado juntos. En una reversión, restaurar el par por digest y conservar la base y recibos; impedir que un worker anterior consuma aprobaciones nuevas. Ese worker ignora la elección sin invitados y podría volver a incluir al destinatario. Los resultados inciertos se conservan y se concilian por lectura antes de reabrir la admisión. Ensayar el drenaje, la recuperación y la visibilidad por titular con datos sintéticos. Continúan pendientes destino privado, clic exacto y digest restaurable. No se ejecutó ninguna parte de ese despliegue.
+
+### Evidencia del cierre de las 16:55 UTC
+
+| Cambio | Commit | Casos aprobados |
+| --- | --- | --- |
+| Cita de voz con revisión e invitación explícitas | `36401a7` | 11 en 7,04 s con las regresiones de voz. Cubre retiro del scope antes de escribir, cambio del tenant, acuse perdido y descarte. |
+| QuickBooks, Telegram y Gmail desde Ajustes | `a257e53` | 20 en 12,47 s. Son lecturas, borradores o verificaciones en laboratorio. |
+| Cotización de voz y guardas de entrega | `d9d8c0d` | 14 en 12,49 s. Documentos del caso exacto y cancelación antes de correo. |
+| Verificación de la matriz resultante | Delta hasta `d9d8c0d` | 7 en 1,24 s. Ajustes 81/83, voz 21/24, Composer 27/29. |
+
+El pase ampliado que coincidió con el inicio de una medición de Cauce se detuvo y se excluyó. El pase focalizado posterior tuvo guardia de disco y de medición durante su ejecución. El [handoff](VOZ-SAAS-HANDOFF.md) conserva los selectores, la plataforma y las diferencias de compatibilidad de los recibos.
