@@ -104,6 +104,16 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             expect(page.get_by_label("¿Qué quieres que resuelva tu agente?")).to_be_visible()
             for cookie in context.cookies():
                 client.cookies.set(cookie["name"], cookie["value"], path=cookie["path"])
+            if width == 390:
+                workspace = client.get("/api/v1/state").json()["workspaceId"]
+                page.evaluate("""workspace => sessionStorage.setItem('voz.studio.intake.' + workspace, JSON.stringify({
+                  answers: {goal: 'Agenda previa del taller.'}, index: 1, input: 'Texto aún sin confirmar.'
+                }))""", workspace)
+                page.reload()
+                expect(page.get_by_label("¿Qué debe hacer durante la llamada?")).to_have_value("Texto aún sin confirmar.")
+                expect(page.get_by_text("Agenda previa del taller.", exact=True)).to_be_visible()
+                button("Descartar recorrido guardado").click()
+                expect(page.get_by_label("¿Qué quieres que resuelva tu agente?")).to_be_visible()
             if width == 1280:
                 button("EN").click()
                 expect(page.get_by_label("What should your agent help with?")).to_be_visible()
@@ -139,6 +149,8 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
                         page.get_by_label(test_data[1][0]).fill("Edición obsoleta de la primera sesión.")
                         button("Continuar").click()
                         expect(button("Cargar avance guardado")).to_be_visible()
+                        if out:
+                            page.locator(".intake [role=alert]").screenshot(path=Path(out) / "conflicto-sesiones.png")
                         button("Cargar avance guardado").click()
                         expect(page.get_by_label(test_data[2][0])).to_be_visible()
                         button("Volver").click()

@@ -166,7 +166,7 @@ function resumeFromProvider(event: PageTransitionEvent) {
   }
 }
 onBeforeUnmount(() => window.removeEventListener('pageshow', resumeFromProvider));
-onMounted(() => {
+onMounted(async () => {
   window.addEventListener('pageshow', resumeFromProvider);
   const progress = props.initial?.progress;
   if (progress) {
@@ -175,7 +175,20 @@ onMounted(() => {
   }
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-    if (saved?.revision === revision.value) {
+    if (!progress && saved?.answers && Number.isInteger(saved.index) && saved.index >= 0 && saved.index <= questions.length) {
+      // Upgrade the tab's checkpoint from the previous local-only wizard once.
+      const legacy = {...answers, step: saved.index};
+      for (const {key} of questions) {
+        if (typeof saved.answers[key] === 'string') legacy[key] = saved.answers[key].trim().slice(0, 400);
+      }
+      if (questions.slice(0, legacy.step).every(({key}) => legacy[key]) &&
+          (!legacy.step || await persist(legacy))) {
+        for (const {key} of questions) answers[key] = legacy[key];
+        index.value = legacy.step;
+        if (typeof saved.input === 'string') input.value = saved.input.slice(0, 400);
+        saveProgress();
+      }
+    } else if (saved?.revision === revision.value) {
       if (typeof saved.input === 'string') input.value = saved.input.slice(0, 400);
       choice.value = ['skip', 'use'].includes(saved.choice) ? saved.choice : undefined;
       oauth.value = saved.oauth === 'pending' ? 'cancelled' : saved.oauth || '';
