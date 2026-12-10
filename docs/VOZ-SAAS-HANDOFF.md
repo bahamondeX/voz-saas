@@ -230,6 +230,20 @@ scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_st
 
 Las banderas siguen apagadas. El ID del recibo permanece durante la sesión del componente. La prueba no usó OAuth, Gmail API ni cuentas reales, y no incluyó staging. El [inventario](VOZ-CONNECTOR-INVENTORY.md) separa vista previa, guardado y envío ausente. El [checklist de release](VOZ-CONNECTOR-RELEASE.md) distingue los cambios de laboratorio revisables con flags apagados de los gates con cuentas de prueba. El [contrato](VOZ-GMAIL-DRAFT-CONTRACT.md) deja como siguiente corte un borrador Slack local para un canal elegido. Twilio permanece intacto.
 
+## Sexto tramo de escritura · Slack
+
+Base `c5b8005`, implementación y navegador en `9bf87fe`. El [contrato Slack](VOZ-SLACK-DRAFT-CONTRACT.md) describe elección por ID exacto, permisos separados para consultar y guardar, pertenencia al canal y texto literal. El panel muestra nombre, ID, equipo, visibilidad y texto antes de confirmar. La confirmación revalida revisión y permisos. La copia y el recibo se guardan juntos en PostgreSQL; la reconciliación solo consulta GET.
+
+Pasaron **57 pruebas con PostgreSQL desechable**, incluidos dos recorridos Chromium a 390 y 1280 px. Escritorio eligió un canal privado y recuperó el recibo después de perder el acuse con un solo POST. Móvil probó vista previa sin permiso de guardado. La API cubrió menciones, pertenencia, canales ajenos con IDs repetidos, revisión obsoleta, revocación, cancelación, concurrencia y rollback. La API devuelve 404 al intentar publicar, alterar canales o ejecutar el borrador con el flujo legado. No hubo tráfico Slack. Pasaron Nuxt typecheck, generación acotada, cuatro pruebas de frontend y Ruff.
+
+```sh
+# Reusar las variables PostgreSQL y Chromium del primer tramo con frontend/.output/public generado.
+scripts/check-studio-postgres.sh tests/test_connector_inventory.py tests/test_studio_slack_draft_fixture.py tests/test_studio_gmail_draft_fixture.py tests/test_studio_hubspot_fixture.py tests/test_studio_zendesk_fixture.py tests/test_studio_notion_fixture.py tests/test_studio_notion_mutations.py tests/test_studio_calendar_fixture.py tests/test_servicedesk.py ../scripts/check-studio-onboarding.py
+scripts/check-studio-postgres.sh tests/test_connector_release_guards.py tests/test_connector_inventory.py tests/test_studio_slack_draft_fixture.py
+```
+
+La evaluación de release se separó del código. Hubo **14 pruebas PostgreSQL** de banderas, inventario y Slack. Incluyen valores por defecto y rutas inactivas con banderas forzadas en configuración de staging, producción y aceptación. La [evaluación local](VOZ-RELEASE-READINESS-LOCAL.md) compara el corte de código con `origin/main` registrado en `becbf43`. GitHub exigió autenticación en la consulta anónima del HEAD remoto. Quedan pendientes la punta remota viva, versión desplegada y smoke con cuentas de prueba en staging. Twilio no se modificó.
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
