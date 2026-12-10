@@ -745,3 +745,22 @@ scripts/check-studio-postgres.sh --tb=short \
 ```
 
 El primer comando pasó 6 casos en 9,01 s. El segundo pasó 65 regresiones en 13,88 s. Se usaron puertos efímeros de loopback para la prueba y el runner cerró su PostgreSQL. Ni la imagen `b61dc84` ni el Worker candidato cambiaron. El ensayo cubre el delta local y queda pendiente el clic contra el par exacto de la candidata publicada. Para el siguiente gate, usar el [runbook de release privado](VOZ-RELEASE-READINESS-LOCAL.md#qa-mínimo-para-el-destino-privado) con arquitectura confirmada, identidad sintética autorizada y artefactos de reversión identificados. Twilio sigue siendo el único proveedor de telefonía.
+
+## Notas, filas y revisión de un adjunto de voz
+
+Corte desde `f1ba3ae` en `review/notion-connected-pagination`. El inventario suma cuatro filas de Ajustes y una de voz sin mover denominadores. Ajustes 54/83, voz 15/24 con 13 recorridos sintéticos y Composer 27/29 con evidencia PostgreSQL.
+
+- **Docs y Sheets en Ajustes**. Las rutas existentes anexan una nota al documento fijado o una fila de tres celdas de texto en la pestaña numérica fijada. La prueba intercepta todo HTTP y exige contenido exacto, confirmación positiva, `drive.file` y el mismo workspace y destino vigentes. Un acuse incompleto queda en revisión e impide repetir la escritura. No hubo escritura en Google ni cambio del contrato de producción.
+- **Notion en Ajustes**. Se comprobaron las dos propuestas registradas, nota de seguimiento y cambio de estado. Se devuelven juntas en un borrador local, pendiente y ligado a la página verificada. Cambiar la página, revocar el grant u operar desde otro workspace invalida la preparación. Las únicas llamadas interceptadas son GET sobre la página y sus bloques directos.
+- **Correo comercial desde voz**. Un intento de usar la cotización de otra conversación se rechaza en el servidor. La revisión del titular comprueba también que el documento de origen conserve conversación, agente y workspace. El recorrido sintético usa una cotización de la propia conversación, verifica destino, texto y huella del adjunto, rechaza una modificación posterior, acepta la revisión fresca una vez y cancela antes de ejecutar. La misma conversación consulta el recibo cancelado. No hubo audio, llamadas ni tráfico Graph. El alcance del correo desde el panel se conserva.
+
+```sh
+# PostgreSQL desechable, TEST_COMMERCE_DATABASE_URL igual a la URL de prueba.
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_google_lab.py tests/test_crm_lab.py tests/test_connector_inventory.py \
+  'tests/test_commerce.py::test_durable_quote_approval_isolation_and_uncertain_send[postgres]' \
+  'tests/test_commerce.py::test_voice_actions_require_approval_and_call_scoped_status[postgres]' \
+  'tests/test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review[postgres]'
+```
+
+La prueba focalizada pasó 12 casos en 4,36 s y la regresión pasó 110 en 25,00 s. En el primer intento, el validador de correo rechazó la dirección sintética con dominio `.test` y el selector comercial incluyó variantes SQLite por omisión. Se corrigió la dirección y se repitió con selectores `[postgres]` explícitos. La evidencia publicada cuenta solo PostgreSQL. La imagen y el Worker congelados de `b61dc84` siguen intactos. No se verificó staging ni producción. El siguiente gate de release sigue siendo el clic con el par exacto en un destino privado autorizado, con arquitectura y rollback verificados. Como corte local independiente, empezar por correo o citas de Outlook en voz con una receta sintética y revisión de permisos por operación.

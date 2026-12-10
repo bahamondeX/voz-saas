@@ -275,6 +275,12 @@ def evidence(row):
         return "PostgreSQL y HTTP interceptado; recurso fijado, grant vigente, borrador local"
     if surface == "Lab CRM" and connector in {"asana", "linear"} and operation in {"read", "prepare"}:
         return "PostgreSQL y HTTP interceptado; identidad exacta, scope de lectura y borrador local"
+    if (connector, surface, operation) == ("notion", "Lab CRM", "prepare"):
+        return "PostgreSQL y HTTP interceptado; borradores locales, página vigente, denegación al revocar"
+    if (connector, surface, operation) == ("commerce", "Voz comercial", "mail"):
+        return "PostgreSQL y voz sintética; adjunto de la misma conversación, revisión del titular, sin envío"
+    if surface == "Lab Google" and operation in {"note", "row"}:
+        return "PostgreSQL y HTTP interceptado; revisión exacta y acuse ambiguo sin replay"
     if (connector, surface, operation) == ("notion", "Lab CRM", "read"):
         return "PostgreSQL; HTTP 2026-03-11 interceptado, hasta cuatro lotes directos y cita ligada al grant"
     if surface == "Graph comercial" and operation in {"list-items", "list-tables-columns"}:

@@ -5,8 +5,8 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 50 | 50 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 14 | 14 | 0 | 12 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 54 | 54 | 4 | 0 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 15 | 15 | 0 | 13 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -40,7 +40,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | commerce | voice | contact_create | registered | contract · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, postgres · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, synthetic-voice · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked | Voz comercial · contact_create |
 | commerce | voice | contact_find | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · contact_find |
 | commerce | voice | lead | registered | contract · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, postgres · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked, synthetic-voice · test_commerce.py::test_voice_crm_proposals_cancel_even_after_publication_revoked | Voz comercial · lead |
-| commerce | voice | mail | registered |  | Voz comercial · mail |
+| commerce | voice | mail | registered | contract · test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review, postgres · test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review, synthetic-voice · test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review | Voz comercial · mail |
 | commerce | voice | meeting_cancel | registered |  | Voz comercial · meeting_cancel |
 | commerce | voice | meeting_create | registered |  | Voz comercial · meeting_create |
 | commerce | voice | meeting_update | registered |  | Voz comercial · meeting_update |
@@ -88,7 +88,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-calendar | voice | reschedule-event | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
 | google-docs | composer | replace-line | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · replace-line; Fixture Composer · GET /drive/file-writes/reviews/{operation}; Fixture Composer · POST /drive/diffs; Fixture Composer · POST /drive/file-writes/confirm; Fixture Composer · POST /drive/file-writes/reviews |
 | google-docs | composer-assignment | read | assignment |  | Asignación Composer · read |
-| google-docs | configuration | note | lab |  | Lab Google · note |
+| google-docs | configuration | note | lab | contract · test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays, postgres · test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays | Lab Google · note |
 | google-docs | configuration | read-doc | lab | contract · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant, postgres · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant | Lab Google · read-doc |
 | google-drive | composer | read | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /drive/read |
 | google-drive | composer | rename-file | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · rename-file; Fixture Composer · GET /drive/file-writes/reviews/{operation}; Fixture Composer · POST /drive/file-writes/confirm; Fixture Composer · POST /drive/file-writes/reviews |
@@ -104,7 +104,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-sheets | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | google-sheets | composer-assignment | read | assignment |  | Asignación Composer · read |
 | google-sheets | configuration | read-row | lab | contract · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant, postgres · test_google_lab.py::test_settings_google_selected_read_requires_current_pin_and_grant | Lab Google · read-row |
-| google-sheets | configuration | row | lab |  | Lab Google · row |
+| google-sheets | configuration | row | lab | contract · test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays, postgres · test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays | Lab Google · row |
 | google-slides | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | google-slides | configuration | slide | lab |  | Lab Google · slide |
 | google-tasks | composer-assignment | read | assignment |  | Asignación Composer · read |
@@ -138,8 +138,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | notion | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | notion | composer-assignment | read | assignment |  | Asignación Composer · read |
 | notion | configuration | append-note | registered | contract · test_notion_pinned_contract.py, postgres · test_notion_pinned_contract.py | Notion web/fixture · append-note |
-| notion | configuration | prepare · Página seleccionada · Añadir una nota de llamada sobre la revisión de inventario | lab |  | Lab CRM · prepare |
-| notion | configuration | prepare · Registro del caso · Proponer la actualización del estado a seguimiento pendiente | lab |  | Lab CRM · prepare |
+| notion | configuration | prepare · Página seleccionada · Añadir una nota de llamada sobre la revisión de inventario | lab | contract · test_crm_lab.py::test_notion_paged_context_is_cited_only_after_review_of_same_grant, postgres · test_crm_lab.py::test_notion_paged_context_is_cited_only_after_review_of_same_grant | Lab CRM · prepare |
+| notion | configuration | prepare · Registro del caso · Proponer la actualización del estado a seguimiento pendiente | lab | contract · test_crm_lab.py::test_notion_paged_context_is_cited_only_after_review_of_same_grant, postgres · test_crm_lab.py::test_notion_paged_context_is_cited_only_after_review_of_same_grant | Lab CRM · prepare |
 | notion | configuration | read | registered | contract · test_notion_pinned_contract.py y test_crm_lab.py (lectura B2B paginada y cita), postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Lab CRM · read; Notion web/fixture · read |
 | notion | configuration | search | registered | contract · test_notion_pinned_contract.py, postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Notion web/fixture · search |
 | notion | voice | create-child | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |

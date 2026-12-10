@@ -149,6 +149,15 @@ def witness(key, state):
     if key == ("hubspot", "voice", "contact"):
         source = "test_platform.py::test_hubspot_voice_contact_is_only_owner_review_proposal"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
+    if key[:2] == ("notion", "configuration") and operation.startswith("prepare · "):
+        source = "test_crm_lab.py::test_notion_paged_context_is_cited_only_after_review_of_same_grant"
+        found.update(contract=source, postgres=source)
+    if key == ("commerce", "voice", "mail"):
+        source = "test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
+    if key in {("google-docs", "configuration", "note"), ("google-sheets", "configuration", "row")}:
+        source = "test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays"
+        found.update(contract=source, postgres=source)
     if key == ("notion", "configuration", "append-note"):
         found.update(contract="test_notion_pinned_contract.py", postgres="test_notion_pinned_contract.py")
     if key[:2] == ("notion", "configuration") and operation in {"search", "read"}:

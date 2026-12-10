@@ -323,6 +323,18 @@ def test_notion_paged_context_is_cited_only_after_review_of_same_grant(env, scen
             assert "outside.invalid" not in response["outcome"]
             draft = prepare(owner, response["id"]).json()
             assert draft["read_outcome"] == response["outcome"] and not draft["executed"]
+            assert draft["changes"] == [
+                {"target": "Página seleccionada", "proposal": "Añadir una nota de llamada sobre la revisión de inventario."},
+                {"target": "Registro del caso", "proposal": "Proponer la actualización del estado a seguimiento pendiente."},
+            ]
+            assert draft["status"] == "pending_approval" and not draft["sent"]
+            calls = len(mock.calls)
+            assert prepare(owner, response["id"]).json() == draft
+            revised = json.loads(settings().acceptance_crm_json.get_secret_value())
+            revised["notion"]["page"] = str(UUID(int=19))
+            settings().acceptance_crm_json = SecretStr(json.dumps(revised))
+            assert prepare(owner, response["id"]).status_code == 409
+            assert len(mock.calls) == calls
             assert prepare(foreign, response["id"]).status_code == 409
             settings().acceptance_crm_json = SecretStr(json.dumps({"workspace": workspace, "reference": REF}))
             assert prepare(owner, response["id"]).status_code == 409

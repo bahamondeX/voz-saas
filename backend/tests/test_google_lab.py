@@ -816,3 +816,63 @@ def test_settings_tasks_uses_exact_list_and_minimal_result(lab, env, monkeypatch
         assert all(value not in response.text for value in ("private task", "private notes", "otra-tarea"))
         assert run(owner, proposal).json() == response.json()
         assert tasks.call_count == 1 and tasks.calls.last.request.method == "GET"
+
+
+@pytest.mark.parametrize("tool", ["note", "row"])
+@pytest.mark.parametrize("receipt_reply", ["complete", "ambiguous"])
+def test_settings_google_append_requires_exact_review_and_never_replays(lab, env, monkeypatch, tool, receipt_reply):
+    client, state = lab
+    other = account("outside-append@example.com")
+    draft = state["draft"]
+    if tool == "note":
+        target, pin, replacement = "doc", "acceptance_google_doc", "another-doc"
+        endpoint = "https://docs.googleapis.com/v1/documents/doc:batchUpdate"
+        expected = {"insertText": {"endOfSegmentLocation": {}, "text": (
+            f"\n{draft['name']} solicitó {draft['service']}. Referencia {draft['case']}."
+        )}}
+    else:
+        target, pin, replacement = "sheet", "acceptance_google_sheet_tab", 124
+        endpoint = "https://sheets.googleapis.com/v4/spreadsheets/sheet:batchUpdate"
+        expected = {"appendCells": {"sheetId": 123, "fields": "userEnteredValue", "rows": [
+            {"values": [{"userEnteredValue": {"stringValue": draft[key]}} for key in ("case", "name", "service")]}
+        ]}}
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        files(upstream)
+        write = upstream.post(endpoint).respond(json={"replies": [{}] if receipt_reply == "complete" else []})
+        assert review(client, state, tool, target="another-file").status_code == 403
+        proposal = review(client, state, tool).json()
+        assert proposal["target"] == target and proposal["status"] == "pending"
+        assert run(other, proposal).status_code == 404
+        execute = BASE + "/" + proposal["id"] + "/execute"
+        assert client.post(execute, headers=headers(client), json={"confirm": False}).status_code == 422
+        with monkeypatch.context() as changed:
+            changed.setattr(settings(), pin, replacement)
+            assert run(client, proposal).status_code == 409
+        with env() as db:
+            grant = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            original_scopes = grant.scopes
+            grant.scopes = PREFIX + "calendar.freebusy"
+            db.commit()
+        assert run(client, proposal).status_code == 403
+        assert not upstream.calls
+        with env() as db:
+            db.scalar(select(Connection).where(Connection.provider == "calendar")).scopes = original_scopes
+            row = db.get(Operation, proposal["id"])
+            expires = row.expires
+            row.expires = 1
+            db.commit()
+        assert run(client, proposal).status_code == 409 and not upstream.calls
+        with env() as db:
+            db.get(Operation, proposal["id"]).expires = expires
+            db.commit()
+
+        confirmed = run(client, proposal)
+        assert json.loads(write.calls.last.request.content) == {"requests": [expected]}
+        if receipt_reply == "complete":
+            assert confirmed.json()["result"] == proposal["change"] + " · " + target
+            assert run(client, proposal).json() == confirmed.json()
+        else:
+            assert confirmed.status_code == run(client, proposal).status_code == 409
+            assert review(client, state, tool).json()["status"] == "review"
+        assert write.call_count == 1
