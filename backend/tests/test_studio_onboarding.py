@@ -129,3 +129,25 @@ def test_guided_calendar_oauth_denial_retry_and_tenant_binding(env):
     assert a.post(path, headers=headers(a), json={
         "action": "apply", "changes": {"calendarRead": True},
     }).status_code == 422
+
+
+def test_usage_estimate_uses_configured_tariff_without_wallet_entries(env, monkeypatch):
+    from voz.config import settings
+
+    client = account()
+    endpoint = "/api/v1/state"
+    assert client.get(endpoint).json()["rates"]["estimate"] is None
+    monkeypatch.setattr(settings(), "usage_billing_enabled", True)
+    monkeypatch.setattr(settings(), "telephony_usd_per_minute", "0.01")
+    monkeypatch.setattr(settings(), "agent_base_usd_per_minute", "0.01")
+    monkeypatch.setattr(settings(), "usage_markup_percent", 0)
+    state = client.get(endpoint).json()
+    rates = state["rates"]
+    estimate = rates["estimate"]
+    assert rates["minutePen"] == "0.0800"
+    assert (estimate["direction"], estimate["region"]) == ("inbound", "US")
+    assert estimate["minutes"] == [150, 300]
+    assert estimate["amountCents"] == [1200, 2400]
+    assert state["balancePenCents"] == 0
+    with env() as db:
+        assert db.scalars(select(WalletEntry)).all() == []

@@ -52,6 +52,10 @@ def rates():
     }
 
 
+def retail_charge_units(rate, seconds):
+    return int((Decimal(seconds) / 60 * Decimal(rate) * 100).to_integral_value(rounding=ROUND_CEILING))
+
+
 async def charge_call(db, workspace_id, data):
     s = settings()
     metadata = data.get("metadata", {})
@@ -104,7 +108,7 @@ async def charge_call(db, workspace_id, data):
     seconds = min(seconds, max(0, int(twilio_call.get("duration") or 0)))
     tariff = db.get(NumberTariff, number.sid)
     rate = tariff.minute_usd if tariff else rates()["minuteUsd"]
-    amount = int((Decimal(seconds) / 60 * Decimal(rate) * 100).to_integral_value(rounding=ROUND_CEILING))
+    amount = retail_charge_units(rate, seconds)
     try:
         # Savepoint makes a duplicate webhook safe without losing other changes in its transaction.
         with db.begin_nested():
