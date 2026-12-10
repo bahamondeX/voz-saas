@@ -1,7 +1,9 @@
 # ruff: noqa: F811
+import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
 import respx
 from sqlalchemy import select
 from test_platform import account, env, headers  # noqa: F401
@@ -12,6 +14,16 @@ from voz.db import Operation, WalletEntry
 from voz.studio_calendar_fixture import EVENT, PREFIX
 
 
+def grant(*, read=True, create=True, fields=None, revision="v1"):
+    return {"revision": revision, "availability": read, "create": create,
+            "fields": sorted(fixture.WRITE_FIELDS) if fields is None else fields}
+
+
+def policies(monkeypatch, *entries):
+    rules = {client.get("/api/v1/state").json()["workspaceId"]: calendars for client, calendars in entries}
+    monkeypatch.setattr(settings(), "studio_calendar_fixture_grants", json.dumps(rules))
+
+
 def test_fixture_only_review_confirmation_and_retry(env, monkeypatch):
     a, b = account(), account("other@example.com")
     path = PREFIX + "/availability"
@@ -20,6 +32,7 @@ def test_fixture_only_review_confirmation_and_retry(env, monkeypatch):
     monkeypatch.setattr(settings(), "environment", "production")
     assert a.get(path).status_code == 404
     monkeypatch.setattr(settings(), "environment", "development")
+    policies(monkeypatch, (a, {fixture.RESOURCE: grant()}), (b, {fixture.RESOURCE: grant()}))
     available = a.get(path).json()
     assert available["fixture"] and len(available["slots"]) == 3
     payload = {
@@ -89,6 +102,7 @@ def test_fixture_only_review_confirmation_and_retry(env, monkeypatch):
 def test_cancelled_and_ambiguous_results_never_resend(env, monkeypatch):
     client = account()
     monkeypatch.setattr(settings(), "studio_calendar_fixture", True)
+    policies(monkeypatch, (client, {fixture.RESOURCE: grant()}))
     auth = headers(client)
     availability = client.get(PREFIX + "/availability").json()
     calls = []
@@ -117,6 +131,7 @@ def test_cancelled_and_ambiguous_results_never_resend(env, monkeypatch):
     assert client.post(cancelled + "/confirm", headers=auth, json=body).status_code == 409
     assert availability["slots"][0] in client.get(PREFIX + "/availability").json()["slots"]
 
+    observed = []
     for slot, summary, outcome in [(1, "Sin recibo", "uncertain"), (2, "Con recibo", "done")]:
         path, body = proposal(slot, summary)
         assert client.post(path + "/confirm", headers=auth, json=body).status_code == 503
@@ -129,8 +144,128 @@ def test_cancelled_and_ambiguous_results_never_resend(env, monkeypatch):
         assert client.post(path + "/confirm", headers=auth, json=body).status_code == 409
         assert client.post(path + "/cancel", headers=auth, json={}).status_code == 409
         assert client.get(path).json() == result
+        observed.append((path, body, result))
+    policies(monkeypatch, (client, {}))
+    for path, body, result in observed:
+        assert client.get(path).json() == result
+        assert client.post(path + "/confirm", headers=auth, json=body).status_code == 409
     assert len(calls) == 2
+    policies(monkeypatch, (client, {fixture.RESOURCE: grant()}))
     assert client.get(PREFIX + "/availability").json()["slots"] == availability["slots"][:1]
     with env() as db:
         assert len(db.scalars(select(Operation).where(Operation.kind == EVENT, Operation.status == "done")).all()) == 1
         assert db.scalars(select(WalletEntry)).all() == []
+
+
+def test_resource_and_field_grants_are_separate_and_revocable(env, monkeypatch):
+    a, b = account(), account("other@example.com")
+    primary, overflow = fixture.RESOURCE, "calendar-overflow"
+    monkeypatch.setattr(settings(), "studio_calendar_fixture", True)
+    assert a.get(PREFIX + "/calendars").json() == {"calendars": []}
+    assert a.get(PREFIX + "/availability").status_code == 403
+    policies(monkeypatch, (a, {primary: grant(create=False), overflow: grant(read=False)}),
+             (b, {overflow: grant()}))
+    path = PREFIX + "/availability"
+    slot = a.get(path, params={"resource": primary}).json()["slots"][0]
+    assert a.get(path, params={"resource": overflow}).status_code == 403
+    assert b.get(path, params={"resource": primary}).status_code == 403
+    assert a.get(path, params={"resource": "not-in-catalog"}).status_code == 422
+    assert [item["id"] for item in b.get(PREFIX + "/calendars").json()["calendars"]] == [overflow]
+
+    def propose(client, resource, **extra):
+        return client.post(PREFIX + "/proposals", headers=headers(client), json={
+            "resource": resource, "summary": "Cita ficticia", "start": slot,
+            "timezone": "America/Lima", "baseVersion": 0, **extra,
+        })
+
+    assert propose(a, primary).headers["X-VOZ-Calendar-Code"] == "create_denied"
+    assert propose(b, primary).status_code == 403
+    assert propose(a, overflow, attendees=["fixture@example.test"]).status_code == 422
+    old = propose(a, overflow).json()  # Create alone grants no availability.
+    url = PREFIX + f"/proposals/{old['id']}/confirm"
+    policies(monkeypatch, (a, {overflow: grant(fields=["start", "end", "timezone"], revision="v2")}),
+             (b, {overflow: grant()}))
+    assert a.post(url, headers=headers(a), json={"digest": old["digest"]}).headers["X-VOZ-Calendar-Code"] == "create_revoked"
+    assert a.get(url.removesuffix("/confirm")).json()["status"] == "revoked"
+    policies(monkeypatch, (a, {primary: grant(), overflow: grant(revision="v3")}), (b, {overflow: grant()}))
+    assert a.post(url, headers=headers(a), json={"digest": old["digest"]}).status_code == 403
+    confirmed = []
+    for client, resource in [(a, primary), (a, overflow), (b, overflow)]:
+        review = propose(client, resource).json()
+        confirm_url = PREFIX + f"/proposals/{review['id']}/confirm"
+        accepted = client.post(confirm_url, headers=headers(client), json={"digest": review["digest"]})
+        assert accepted.is_success
+        assert client.post(confirm_url, headers=headers(client), json={
+            "digest": review["digest"], "summary": "Intento de modificar la cita",
+        }).status_code == 422
+        assert client.post(confirm_url, headers=headers(client), json={"digest": review["digest"]}).json() == accepted.json()
+        if client is a:
+            confirmed.append((confirm_url, review["digest"], accepted.json()))
+
+    profile = a.get("/api/v1/state").json()["profile"]
+    assert a.put("/api/v1/profile", headers=headers(a), json={
+        **profile, "assistant": "Revisión posterior", "baseVersion": 0,
+    }).json()["version"] == 1
+    policies(monkeypatch, (a, {}), (b, {overflow: grant()}))
+    for confirm_url, digest, receipt in confirmed:
+        assert a.get(confirm_url.removesuffix("/confirm")).json()["receipt"] == receipt
+        assert a.post(confirm_url, headers=headers(a), json={"digest": digest}).json() == receipt
+
+    with env() as db:
+        rows = db.scalars(select(Operation).where(Operation.kind == EVENT)).all()
+        assert len(rows) == 3
+        assert all(json.loads(row.data)["payload"]["summary"] == "Cita ficticia" for row in rows)
+        assert db.scalars(select(WalletEntry)).all() == []
+
+
+@pytest.mark.parametrize("code", [403, 409, 429])
+def test_definitive_adapter_rejection_has_no_receipt_and_is_never_retried(env, monkeypatch, code):
+    a = account()
+    monkeypatch.setattr(settings(), "studio_calendar_fixture", True)
+    policies(monkeypatch, (a, {fixture.RESOURCE: grant()}))
+    calls = []
+
+    def reject(*_args):
+        calls.append(code)
+        raise fixture.FixtureRejected(code)
+
+    monkeypatch.setattr(fixture, "fake_calendar_write", reject)
+    slots = a.get(PREFIX + "/availability").json()["slots"]
+    review = a.post(PREFIX + "/proposals", headers=headers(a), json={
+        "resource": fixture.RESOURCE, "start": slots[0], "timezone": "America/Lima",
+        "summary": "Cita ficticia", "baseVersion": 0,
+    }).json()
+    url = PREFIX + f"/proposals/{review['id']}"
+    body = {"digest": review["digest"]}
+    denied = a.post(url + "/confirm", headers=headers(a), json=body)
+    assert denied.status_code == code
+    assert denied.headers["X-VOZ-Calendar-Code"] == "adapter_rejected"
+    if code == 429:
+        assert denied.headers["Retry-After"] == "30"
+    assert a.get(url).json() == {"status": "rejected", "receipt": None}
+    assert a.post(url + "/confirm", headers=headers(a), json=body).status_code == 409
+    assert calls == [code]
+    assert a.get(PREFIX + "/availability").json()["slots"] == slots
+
+
+def test_two_reviewed_proposals_cannot_book_the_same_resource_slot(env, monkeypatch):
+    a = account()
+    monkeypatch.setattr(settings(), "studio_calendar_fixture", True)
+    policies(monkeypatch, (a, {fixture.RESOURCE: grant()}))
+    slot = a.get(PREFIX + "/availability").json()["slots"][0]
+    payload = {"resource": fixture.RESOURCE, "start": slot, "timezone": "America/Lima",
+               "summary": "Cita ficticia", "baseVersion": 0}
+    reviews = [a.post(PREFIX + "/proposals", headers=headers(a), json=payload).json() for _ in range(2)]
+
+    def confirm(review):
+        return a.post(PREFIX + f"/proposals/{review['id']}/confirm", headers=headers(a),
+                      json={"digest": review["digest"]}).status_code
+
+    if env.kw["bind"].dialect.name == "postgresql":
+        with ThreadPoolExecutor(2) as pool:
+            statuses = list(pool.map(confirm, reviews))
+    else:
+        statuses = list(map(confirm, reviews))
+    assert sorted(statuses) == [200, 409]
+    with env() as db:
+        assert len(db.scalars(select(Operation).where(Operation.kind == EVENT)).all()) == 1
