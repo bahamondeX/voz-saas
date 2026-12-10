@@ -2,6 +2,7 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import pytest
 import respx
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from test_platform import account, env, headers  # noqa: F401
 
 from voz import studio_calendar_fixture as fixture
+from voz.calendar_booking import Booking, BookingPayload, Rejected, Reserved, Uncertain
 from voz.config import settings
 from voz.db import Operation, WalletEntry
 from voz.studio_calendar_fixture import EVENT, PREFIX
@@ -67,6 +69,9 @@ def test_fixture_only_review_confirmation_and_retry(env, monkeypatch):
         receipt = first.json()
         assert second.json() == receipt
         assert receipt["fixture"] and receipt["chargeCents"] == 0
+        booking = Booking(a1["id"], a.get("/api/v1/state").json()["workspaceId"],
+                          BookingPayload.model_validate(a1["payload"]))
+        assert receipt["eventId"] == booking.event_id
         assert confirm(a1).json() == receipt
         assert confirm(a2).status_code == 409
         assert available["slots"][0] not in a.get(path).json()["slots"]
@@ -106,15 +111,15 @@ def test_cancelled_and_ambiguous_results_never_resend(env, monkeypatch):
     auth = headers(client)
     availability = client.get(PREFIX + "/availability").json()
     calls = []
-    original = fixture.fake_calendar_write
+    original = fixture.LocalCalendarFixture.reserve
 
-    def fake_timeout(db, workspace_id, start, payload, proposal_id):
-        calls.append(proposal_id)
-        if payload["summary"] == "Con recibo":
-            original(db, workspace_id, start, payload, proposal_id)
-        raise TimeoutError()
+    def fake_timeout(adapter, booking):
+        calls.append(booking.operation_id)
+        if booking.payload.summary == "Con recibo":
+            original(adapter, booking)
+        return Uncertain()
 
-    monkeypatch.setattr(fixture, "fake_calendar_write", fake_timeout)
+    monkeypatch.setattr(fixture.LocalCalendarFixture, "reserve", fake_timeout)
 
     def proposal(slot, summary):
         result = client.post(PREFIX + "/proposals", headers=auth, json={
@@ -227,9 +232,9 @@ def test_definitive_adapter_rejection_has_no_receipt_and_is_never_retried(env, m
 
     def reject(*_args):
         calls.append(code)
-        raise fixture.FixtureRejected(code)
+        return Rejected(code, retry_after=30 if code == 429 else None)
 
-    monkeypatch.setattr(fixture, "fake_calendar_write", reject)
+    monkeypatch.setattr(fixture.LocalCalendarFixture, "reserve", reject)
     slots = a.get(PREFIX + "/availability").json()["slots"]
     review = a.post(PREFIX + "/proposals", headers=headers(a), json={
         "resource": fixture.RESOURCE, "start": slots[0], "timezone": "America/Lima",
@@ -269,3 +274,103 @@ def test_two_reviewed_proposals_cannot_book_the_same_resource_slot(env, monkeypa
     assert sorted(statuses) == [200, 409]
     with env() as db:
         assert len(db.scalars(select(Operation).where(Operation.kind == EVENT)).all()) == 1
+
+
+@pytest.mark.parametrize("binding", ["operationId", "resource", "payloadDigest", "eventId", "payload"])
+def test_reconciliation_refuses_mismatched_evidence(env, monkeypatch, binding):
+    client = account()
+    monkeypatch.setattr(settings(), "studio_calendar_fixture", True)
+    policies(monkeypatch, (client, {fixture.RESOURCE: grant()}))
+    slot = client.get(PREFIX + "/availability").json()["slots"][0]
+    review = client.post(PREFIX + "/proposals", headers=headers(client), json={
+        "resource": fixture.RESOURCE, "summary": "Cita ficticia", "start": slot,
+        "timezone": "America/Lima", "baseVersion": 0,
+    }).json()
+    url = PREFIX + f"/proposals/{review['id']}"
+    body = {"digest": review["digest"]}
+    confirmed = client.post(url + "/confirm", headers=headers(client), json=body)
+    assert confirmed.is_success
+    assert client.get(url).json() == {"status": "done", "receipt": confirmed.json()}
+    with env() as db:
+        row = db.scalars(select(Operation).where(Operation.kind == EVENT)).one()
+        original = row.data
+        evidence = json.loads(original)
+        if binding == "payload":
+            evidence["payload"]["summary"] = "Otro contenido"
+        else:
+            evidence["receipt"][binding] = "calendar-overflow" if binding == "resource" else "otra-operación"
+        row.data = json.dumps(evidence)
+        db.commit()
+    assert client.get(url).json() == {"status": "uncertain", "receipt": None}
+    assert client.post(url + "/confirm", headers=headers(client), json=body).status_code == 503
+    with env() as db:
+        row = db.scalars(select(Operation).where(Operation.kind == EVENT)).one()
+        row.data = original
+        db.commit()
+    assert client.get(url).json()["receipt"] == confirmed.json()
+
+
+def test_mismatched_adapter_receipt_is_uncertain_and_never_resent(env, monkeypatch):
+    client = account()
+    monkeypatch.setattr(settings(), "studio_calendar_fixture", True)
+    policies(monkeypatch, (client, {fixture.RESOURCE: grant()}))
+    start = client.get(PREFIX + "/availability").json()["slots"][0]
+    calls = []
+    original = fixture.LocalCalendarFixture.reserve
+
+    def mismatched(adapter, booking):
+        calls.append(booking.operation_id)
+        result = original(adapter, booking)
+        assert isinstance(result, Reserved)
+        return Reserved(result.receipt.model_copy(update={"resource": "calendar-overflow"}))
+
+    monkeypatch.setattr(fixture.LocalCalendarFixture, "reserve", mismatched)
+    review = client.post(PREFIX + "/proposals", headers=headers(client), json={
+        "resource": fixture.RESOURCE, "summary": "Cita ficticia", "start": start,
+        "timezone": "America/Lima", "baseVersion": 0,
+    }).json()
+    url = PREFIX + f"/proposals/{review['id']}"
+    body = {"digest": review["digest"]}
+    assert client.post(url + "/confirm", headers=headers(client), json=body).status_code == 503
+    booking = Booking(review["id"], client.get("/api/v1/state").json()["workspaceId"],
+                      BookingPayload.model_validate(review["payload"]))
+    assert client.get(url).json()["receipt"]["eventId"] == booking.event_id
+    assert client.post(url + "/confirm", headers=headers(client), json=body).status_code == 409
+    assert calls == [booking.operation_id]
+
+
+def test_legacy_uncertain_receipt_is_preserved_only_with_matching_local_evidence(env, monkeypatch):
+    client = account()
+    monkeypatch.setattr(settings(), "studio_calendar_fixture", True)
+    policies(monkeypatch, (client, {fixture.RESOURCE: grant()}))
+    state = client.get("/api/v1/state").json()
+    start = client.get(PREFIX + "/availability").json()["slots"][0]
+    proposal = client.post(PREFIX + "/proposals", headers=headers(client), json={
+        "resource": fixture.RESOURCE, "summary": "Cita ficticia", "start": start,
+        "timezone": "America/Lima", "baseVersion": 0,
+    }).json()
+    url = PREFIX + f"/proposals/{proposal['id']}"
+    receipt = {"fixture": True, "chargeCents": 0, "eventId": str(uuid4())}
+    with env() as db:
+        row = db.get(Operation, proposal["id"])
+        review = json.loads(row.data)
+        del review["bookingContract"]
+        row.data = json.dumps(review)
+        row.status = "uncertain"
+        payload = BookingPayload.model_validate(review["payload"])
+        event = Operation(
+            id=fixture.slot_key(state["workspaceId"], payload.resource, payload.start),
+            workspace_id=state["workspaceId"], kind=EVENT, status="done",
+            data=json.dumps({"receipt": receipt, "payload": review["payload"], "proposalId": row.id}),
+        )
+        db.add(event)
+        db.commit()
+        event_key = event.id
+    assert client.get(url).json() == {"status": "done", "receipt": receipt}
+    with env() as db:
+        event = db.get(Operation, event_key)
+        evidence = json.loads(event.data)
+        evidence["payload"]["resource"] = "calendar-overflow"
+        event.data = json.dumps(evidence)
+        db.commit()
+    assert client.get(url).json() == {"status": "uncertain", "receipt": None}

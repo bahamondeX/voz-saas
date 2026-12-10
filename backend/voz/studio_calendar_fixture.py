@@ -13,6 +13,15 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .calendar_booking import (
+    Booking,
+    BookingPayload,
+    BookingReceipt,
+    CalendarBookingAdapter,
+    Rejected,
+    Reserved,
+    Uncertain,
+)
 from .config import settings
 from .db import Operation, get_db
 from .security import current_user, digest, workspace_for
@@ -75,14 +84,6 @@ def fixture_error(status, code, message, *, retry_after=None):
     return HTTPException(status, message, headers=headers)
 
 
-class FixtureRejected(Exception):
-    """A definitive fixture rejection before creating a simulated event."""
-
-    def __init__(self, status: Literal[403, 409, 429]):
-        self.status = status
-        super().__init__(status)
-
-
 class Appointment(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     resource: CalendarId
@@ -125,7 +126,7 @@ def availability(resource: CalendarId = RESOURCE, user=Depends(current_user), db
     grant = grants_for(w.id).get(resource)
     if not grant or not grant.availability:
         raise fixture_error(403, "availability_denied", "La lectura de este calendario no está autorizada.")
-    available = [slot for slot in slots() if not db.get(Operation, slot_key(w.id, resource, slot))]
+    available = fixture_adapter(db).available(w.id, resource)
     return {"fixture": True, "resource": resource, "durationMinutes": 30, "slots": available}
 
 
@@ -156,7 +157,7 @@ def propose(body: Appointment, user=Depends(current_user), db: Session = Depends
     expires = int(time.time()) + TTL
     review = {
         "payload": payload, "expires": expires, "generation": GENERATION,
-        "actor": user.id, "grant": grant_identity(grant),
+        "actor": user.id, "grant": grant_identity(grant), "bookingContract": 1,
     }
     fingerprint = review_digest(proposal_id, w.id, review)
     review["digest"] = fingerprint
@@ -168,16 +169,84 @@ def propose(body: Appointment, user=Depends(current_user), db: Session = Depends
 
 def review_digest(proposal_id, workspace_id, review):
     binding = {key: review.get(key) for key in ("payload", "expires", "generation", "actor", "grant")}
+    if "bookingContract" in review:
+        binding["bookingContract"] = review["bookingContract"]
     return digest(json.dumps({"proposalId": proposal_id, "workspace": workspace_id, **binding}, sort_keys=True))
 
 
-def fake_calendar_write(db, workspace_id, start, payload, proposal_id):
-    key = slot_key(workspace_id, payload["resource"], start)
-    if db.get(Operation, key):
-        raise FixtureRejected(409)
-    receipt = {"fixture": True, "eventId": str(uuid4()), "chargeCents": 0}
-    db.add(Operation(id=key, workspace_id=workspace_id, kind=EVENT, status="done",
-                     data=json.dumps({"receipt": receipt, "payload": payload, "proposalId": proposal_id})))
+def fixture_receipt(receipt: BookingReceipt) -> dict:
+    return {"fixture": True, "eventId": receipt.eventId, "chargeCents": 0}
+
+
+class LocalCalendarFixture:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def available(self, workspace_id: str, resource: str) -> tuple[datetime, ...]:
+        return tuple(slot for slot in slots() if not self.db.get(Operation, slot_key(workspace_id, resource, slot)))
+
+    def reserve(self, booking: Booking) -> Reserved | Rejected | Uncertain:
+        payload = booking.payload
+        key = slot_key(booking.workspace_id, payload.resource, payload.start)
+        if self.db.get(Operation, key):
+            return Rejected(409)
+        receipt = BookingReceipt(
+            eventId=booking.event_id, operationId=booking.operation_id,
+            resource=payload.resource, payloadDigest=booking.payload_digest,
+        )
+        self.db.add(Operation(id=key, workspace_id=booking.workspace_id, kind=EVENT, status="done",
+                              data=json.dumps({
+                                  "receipt": receipt.model_dump(), "payload": payload.model_dump(mode="json"),
+                                  "proposalId": booking.operation_id,
+                              })))
+        return Reserved(receipt)
+
+    def reconcile(self, booking: Booking) -> Reserved | Uncertain:
+        payload = booking.payload
+        row = self.db.get(Operation, slot_key(booking.workspace_id, payload.resource, payload.start))
+        if not row or row.kind != EVENT or row.status != "done" or row.workspace_id != booking.workspace_id:
+            return Uncertain()
+        try:
+            evidence = json.loads(row.data)
+            if evidence.get("proposalId") != booking.operation_id:
+                return Uncertain()
+            if BookingPayload.model_validate(evidence.get("payload")) != payload:
+                return Uncertain()
+            receipt = BookingReceipt.model_validate(evidence.get("receipt"))
+        except (ValueError, TypeError):
+            return Uncertain()
+        return Reserved(receipt) if receipt.matches(booking) else Uncertain()
+
+
+def fixture_adapter(db: Session) -> CalendarBookingAdapter:
+    return LocalCalendarFixture(db)
+
+
+def confirmed_receipt(db, w, row, review):
+    if "bookingContract" in review and review.get("digest") != review_digest(row.id, w.id, review):
+        return None
+    booking = Booking(row.id, w.id, BookingPayload.model_validate(review["payload"]))
+    result = fixture_adapter(db).reconcile(booking)
+    if isinstance(result, Reserved) and result.receipt.matches(booking):
+        return fixture_receipt(result.receipt)
+    # Pre-contract receipts retained an opaque ID and their binding in the event row.
+    if "bookingContract" in review:
+        return None
+    key = slot_key(w.id, booking.payload.resource, booking.payload.start)
+    event = db.get(Operation, key)
+    if not event or event.kind != EVENT or event.status != "done" or event.workspace_id != w.id:
+        return None
+    evidence = json.loads(event.data)
+    receipt = evidence.get("receipt", {})
+    if (evidence.get("proposalId") != row.id or evidence.get("payload") != review["payload"]
+            or not isinstance(receipt, dict) or set(receipt) != {"fixture", "chargeCents", "eventId"}
+            or receipt["fixture"] is not True or receipt["chargeCents"] != 0
+            or (row.status == "done" and receipt != review.get("receipt"))):
+        return None
+    try:
+        UUID(receipt["eventId"])
+    except (ValueError, TypeError, AttributeError):
+        return None
     return receipt
 
 
@@ -194,14 +263,10 @@ def proposal_for(db, workspace_id, actor_id, proposal_id, *, lock=False):
 def status_view(db, w, row):
     review = json.loads(row.data)
     payload = review["payload"]
-    result = {"status": row.status, "receipt": review.get("receipt")}
-    if row.status == "uncertain":
-        start = datetime.fromisoformat(payload["start"])
-        event_row = db.get(Operation, slot_key(w.id, payload["resource"], start))
-        if event_row and event_row.kind == EVENT:
-            evidence = json.loads(event_row.data)
-            if evidence.get("proposalId") == row.id and evidence.get("receipt"):
-                return {"status": "done", "receipt": evidence["receipt"]}
+    result = {"status": row.status, "receipt": None}
+    if row.status in ("done", "uncertain"):
+        receipt = confirmed_receipt(db, w, row, review)
+        return {"status": "done" if receipt else "uncertain", "receipt": receipt}
     if row.status == "pending":
         grant = write_grant(w.id, payload["resource"])
         if not grant or review.get("grant") != grant_identity(grant) or review.get("generation") != GENERATION:
@@ -242,7 +307,9 @@ def confirm(proposal_id: UUID, body: Confirmation, user=Depends(current_user), d
     if body.digest != review["digest"]:
         raise fixture_error(409, "review_mismatch", "La confirmación no coincide con la propuesta.")
     if row.status == "done":
-        return review["receipt"]
+        if receipt := confirmed_receipt(db, w, row, review):
+            return receipt
+        raise fixture_error(503, "outcome_uncertain", "Resultado incierto. Consulta el estado de la operación.")
     if row.status != "pending":
         raise fixture_error(409, "operation_closed", "Consulta el resultado de la operación existente.")
     payload = review["payload"]
@@ -263,36 +330,39 @@ def confirm(proposal_id: UUID, body: Confirmation, user=Depends(current_user), d
     ).values(status="sent")).rowcount
     if not claimed:
         db.refresh(row)
-        if row.status == "done":
-            return json.loads(row.data)["receipt"]
+        if row.status == "done" and (receipt := confirmed_receipt(db, w, row, json.loads(row.data))):
+            return receipt
         raise fixture_error(409, "operation_closed", "Consulta el resultado de la operación existente.")
+    booking = Booking(row.id, w.id, BookingPayload.model_validate(payload))
     try:
-        receipt = fake_calendar_write(db, w.id, start, payload, row.id)
-        row.data = json.dumps({**review, "receipt": receipt})
-        row.status = "done"
-        db.commit()
-    except FixtureRejected as error:
-        row.status = "rejected"
-        db.commit()
-        raise fixture_error(
-            error.status, "adapter_rejected", "El adaptador rechazó la cita de prueba. Revisa una nueva propuesta.",
-            retry_after=30 if error.status == 429 else None,
-        ) from None
-    except TimeoutError:
-        # The fixture may have staged its effect before losing the acknowledgement.
-        # Keep any evidence, or reserve the slot without a receipt if no effect is known.
+        adapter = fixture_adapter(db)
+        outcome = adapter.reserve(booking)
+        if isinstance(outcome, Reserved) and outcome.receipt.matches(booking):
+            evidence = adapter.reconcile(booking)
+            if isinstance(evidence, Reserved) and evidence.receipt.matches(booking):
+                row.status = "done"
+                db.commit()
+                return fixture_receipt(evidence.receipt)
+        if isinstance(outcome, Rejected):
+            row.status = "rejected"
+            db.commit()
+            raise fixture_error(
+                outcome.status, "adapter_rejected", "El adaptador rechazó la cita de prueba. Revisa una nueva propuesta.",
+                retry_after=outcome.retry_after,
+            )
+        # Reserve an uncertain slot even when the fixture returned no evidence.
         key = slot_key(w.id, payload["resource"], start)
-        event_staged = any(isinstance(entry, Operation) and entry.id == key for entry in db.new)
-        if not event_staged and not db.get(Operation, key):
+        if not db.get(Operation, key):
             db.add(Operation(id=key, workspace_id=w.id, kind=EVENT, status="uncertain",
                              data=json.dumps({"proposalId": row.id})))
         row.status = "uncertain"
         db.commit()
-        raise fixture_error(503, "outcome_uncertain", "Resultado incierto. Consulta el estado de la operación.") from None
+        raise fixture_error(503, "outcome_uncertain", "Resultado incierto. Consulta el estado de la operación.")
     except IntegrityError:
         db.rollback()
         refreshed = db.get(Operation, str(proposal_id))
-        if refreshed and refreshed.status == "done":
-            return json.loads(refreshed.data)["receipt"]
+        if refreshed and refreshed.status == "done" and (
+            receipt := confirmed_receipt(db, w, refreshed, json.loads(refreshed.data))
+        ):
+            return receipt
         raise fixture_error(409, "slot_unavailable", "El intervalo simulado ya no está disponible.") from None
-    return receipt
