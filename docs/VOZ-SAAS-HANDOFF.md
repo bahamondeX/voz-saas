@@ -785,3 +785,20 @@ scripts/check-studio-postgres.sh --tb=short \
 ```
 
 Doce casos focalizados pasaron en 4,22 s y veinte regresiones en 4,19 s. Ajustes conserva 54/83 y voz sube a 16/24, con 14 recorridos sintéticos. El transporte fue interceptado y no hubo audio, correo real ni cambios en Twilio. La imagen y el Worker `b61dc84` siguen congelados. Para producción sigue pendiente el clic contra el par exacto en staging privado, la arquitectura y rollback, y, por separado, el contrato autorizado de cada entrega real en Composer. El siguiente corte local puede cubrir `microsoft / voice / meeting` con calendario sintético y verificación de permiso antes de crear una propuesta.
+
+## Adaptador Gmail interceptado desde el borrador de Composer
+
+Corte desde `a7e2cb7`. El adaptador ejecutable `backend/tests/gmail_send_contract.py` toma un borrador guardado por la ruta real de Composer y genera MIME para `users.messages.send`. Vive exclusivamente en el árbol de pruebas, excluido de la imagen y el router. Está apagado por defecto incluso dentro del fixture. El único transporte que construye es `httpx.MockTransport` con credencial sintética y sin fallback. No solicita permisos OAuth, ni registra texto, adjuntos o tokens en los comprobantes.
+
+Antes del intento se revalidan titular, workspace, agente, instalación, scope `gmail.send`, destinatario, revisión, contenido y adjunto. PostgreSQL reserva el intento antes de entrar al transporte. Dos sesiones ven la misma reserva; cancelar, dejar vencer, revocar el scope o cambiar contenido, adjunto o agente bloquea antes de la solicitud. El ensayo existente genera su recibo local sin consumir esta reserva. El fixture validó MIME, remitente/destinatario únicos, texto y bytes del adjunto. Ante un acuse perdido, solo una observación sintética ligada a la huella exacta permite reconciliar. Una observación ajena no cambia el estado y la reconciliación no hace POST. El contrato no demuestra una consulta real de Gmail: `gmail.send` solo no acredita permisos de lectura ni se añadió un scope de búsqueda.
+
+```sh
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_composer_gmail_send_contract.py tests/test_connector_release_guards.py \
+  tests/test_studio_delivery_rehearsal.py
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_connector_inventory.py tests/test_platform.py::test_agent_only_drafts_owner_approves_email \
+  tests/test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay
+```
+
+La primera tanda pasó 22 casos en 5,75 s, con ocho escenarios nuevos del contrato de Gmail. La regresión pasó 10 casos en 1,84 s. Composer conserva 27/29, Ajustes 54/83 y voz 16/24. El [contrato de release](VOZ-CONNECTOR-RELEASE.md#contrato-interceptado-de-gmail-composer) registra la evidencia separada. Para evaluar una habilitación futura faltan identidad de buzón, autorización real por destino y conciliación dentro de un staging aislado y autorizado. El gate de publicación de `b61dc84` sigue siendo el clic del par exacto, identidad de staging, arquitectura y artefactos de rollback. La imagen, el Worker y Twilio quedaron intactos.
