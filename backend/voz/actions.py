@@ -32,6 +32,7 @@ GOOGLE_CALENDAR_READ = {
     for suffix in ("calendar", "calendar.readonly", "calendar.events.freebusy", "calendar.freebusy")
 }
 GOOGLE_CALENDAR_WRITE = {"https://www.googleapis.com/auth/calendar", "https://www.googleapis.com/auth/calendar.events"}
+GOOGLE_GMAIL_SEND = {"https://www.googleapis.com/auth/gmail.send"}
 
 
 
@@ -160,6 +161,10 @@ def calendar_target(action):
         raise HTTPException(403, "El laboratorio solo permite el calendario Voz Lab.")
 
 
+def action_write_scope(provider):
+    return {"calendar": GOOGLE_CALENDAR_WRITE, "gmail": GOOGLE_GMAIL_SEND}.get(provider)
+
+
 async def availability(db, w, a):
     target = calendar_target(a)
     token = await connection_token(db, w.id, a.provider,
@@ -227,8 +232,9 @@ async def tool_request(workspace_id: str, body: Action, request: Request, db: DB
     if body.action == "availability":
         return await availability(db, w, body)
     # Verify current consent; no external mutation here.
-    await connection_token(db, w.id, body.provider,
-                           any_scope=GOOGLE_CALENDAR_WRITE if body.provider == "calendar" else None)
+    if body.provider == "gmail" and settings().acceptance_gmail_readonly:
+        raise HTTPException(403, "Esta copia de Gmail solo permite lectura.")
+    await connection_token(db, w.id, body.provider, any_scope=action_write_scope(body.provider))
     # Preserve idempotency keys created before the optional target was introduced.
     payload = body.model_dump_json(exclude={"calendarId"} if body.calendarId is None else set())
     key = w.id + ":action:" + hashlib.sha256(payload.encode()).hexdigest()[:24]
@@ -357,6 +363,8 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
         a.provider != "calendar" or not a.calendarId or body.calendarInvite is not False
     ):
         raise HTTPException(403, "Aprueba una reserva de Voz Lab sin invitación de Calendar.")
+    if a.provider == "gmail" and settings().acceptance_gmail_readonly:
+        raise HTTPException(403, "Esta copia de Gmail solo permite lectura.")
     if settings().acceptance_environment and a.action == "email" and (
         a.provider != "gmail" or str(a.email) != settings().acceptance_gmail_recipient
     ):
@@ -364,8 +372,7 @@ async def execute_reviewed_action(action_id, body, user, db, *, kind):
     target = calendar_target(a)
     revision_data = op.data
     send_invitation = invited(body, op, user, a, target, kind)
-    token = await connection_token(db, w.id, a.provider,
-                                   any_scope=GOOGLE_CALENDAR_WRITE if a.provider == "calendar" else None)
+    token = await connection_token(db, w.id, a.provider, any_scope=action_write_scope(a.provider))
     if a.action == "meeting" and not (await availability(db, w, a))["available"]:
         raise HTTPException(409, "El horario ya está ocupado. No se creó la cita.")
     if a.action == "meeting":

@@ -22,6 +22,7 @@ from .db import Connection, Operation, User, Workspace, get_db
 from .google_lab_calendar import MAINTENANCE, maintenance
 from .google_lab_calendar import source as calendar_source
 from .google_lab_gmail import GMAIL, MAIL_TOOLS, fixture_signature, pinned_anchor, run_pinned
+from .google_lab_gmail import fixture as mail_fixture
 from .google_lab_gmail_mcp import DRAFT_SCOPE, Challenge
 from .google_lab_gmail_mcp import draft as mcp_draft
 from .google_lab_reads import doc_case, sheet_case
@@ -531,7 +532,13 @@ async def real(db, wid, data, key):
         if tool in MAIL_TOOLS and settings().acceptance_gmail_mcp_draft
         else None
     )
-    token = await connection_token(db, wid, grant(db, wid, tool), exact_scopes=exact_scopes)
+    token = await connection_token(
+        db, wid, grant(db, wid, tool), exact_scopes=exact_scopes,
+        any_scope={
+            "mail_thread": {PREFIX + "gmail.readonly"},
+            "mail_reply": {PREFIX + tool_scope(tool)},
+        }.get(tool),
+    )
     headers = {"Authorization": "Bearer " + token}
     if tool == "tasks-read":
         result = await remote(
@@ -707,22 +714,30 @@ def mcp_state_key(key):
     return "gmail-mcp:" + hashlib.sha256(key.encode()).hexdigest()
 
 
+def draft_arguments(data):
+    current = settings()
+    if fixture_signature(current, data["case"]) != data["mailFixture"]:
+        raise HTTPException(409, "Cambió el hilo de Gmail aprobado.")
+    thread, anchor, _, recipient, subject = mail_fixture(current)
+    args = {"to": [recipient], "subject": subject, "body": data["change"].split("\n\n", 1)[1],
+            "replyToMessageId": anchor, "includeSignature": False}
+    return args, thread
+
+
 async def provider_draft(db, wid, data, *, pending, decision):
     token = await connection_token(
         db, wid, grant(db, wid, "mail_reply"), exact_scopes=workspace_lab_scopes(settings())
     )
+    args, thread = draft_arguments(data)
     if pending is None:
-        thread, anchor, _, recipient, subject, _, _ = await pinned_anchor(
-            settings(), data, {"Authorization": "Bearer " + token}
+        verified_thread, anchor, _, recipient, subject, _, _ = await pinned_anchor(
+            settings(), data, {"Authorization": "Bearer " + token},
         )
-        args = {
-            "to": [recipient],
-            "subject": subject,
-            "body": data["change"].split("\n\n", 1)[1],
-            "replyToMessageId": anchor,
-            "includeSignature": False,
-        }
+        if (verified_thread, anchor, recipient, subject) != (thread, args["replyToMessageId"], args["to"][0], args["subject"]):
+            raise HTTPException(409, "Cambió el destino revisado.")
         return await mcp_draft(args, token, thread), args, thread
+    if pending.get("args") != args or pending.get("thread") != thread:
+        raise HTTPException(409, "Cambió el contenido revisado. Prepara otro borrador.")
     return (
         await mcp_draft(
             pending["args"], token, pending["thread"], request_state=pending["state"], decision=decision
@@ -744,7 +759,8 @@ async def execute(
     row = db.get(Operation, key)
     if not row or row.workspace_id != wid or row.kind != "google-lab-run":
         raise HTTPException(404, "Propuesta desconocida.")
-    data = json.loads(row.data)
+    reviewed_payload = row.data
+    data = json.loads(reviewed_payload)
     if row.status == "done":
         return {"id": key, "status": row.status, **data}
     if data.get("localPreviewOnly"):
@@ -787,6 +803,18 @@ async def execute(
         ):
             raise HTTPException(409, "La aprobación del proveedor venció o cambió de contexto.")
         pending = unseal(secret.data)
+    if data["tool"] == "mail_reply":
+        current = config(db, wid)["draft"]
+        expected = describe("mail_reply", current)
+        if data["mode"] == "real":
+            expected = "Asunto · " + settings().acceptance_gmail_subject + "\n" + expected
+        if (data["draft"] != current or data["case"] != current["case"] or data["change"] != expected
+                or data.get("sent") is not False or {"attachment", "attachments", "attachmentId"} & data.keys()):
+            raise HTTPException(409, "Cambió el contenido revisado. Prepara otro borrador.")
+    if pending is not None:
+        args, thread = draft_arguments(data)
+        if pending.get("args") != args or pending.get("thread") != thread:
+            raise HTTPException(409, "Cambió el contenido revisado. Prepara otro borrador.")
     if data["mode"] == "simulation":
         result = simulated(db, wid, data, key)
     else:
@@ -799,6 +827,7 @@ async def execute(
             update(Operation)
             .where(
                 Operation.id == key,
+                Operation.data == reviewed_payload,
                 Operation.status == ("provider_confirmation" if continuing else "pending"),
             )
             .values(status="executing", data=json.dumps(data))

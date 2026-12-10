@@ -178,7 +178,7 @@ def test_competing_appointments_expired_consent_and_failed_mail(env, mail_status
                     provider=provider,
                     tokens=seal({"access_token": "fixture"}),
                     expires=int(time.time()) + 4000,
-                    scopes="https://www.googleapis.com/auth/calendar" if provider == "calendar" else provider,
+                    scopes=f"https://www.googleapis.com/auth/{'calendar' if provider == 'calendar' else 'gmail.send'}",
                 )
             )
         db.add(

@@ -212,3 +212,72 @@ def test_readonly_profile_blocks_draft_even_with_existing_full_grant(mail_lab):
         assert preview["sent"] is False and run(client, preview).status_code == 403
         assert review(client, state, "mail_thread").status_code == 200
         assert not http.calls
+
+
+@pytest.mark.parametrize("field", ["change", "attachmentId", "target", "draft"])
+def test_runtime_rejects_changed_draft_payload_without_provider_effect(mail_lab, env, field):
+    client, state = mail_lab
+    approved = review(client, state, "mail_reply").json()
+    from voz.db import Operation
+
+    with env() as db:
+        row = db.get(Operation, approved["id"])
+        data = json.loads(row.data)
+        replacements = {
+            "change": "Asunto cambiado\n\nTexto cambiado",
+            "attachmentId": "foreign-fixture",
+            "target": "another@example.com",
+            "draft": {**data["draft"], "service": "Cambio no revisado"},
+        }
+        row.data = json.dumps({**data, field: replacements[field]})
+        db.commit()
+    with respx.mock(assert_all_called=False) as transport:
+        transport.route().respond(500)
+        assert run(client, approved).status_code == 409
+        assert not transport.calls
+    with env() as db:
+        assert db.get(Operation, approved["id"]).status == "pending"
+
+
+def test_gmail_settings_pins_exact_message_and_expiry_even_with_same_recipient(mail_lab, env, monkeypatch):
+    from test_platform import headers
+
+    from voz.security import seal
+
+    owner, _ = mail_lab
+    outsider = account("outside-gmail-settings@example.com")
+    base = "/api/v1/studio/integrations"
+    options = owner.get(base).json()
+    row = next(entry for entry in options["apps"] if entry["id"] == "gmail")
+    target, = row["resources"]
+    payload = {"workspace": options["workspace"], "resource": target["id"]}
+    endpoint = base + "/gmail/verify"
+    with respx.mock(assert_all_called=False) as remote:
+        thread = remote.get(GMAIL + "/threads/" + THREAD).respond(json=thread_payload())
+        search = remote.get(GMAIL + "/threads").respond(json={"threads": [{"id": THREAD}]})
+        message = remote.get(GMAIL + "/messages/" + ANCHOR).respond(json=body_payload())
+        assert outsider.post(endpoint, headers=headers(outsider), json=payload).status_code == 409
+        assert not remote.calls
+        verification = owner.post(endpoint, headers=headers(owner), json=payload)
+        assert verification.status_code == 200, verification.text
+        assert [call.request.method for call in remote.calls] == ["GET", "GET", "GET"]
+        assert all(secret not in verification.text for secret in (THREAD, ANCHOR, MESSAGE_ID))
+        assert search.calls.last.request.url.params["q"] == "rfc822msgid:" + MESSAGE_ID[1:-1]
+        assignment = {**payload, "agent": options["agent"]["id"], "operations": ["read"],
+                      "verification": verification.json()["id"]}
+        assert owner.put(base + "/gmail/assignment", headers=headers(owner), json=assignment).json() == {
+            "saved": True, "sent": False, "executed": False,
+        }
+        with monkeypatch.context() as changed:
+            changed.setattr(settings(), "acceptance_gmail_anchor", "different-message")
+            assert owner.put(base + "/gmail/assignment", headers=headers(owner), json=assignment).status_code == 409
+        with env() as db:
+            connection = db.scalar(select(Connection).where(Connection.provider == "calendar"))
+            connection.tokens = seal({"access_token": "drifted-fixture", "scope": PREFIX + "gmail.compose"})
+            db.commit()
+        current = owner.get(base).json()
+        gmail = next(entry for entry in current["apps"] if entry["id"] == "gmail")
+        assert not gmail["connected"]
+        assert gmail["resources"] == []
+        assert owner.post(endpoint, headers=headers(owner), json=payload).status_code == 409
+        assert thread.call_count == search.call_count == message.call_count == 1

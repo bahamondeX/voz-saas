@@ -313,7 +313,7 @@ def test_agent_provisioning_keeps_tool_credentials_server_side(env):
 
 
 @respx.mock
-def test_agent_only_drafts_owner_approves_email(env):
+def test_agent_only_drafts_owner_approves_email(env, monkeypatch):
     from voz.db import Connection, ToolCredential
     from voz.security import digest, seal
 
@@ -333,7 +333,7 @@ def test_agent_only_drafts_owner_approves_email(env):
                 provider="gmail",
                 tokens=seal({"access_token": "google-token"}),
                 expires=int(time.time()) + 3600,
-                scopes="gmail.send",
+                scopes="https://www.googleapis.com/auth/gmail.send",
             )
         )
         db.commit()
@@ -360,6 +360,21 @@ def test_agent_only_drafts_owner_approves_email(env):
     assert len(actions) == 1
     action_id = actions[0]["id"]
     endpoint = "/api/v1/actions/" + action_id + "/execute"
+    with monkeypatch.context() as readonly:
+        readonly.setattr(settings(), "acceptance_gmail_readonly", True)
+        assert a.post(path, json=message, headers={"X-VOZ-Tool-Key": "scoped-tool-token"}).status_code == 403
+        assert a.post(endpoint, json={"confirm": True}, headers=headers(a)).status_code == 403
+        assert not respx.calls
+    with env() as db:
+        connection = db.query(Connection).filter_by(workspace_id=wid, provider="gmail").one()
+        connection.tokens = seal({"access_token": "read-only-fixture", "scope": "https://www.googleapis.com/auth/gmail.readonly"})
+        db.commit()
+    assert a.post(endpoint, json={"confirm": True}, headers=headers(a)).status_code == 403
+    assert not respx.calls
+    with env() as db:
+        connection = db.query(Connection).filter_by(workspace_id=wid, provider="gmail").one()
+        connection.tokens = seal({"access_token": "google-token"})
+        db.commit()
     assert b.post(endpoint, json={"confirm": True}, headers=headers(b)).status_code == 404
     send = respx.post("https://gmail.googleapis.com/gmail/v1/users/me/messages/send").mock(
         return_value=httpx.Response(200, json={"id": "sent"})

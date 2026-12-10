@@ -8,6 +8,7 @@ from hashlib import sha256
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import httpx
+from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
@@ -19,7 +20,7 @@ from .app_catalog import catalog
 from .auth import connection_token, workspace_lab_consent
 from .b2b_connectors import CONNECTORS, ConnectorFailure
 from .config import settings
-from .db import AppResource, Operation, get_db
+from .db import AppResource, Connection, Operation, get_db
 from .security import current_user, seal, unseal, workspace_for
 
 router = APIRouter(prefix="/api/v1/studio/integrations")
@@ -278,6 +279,22 @@ def google_target(db, wid, tool):
 def binding(db, user, w, entry):
     if entry.family == "google":
         target = google_target(db, w.id, entry.tool)
+        if entry.tool == "mail_thread":
+            current = settings()
+            row = db.scalar(select(Connection).where(
+                Connection.workspace_id == w.id, Connection.provider == "calendar",
+            ))
+            readonly_scope = google_lab.PREFIX + "gmail.readonly"
+            if not row or readonly_scope not in row.scopes.split():
+                raise HTTPException(409, "Falta consentimiento para este hilo de Gmail.")
+            try:
+                effective = unseal(row.tokens).get("scope", row.scopes)
+            except (InvalidToken, AttributeError, ValueError):
+                raise HTTPException(409, "Falta consentimiento para este hilo de Gmail.") from None
+            if not isinstance(effective, str) or readonly_scope not in effective.split():
+                raise HTTPException(409, "Falta consentimiento para este hilo de Gmail.")
+            pinned = google_lab.fixture_signature(current, current.acceptance_gmail_case)
+            return f"{pinned}:{row.id}:{active_credential_tag(row.tokens)}"
         return target
     if entry.family == "b2b":
         if not settings().studio_b2b_lab or settings().secure:
@@ -285,7 +302,7 @@ def binding(db, user, w, entry):
         inventory = b2b_lab.inventory_for(w.id, reject_foreign=True)
         lab = b2b_lab.load_grant(inventory)
         grant = getattr(lab, "hubspot_contacts" if entry.id == "hubspot" else entry.id, None)
-        if lab and grant:
+        if lab and grant and (entry.id != "slack" or (lab.slack_channel and grant.scopes == {"channels:read"})):
             return inventory
     else:
         scope = crm_lab.scope if entry.family == "crm" else retail_lab.scope
@@ -391,7 +408,11 @@ def operations(entry):
             {
                 "id": "approval",
                 "name": entry.approval,
-                "description": "El operador revisa el cambio antes de cualquier ejecución.",
+                "description": (
+                    "Guarda la asignación como borrador local. No concede permiso para enviar ni publicar."
+                    if entry.id in {"gmail", "slack"}
+                    else "El operador revisa el cambio antes de cualquier ejecución."
+                ),
                 "type": "approval",
             }
         )
@@ -622,6 +643,8 @@ async def verify(
         token = credential(ciphertext, body.resource, body.token) if entry.auth == "token" else None
         if entry.family == "google":
             await verify_google(db, w, entry)
+            if entry.tool == "mail_thread":
+                require_selection(db, user, entry, body)
         elif id == servicedesk.ID:
             desk = servicedesk.Desk(db, w.id, body.resource)
             requester = desk.config.requesters.get(user.id)

@@ -73,3 +73,46 @@ def test_verified_scope_and_local_agent_assignment(env, monkeypatch):  # noqa: F
             integration_catalog.local_key(catalog["workspace"], "hubspot", integration_catalog.ASSIGNMENT),
         )
         assert json.loads(draft.data)["executed"] is False
+
+
+def test_slack_settings_checks_exact_channel_membership_and_local_draft(env, monkeypatch):  # noqa: F811
+    import httpx
+    import respx
+    from pydantic import SecretStr
+    from test_b2b_lab import SLACK, slack_read
+
+    from voz.config import settings
+
+    owner, outsider = account(), account("foreign-slack-settings@example.com")
+    enable(owner)
+    catalog = owner.get(BASE).json()
+    slack = next(entry for entry in catalog["apps"] if entry["id"] == "slack")
+    resource, = slack["resources"]
+    selection = {"workspace": catalog["workspace"], "resource": resource["id"]}
+    endpoint = BASE + "/slack/verify"
+    with respx.mock(assert_all_called=False) as transport:
+        lookup = transport.get(SLACK).mock(side_effect=slack_read)
+        assert outsider.post(endpoint, headers=headers(outsider), json=selection).status_code == 409
+        assert owner.post(endpoint, headers=headers(owner), json={**selection, "resource": "C012345679"}).status_code == 409
+        assert not transport.calls
+        for bad in ({"is_member": False}, {"is_private": True}, {"is_shared": True}, {"id": "C012345679"}):
+            request = httpx.Request("GET", SLACK, params={"channel": "C012345678"},
+                                    headers={"Authorization": "Bearer slack-fake-credential"})
+            channel = {**slack_read(request).json()["channel"], **bad}
+            lookup.respond(json={"ok": True, "channel": channel})
+            assert owner.post(endpoint, headers=headers(owner), json=selection).status_code == 502
+        lookup.mock(side_effect=slack_read)
+        proof = owner.post(endpoint, headers=headers(owner), json=selection)
+        assert proof.is_success and "secret channel name" not in proof.text
+        draft = {**selection, "agent": catalog["agent"]["id"], "verification": proof.json()["id"],
+                 "operations": ["read"]}
+        assert owner.put(BASE + "/slack/assignment", headers=headers(owner), json=draft).json() == {
+            "saved": True, "sent": False, "executed": False,
+        }
+        assert owner.put(BASE + "/slack/assignment", headers=headers(owner),
+                         json={**draft, "operations": ["post"]}).status_code == 422
+        cfg = json.loads(settings().acceptance_b2b_json.get_secret_value())
+        cfg["slack"]["scopes"] = []
+        monkeypatch.setattr(settings(), "acceptance_b2b_json", SecretStr(json.dumps(cfg)))
+        assert owner.put(BASE + "/slack/assignment", headers=headers(owner), json=draft).status_code == 409
+        assert lookup.call_count == 5 and all(call.request.method == "GET" for call in transport.calls)

@@ -320,3 +320,29 @@ def test_legacy_reconciliation_is_read_only_and_never_reopens_a_routed_write(lab
         elif not existing:
             assert response.json()["legacyReconciled"] and response.json()["status"] == "pending"
             assert c.post(endpoint, headers=headers(c)).status_code == 409
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("body", "Texto reemplazado"), ("to", ["another@example.com"]), ("attachments", ["injected"]),
+])
+def test_mcp_continuation_rejects_changed_arguments_before_post(lab_mcp, env, field, value):
+    from voz.security import seal, unseal
+
+    client, state = lab_mcp
+
+    def rpc(request):
+        return challenge(assertion_payload(request, "create_draft"))
+
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(GMAIL + "/threads/" + THREAD).respond(json=thread_payload())
+        draft = mock.post(MCP).mock(side_effect=rpc)
+        plan = review(client, state, "mail_reply").json()
+        assert run(client, plan).json()["status"] == "provider_confirmation"
+        with env() as db:
+            row = db.scalar(select(Operation).where(Operation.kind == "google-lab-mcp-state"))
+            pending = unseal(row.data)
+            pending["args"][field] = value
+            row.data = seal(pending)
+            db.commit()
+        assert decision(client, plan, "allow_once").status_code == 409
+        assert draft.call_count == 1
