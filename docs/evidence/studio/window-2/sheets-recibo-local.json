@@ -1,0 +1,26 @@
+{
+  "file": {
+    "id": "51ec93a1-7195-5725-a4df-335194bac854",
+    "title": "Inventario del taller",
+    "folder": "Taller sur",
+    "type": "sheet",
+    "canRead": true
+  },
+  "fileRevision": "w1",
+  "sheet": "repuestos",
+  "revision": "s1",
+  "range": "A1:C3",
+  "cell": "B2",
+  "operation": "replace_with_literal_text",
+  "before": {
+    "address": "B2",
+    "kind": "number",
+    "value": 3
+  },
+  "after": {
+    "kind": "text",
+    "value": "Pendiente de recuento"
+  },
+  "digest": "5a87d97b130317d776f21c96cf5d93c894064f7dc7bc93574351271d07970d2f",
+  "applyAvailable": false
+}

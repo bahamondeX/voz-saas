@@ -363,12 +363,19 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
                 sheet.get_by_label("Celda con permiso de borrador").select_option("B2")
                 replacement = sheet.get_by_label("Texto literal de reemplazo")
                 replacement.fill("Pendiente de recuento")
-                replacement.press("Enter")
+                with page.expect_response(lambda response: response.url.endswith("/sheets/diffs")) as plan:
+                    replacement.press("Enter")
+                receipt = plan.value.json()
+                assert receipt["operation"] == "replace_with_literal_text" and receipt["applyAvailable"] is False
+                assert len(receipt["digest"]) == 64
                 expect(sheet.get_by_role("heading", name="Cambio propuesto · sin aplicar")).to_be_focused()
                 expect(sheet.get_by_role("button", name="Aplicar cambio")).to_be_disabled()
                 expect(sheet.locator("del")).to_have_text("3")
                 if out:
                     sheet.screenshot(path=Path(out) / "sheets-rango-y-diff.png")
+                    (Path(out) / "sheets-recibo-local.json").write_text(
+                        json.dumps(receipt, indent=2, ensure_ascii=False) + "\n"
+                    )
             else:
                 expect(sheet.get_by_role("button", name="Revisar cambio de celda")).to_have_count(0)
                 if out:

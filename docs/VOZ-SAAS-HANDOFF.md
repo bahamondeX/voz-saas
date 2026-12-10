@@ -56,6 +56,19 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 El código implementa ranking por coincidencia de palabras y título. Las referencias al contrato de [`drive.file` y Picker](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) sirven de criterio de alcance. No se habilitó búsqueda global, escritura de documentos, OAuth real, servicios de pago, llamadas ni despliegue. Twilio sigue siendo el único proveedor de telefonía.
 
+### Segundo corte de la ventana 2 · rangos de Sheets
+
+`acfd99e` añade permisos de rango y recibos de diff en el backend. `e2f05ab` integra el libro y la revisión en el Composer existente. Tras elegir el candidato **Inventario del taller**, el usuario selecciona **Repuestos** y abre `A1:C3`. Ve nueve valores, incluida una fórmula literal. En escritorio el grant permite proponer un reemplazo de texto solo en `B2`. En móvil hay lectura sin permiso de borrador. Los controles de lectura de Docs permanecen separados y el botón **Aplicar cambio** de Sheets está deshabilitado.
+
+La bandera existente `STUDIO_DRIVE_FIXTURE` controla el laboratorio. El Picker otorga acceso de metadatos al archivo ficticio seleccionado. Las pestañas aparecen únicamente cuando son visibles y tienen algún rango autorizado. Lectura y borrador se configuran por separado con `STUDIO_DRIVE_FIXTURE_SHEET_GRANTS` en la forma `{workspace: {archivo: {pestaña: {read: [...], draft: [...]}}}}`. El runner usa `read: ["A1:C3","A2:B3"]` y `draft: ["B2"]` en escritorio. Los valores del grant se comparan antes de leer una celda.
+
+El contrato acepta una celda o un rectángulo A1 dentro de A–Z y filas 1–99, con máximo **3 columnas × 4 filas**. Se normaliza a mayúsculas. Cada solicitud debe caber por completo en un solo rango autorizado. Los rangos completos, invertidos, discontinuos, con referencias a pestañas, las pestañas ocultas y los IDs ajenos se rechazan. Los valores pueden ser texto, números o fórmulas literales. La propuesta de este corte reemplaza una sola celda con texto literal de hasta 120 caracteres, incluso si comienza con `=`. El fixture no evalúa fórmulas ni abre enlaces.
+
+- El [recibo del diff](evidence/studio/window-2/sheets-recibo-local.json) incluye la huella que liga actor y espacio, selección, archivo y revisión, pestaña y revisión, rango activo, celda, permiso, valores y operación. Una vista más reciente o una nueva elección invalida el ticket anterior. También se verifica expiración y revocación al preparar el diff. No existe una API de aplicación.
+- [Rango y diff en escritorio](evidence/studio/window-2/sheets-rango-y-diff.png) y [rango de solo lectura en móvil](evidence/studio/window-2/sheets-rango-movil.png). El mismo comando de Chromium de la demo anterior reproduce Docs y Sheets. Verifica cambio de tipo, navegación de teclado y foco, ES/EN, movimiento reducido, timeout con reintento, cambio de rango y eliminación de la vista después de revocar lectura.
+- 42 pruebas focalizadas aprobadas en SQLite y 42 en PostgreSQL desechable, con las regresiones de Docs, Calendar y ManageEngine. Pasaron los dos recorridos Chromium, el typecheck y las pruebas de locales. Se reutilizaron dependencias y se mantuvo más de 20 GiB disponibles.
+- El laboratorio valida un único cambio de celda y usa exclusivamente datos ficticios. Quedan fuera de la evidencia la API real de Sheets, cuentas, scopes y permisos reales, escritura y fórmulas evaluadas. Twilio permanece como único proveedor telefónico y no se tocaron llamadas, números ni cotizaciones.
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |
@@ -222,4 +235,4 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Siguiente prompt
 
-> Siguiente corte propuesto. Mantén el laboratorio exclusivamente local y añade un fixture de Sheets con libro, hoja, rango y columnas permitidos. Reutiliza búsqueda y selección exacta. Prepara una revisión de celdas con valor anterior, valor propuesto y tipo, validando permiso de campo, tenant y revisión. Conserva el diff sin aplicar. Prueba cambios de rango tras autorización, revocación, cursor cruzado y valores o fórmulas tratados como datos. Registra evidencia y decide por separado el acceso a un proveedor de pruebas.
+> Siguiente hito pequeño. En el mismo fixture, prepara una revisión de dos celdas con permisos distintos. Rechaza toda la propuesta si una celda está fuera del rango o una autorización cambió. Conserva el texto literal, el vínculo a revisión y el botón de aplicación deshabilitado. Comprueba que el caso positivo y el rechazo parcial compartan la misma UI de revisión antes de considerar un proveedor.
