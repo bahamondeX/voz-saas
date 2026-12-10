@@ -27,6 +27,7 @@ sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests")]
 from test_agent_catalogs import US_LOCAL, US_PRICE, stock  # noqa: E402
 from test_platform import PRICE, env, headers  # noqa: E402, F401
 
+from voz import studio_drive_fixture  # noqa: E402
 from voz.auth import GOOGLE_LAB_BASE_SCOPE  # noqa: E402
 from voz.config import settings  # noqa: E402
 from voz.db import Base, get_db  # noqa: E402
@@ -109,6 +110,9 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
                 client.cookies.set(cookie["name"], cookie["value"], path=cookie["path"])
             workspace = client.get("/api/v1/state").json()["workspaceId"]
             if width == 1280:
+                south = next(doc for doc in studio_drive_fixture.FILES if doc.folder == "Taller sur")
+                monkeypatch.setattr(settings(), "studio_drive_fixture_draft_grants",
+                                    json.dumps({workspace: [south.file_id(workspace)]}))
                 monkeypatch.setattr(settings(), "studio_calendar_fixture_grants", json.dumps({
                     workspace: {
                         "calendar-fixture": {"revision": "v1", "availability": True, "create": True,
@@ -292,6 +296,28 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
                 drive.locator(".drive-preview").last.screenshot(
                     path=Path(out) / f"drive-fragmentos-{width}.png", style=".sidebar {visibility:hidden}"
                 )
+            if width == 1280:
+                drive.get_by_label("Línea a cambiar").select_option("2")
+                drive.get_by_label("Texto de reemplazo").fill("Usa la lista ficticia de repuestos.")
+                drive.get_by_role("button", name="Revisar cambio local").click()
+                expect(drive.get_by_role("heading", name="Cambio propuesto · sin aplicar")).to_be_focused()
+                expect(drive.get_by_role("button", name="Aplicar cambio")).to_be_disabled()
+                expect(drive.locator("del")).to_have_text("Entrega la lista de repuestos al responsable.")
+                expect(drive.locator("ins")).to_have_text("Usa la lista ficticia de repuestos.")
+                if out:
+                    drive.locator(".drive-diff").screenshot(path=Path(out) / "drive-diff-local.png")
+            else:
+                expect(drive.get_by_role("button", name="Revisar cambio local")).to_have_count(0)
+            drive_selection = client.get("/api/v1/studio/fixtures/drive/state").json()
+            revoke = client.put("/api/v1/studio/fixtures/drive/selection",
+                                headers={**headers(client), "Origin": origin},
+                                json={"revision": drive_selection["revision"], "files": []})
+            assert revoke.is_success
+            opener.click()
+            expect(drive.get_by_role("alert")).to_have_text("La selección o la búsqueda cambió. Empieza de nuevo.")
+            expect(drive.get_by_role("heading", name="Fragmentos de solo lectura")).to_have_count(0)
+            expect(drive.get_by_role("listitem")).to_have_count(0)
+            expect(drive.get_by_text("0 archivos seleccionados")).to_be_visible()
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")

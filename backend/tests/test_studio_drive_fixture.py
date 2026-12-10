@@ -42,6 +42,7 @@ def test_authorization_precedes_ranking_and_exact_read(env, monkeypatch):
     assert select(b, b_state["revision"], [a_id]).status_code == 404
     assert select(a, picker["revision"], ["https://example.test/arbitrary"]).status_code == 404
     assert pick(a, "Taller sur", "Taller norte", "Operaciones").is_success
+    assert select(a, picker["revision"], []).status_code == 409
     assert pick(b, "Taller sur").is_success
     original_rank = fixture.rank_candidates
 
@@ -108,3 +109,39 @@ def test_cursor_revocation_revision_timeout_and_untrusted_text(env, monkeypatch)
     assert failed.status_code == 504 and "results" not in failed.json()
     monkeypatch.setattr(fixture, "rank_candidates", original_rank)
     assert len(post(a, "/search", query=QUERY).json()["results"]) == 1
+
+
+def test_document_diff_is_separately_granted_local_and_never_applied(env, monkeypatch):
+    import json
+
+    client = account()
+    monkeypatch.setattr(settings(), "studio_drive_fixture", True)
+    workspace = client.get("/api/v1/state").json()["workspaceId"]
+    post(client, "/connect")
+    assert pick(client, "Taller norte", "Taller sur").is_success
+    results = post(client, "/search", query=QUERY).json()["results"]
+    south = next(item for item in results if item["folder"] == "Taller sur")
+    north = next(item for item in results if item["folder"] == "Taller norte")
+    selected = post(client, "/choose", ticket=south["ticket"]).json()["ticket"]
+    other = post(client, "/choose", ticket=north["ticket"]).json()["ticket"]
+    original = post(client, "/read", ticket=selected).json()
+    edit = {"ticket": selected, "line": 2, "replacement": "Usa la lista ficticia de repuestos."}
+    assert original["canDraft"] is False
+    assert post(client, "/diffs", **edit).status_code == 403
+    monkeypatch.setattr(settings(), "studio_drive_fixture_draft_grants", json.dumps({workspace: [south["id"]]}))
+    assert post(client, "/read", ticket=selected).json()["canDraft"] is True
+    assert post(client, "/diffs", **{**edit, "ticket": other}).status_code == 403
+    assert post(client, "/diffs", **{**edit, "replacement": "una\ndos"}).status_code == 422
+    assert post(client, "/diffs", **{**edit, "replacement": original["fragments"][1]["text"]}).status_code == 422
+    diff = post(client, "/diffs", **edit).json()
+    assert diff["before"] == original["fragments"][1]["text"]
+    assert diff["after"] == edit["replacement"] and diff["applyAvailable"] is False
+    assert diff["digest"] == post(client, "/diffs", **edit).json()["digest"]
+    assert diff["digest"] != post(client, "/diffs", **{**edit, "replacement": "Otra revisión"}).json()["digest"]
+    assert post(client, "/diffs/apply", digest=diff["digest"]).status_code == 404
+    assert post(client, "/read", ticket=selected).json()["fragments"] == original["fragments"]
+
+    monkeypatch.setattr(settings(), "studio_drive_fixture_draft_grants", "{}")
+    assert post(client, "/diffs", **edit).status_code == 403
+    assert pick(client, "Taller norte").is_success
+    assert post(client, "/diffs", **edit).status_code == 409

@@ -4,7 +4,7 @@ type FileMetadata = {id: string; title: string; folder: string; type: 'doc'; can
 type Candidate = FileMetadata & {ticket: string};
 type Selection = {connected: boolean; revision: string; files: string[]};
 type Picker = Selection & {options: FileMetadata[]};
-type Preview = {file: FileMetadata; revision: string; fragments: {line: number; text: string}[]};
+type Preview = {file: FileMetadata; revision: string; canDraft: boolean; fragments: {line: number; text: string}[]};
 const { t } = useStudioPreferences();
 const path = 'studio/fixtures/drive';
 const selection = ref<Selection>();
@@ -17,6 +17,11 @@ const cursor = ref<string | null>(null);
 const searched = ref(false);
 const chosen = ref<{file: FileMetadata; ticket: string}>();
 const preview = ref<Preview>();
+const line = ref(1);
+const replacement = ref('');
+const diff = ref<{line: number; before: string; after: string; digest: string; applyAvailable: false}>();
+const diffHeading = ref<HTMLElement>();
+watch([line, replacement], () => { diff.value = undefined; });
 const busy = ref(false);
 const error = ref('');
 const retry = shallowRef<() => Promise<void>>();
@@ -37,6 +42,11 @@ async function run(action: () => Promise<void>, focus?: () => void) {
     const failure = cause as Error;
     error.value = failure.name === 'TimeoutError' ? 'La solicitud tardó demasiado. Puedes reintentar.' : failure.message;
     if (!(failure instanceof ApiError) || failure.status >= 500) retry.value = action;
+    if (failure instanceof ApiError && [403, 409].includes(failure.status)) {
+      clearResults();
+      dialog.value?.close();
+      selection.value = await api<Selection>(path + '/state').catch(() => undefined);
+    }
   } finally { busy.value = false; }
   if (!error.value && focus) {
     await nextTick();
@@ -50,6 +60,7 @@ function clearResults() {
   searched.value = false;
   chosen.value = undefined;
   preview.value = undefined;
+  diff.value = undefined;
 }
 
 function connect() {
@@ -99,6 +110,9 @@ function search(next?: string) {
 
 function selectCandidate(candidate: Candidate) {
   preview.value = undefined;
+  diff.value = undefined;
+  replacement.value = '';
+  line.value = 1;
   chosen.value = undefined;
   return run(async () => {
     chosen.value = await api(path + '/choose', {body: {ticket: candidate.ticket}});
@@ -109,11 +123,21 @@ function readSelected() {
   const ticket = chosen.value?.ticket;
   if (!ticket) return;
   preview.value = undefined;
+  diff.value = undefined;
   return run(async () => {
     preview.value = await api<Preview>(path + '/read', {body: {ticket}, signal: AbortSignal.timeout(8000)});
     await nextTick();
     previewHeading.value?.focus();
   });
+}
+
+function prepareDiff() {
+  const ticket = chosen.value?.ticket;
+  if (!ticket || !preview.value?.canDraft || !replacement.value.trim()) return;
+  diff.value = undefined;
+  return run(async () => {
+    diff.value = await api(path + '/diffs', {body: {ticket, line: line.value, replacement: replacement.value}});
+  }, () => diffHeading.value?.focus());
 }
 
 onMounted(() => run(async () => { selection.value = await api<Selection>(path + '/state'); }));
@@ -167,6 +191,27 @@ onMounted(() => run(async () => { selection.value = await api<Selection>(path + 
         <cite>{{ t('Línea {line}', {line: fragment.line}) }}</cite>
         <p>{{ fragment.text }}</p>
       </blockquote>
+      <form v-if="preview.canDraft" @submit.prevent="prepareDiff">
+        <h5>{{ t('Proponer un cambio local') }}</h5>
+        <label class="field"><span>{{ t('Línea a cambiar') }}</span>
+          <select v-model="line" :disabled="busy">
+            <option v-for="fragment in preview.fragments" :key="fragment.line" :value="fragment.line">{{ fragment.line }}</option>
+          </select>
+        </label>
+        <label class="field"><span>{{ t('Texto de reemplazo') }}</span>
+          <input v-model="replacement" :disabled="busy" required maxlength="400"/>
+        </label>
+        <button class="button outline small" :disabled="busy || !replacement.trim()">{{ t('Revisar cambio local') }}</button>
+      </form>
+      <div v-if="diff" class="drive-diff">
+        <h5 ref="diffHeading" tabindex="-1">{{ t('Cambio propuesto · sin aplicar') }}</h5>
+        <dl>
+          <dt>{{ t('Antes · línea {line}', {line: diff.line}) }}</dt><dd><del>{{ diff.before }}</del></dd>
+          <dt>{{ t('Después · línea {line}', {line: diff.line}) }}</dt><dd><ins>{{ diff.after }}</ins></dd>
+        </dl>
+        <p class="micro">{{ t('La aplicación de cambios no está habilitada en el laboratorio.') }}</p>
+        <button type="button" class="button outline small" disabled>{{ t('Aplicar cambio') }}</button>
+      </div>
     </div>
 
     <dialog ref="dialog" class="drive-dialog" :aria-labelledby="pickerId" @close="pickerButton?.focus()" @cancel="busy && $event.preventDefault()">
@@ -193,5 +238,5 @@ onMounted(() => run(async () => { selection.value = await api<Selection>(path + 
 .fixture-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
 .drive-dialog{color:var(--studio-text);background:var(--studio-card);border:1px solid var(--studio-line);border-radius:1rem;max-width:min(32rem,calc(100vw - 2rem));padding:1rem}
 .drive-dialog::backdrop{background:#100d12b8}.drive-dialog label{display:block;padding:.25rem}.drive-dialog fieldset{margin-block:.75rem}
-.drive-preview{background:var(--studio-soft);padding:.8rem;border-radius:.75rem;overflow-wrap:anywhere}.drive-preview blockquote{margin:.6rem 0;padding-inline-start:.75rem;border-inline-start:2px solid var(--studio-accent)}
+.drive-preview{background:var(--studio-soft);padding:.8rem;border-radius:.75rem;overflow-wrap:anywhere}.drive-diff dd{margin:0 0 .45rem}.drive-preview blockquote{margin:.6rem 0;padding-inline-start:.75rem;border-inline-start:2px solid var(--studio-accent)}
 </style>

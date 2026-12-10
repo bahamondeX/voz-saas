@@ -656,5 +656,16 @@
   "Conecta la cuenta ficticia primero.": "Connect the test account first.",
   "La selección cambió. Abre el selector de nuevo.": "The selection changed. Open the picker again.",
   "Archivo ficticio no disponible.": "Test file unavailable.",
-  "La solicitud tardó demasiado. Puedes reintentar.": "The request timed out. You can retry."
+  "La solicitud tardó demasiado. Puedes reintentar.": "The request timed out. You can retry.",
+  "Proponer un cambio local": "Propose a local change",
+  "Línea a cambiar": "Line to change",
+  "Texto de reemplazo": "Replacement text",
+  "Revisar cambio local": "Review local change",
+  "Cambio propuesto · sin aplicar": "Proposed change · not applied",
+  "Antes · línea {line}": "Before · line {line}",
+  "Después · línea {line}": "After · line {line}",
+  "La aplicación de cambios no está habilitada en el laboratorio.": "Applying changes is disabled in the lab.",
+  "Aplicar cambio": "Apply change",
+  "Este archivo no tiene permiso para preparar cambios locales.": "This file does not allow local change proposals.",
+  "Selecciona una línea de la vista previa e indica un cambio.": "Select a preview line and enter a change."
 }

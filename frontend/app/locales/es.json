@@ -656,5 +656,16 @@
   "Conecta la cuenta ficticia primero.": "Conecta la cuenta ficticia primero.",
   "La selección cambió. Abre el selector de nuevo.": "La selección cambió. Abre el selector de nuevo.",
   "Archivo ficticio no disponible.": "Archivo ficticio no disponible.",
-  "La solicitud tardó demasiado. Puedes reintentar.": "La solicitud tardó demasiado. Puedes reintentar."
+  "La solicitud tardó demasiado. Puedes reintentar.": "La solicitud tardó demasiado. Puedes reintentar.",
+  "Proponer un cambio local": "Proponer un cambio local",
+  "Línea a cambiar": "Línea a cambiar",
+  "Texto de reemplazo": "Texto de reemplazo",
+  "Revisar cambio local": "Revisar cambio local",
+  "Cambio propuesto · sin aplicar": "Cambio propuesto · sin aplicar",
+  "Antes · línea {line}": "Antes · línea {line}",
+  "Después · línea {line}": "Después · línea {line}",
+  "La aplicación de cambios no está habilitada en el laboratorio.": "La aplicación de cambios no está habilitada en el laboratorio.",
+  "Aplicar cambio": "Aplicar cambio",
+  "Este archivo no tiene permiso para preparar cambios locales.": "Este archivo no tiene permiso para preparar cambios locales.",
+  "Selecciona una línea de la vista previa e indica un cambio.": "Selecciona una línea de la vista previa e indica un cambio."
 }

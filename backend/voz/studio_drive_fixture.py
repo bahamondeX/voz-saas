@@ -5,16 +5,18 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import Operation, get_db
-from .security import current_user, seal, unseal, workspace_for
+from .security import current_user, digest, seal, unseal, workspace_for
 from .workspaces import lock_draft
 
 PREFIX = "/api/v1/studio/fixtures/drive"
@@ -72,6 +74,30 @@ class Ticket(Input):
     ticket: str = Field(min_length=1, max_length=2000)
 
 
+class DiffRequest(Ticket):
+    line: int = Field(ge=1, le=2)
+    replacement: str = Field(min_length=1, max_length=400)
+
+    @field_validator("replacement")
+    @classmethod
+    def single_line(cls, value: str) -> str:
+        value = value.strip()
+        if not value or len(value.splitlines()) != 1:
+            raise ValueError("Usa una sola línea de texto.")
+        return value
+
+
+DRAFT_GRANTS = TypeAdapter(dict[str, list[UUID]])
+
+
+def can_draft(w, doc):
+    try:
+        grants = DRAFT_GRANTS.validate_json(settings().studio_drive_fixture_draft_grants)
+    except ValidationError:
+        return False
+    return UUID(doc.file_id(w.id)) in grants.get(w.id, [])
+
+
 def selection_key(w):
     return f"{w.id}:drive-selection:{w.owner_id}"
 
@@ -85,12 +111,22 @@ def state(row):
 
 
 def save(db, w, row, data):
-    if not row:
-        row = Operation(id=selection_key(w), workspace_id=w.id, kind="drive-fixture-selection", data="{}")
-        db.add(row)
-    row.data = json.dumps({**data, "revision": str(uuid4())})
-    db.commit()
-    return state(row)
+    payload = {**data, "revision": str(uuid4())}
+    encoded = json.dumps(payload)
+    if row:
+        changed = db.execute(update(Operation).where(
+            Operation.id == row.id, Operation.data == row.data,
+        ).values(data=encoded)).rowcount
+        if changed != 1:
+            raise HTTPException(409, "La selección cambió. Abre el selector de nuevo.")
+    else:
+        db.add(Operation(id=selection_key(w), workspace_id=w.id, kind="drive-fixture-selection", data=encoded))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "La selección cambió. Abre el selector de nuevo.") from None
+    return payload
 
 
 def metadata(doc, workspace_id):
@@ -220,6 +256,21 @@ def choose(body: Ticket, user=Depends(current_user), db: Session = Depends(get_d
 @router.post("/read")
 def read(body: Ticket, user=Depends(current_user), db: Session = Depends(get_db)):
     w, _, doc = chosen(db, user, body.ticket, "read")
-    return {"file": metadata(doc, w.id), "revision": doc.revision, "fragments": [
+    return {"file": metadata(doc, w.id), "revision": doc.revision, "canDraft": can_draft(w, doc), "fragments": [
         {"line": number, "text": text} for number, text in enumerate(doc.text[:2], 1)
     ]}
+
+
+@router.post("/diffs")
+def prepare_diff(body: DiffRequest, user=Depends(current_user), db: Session = Depends(get_db)):
+    w, binding, doc = chosen(db, user, body.ticket, "read")
+    if not can_draft(w, doc):
+        raise HTTPException(403, "Este archivo no tiene permiso para preparar cambios locales.")
+    if body.line > len(doc.text) or body.replacement == doc.text[body.line - 1]:
+        raise HTTPException(422, "Selecciona una línea de la vista previa e indica un cambio.")
+    change = {
+        "file": metadata(doc, w.id), "revision": doc.revision, "line": body.line,
+        "before": doc.text[body.line - 1], "after": body.replacement,
+    }
+    fingerprint = digest(json.dumps({**binding, **change}, sort_keys=True))
+    return {**change, "digest": fingerprint, "applyAvailable": False}
