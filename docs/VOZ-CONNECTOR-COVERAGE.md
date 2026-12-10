@@ -5,10 +5,10 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 80 | 13 | 67 | 0 | 0 | 12 | 12 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 15 | 15 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 5 | 5 | 0 | 3 | 0 | 0 |
 
-Funciones distintas por conector, antes de contar superficies: 125.
+Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 
 ## Diferencias entre superficies
@@ -67,6 +67,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | gmail | configuration | followup | lab |  | Lab Google · followup |
 | gmail | configuration | mail_reply | lab | contract · test_google_lab_gmail.py, postgres · test_google_lab_gmail.py | Lab Google · mail_reply |
 | gmail | configuration | mail_thread | lab |  | Lab Google · mail_thread |
+| gmail | configuration | review-legacy-mail | registered | contract · test_platform.py, postgres · test_platform.py | Correo Ajustes · review-legacy-mail |
 | gmail | configuration | verify-thread | registered | contract · test_google_lab_gmail.py, postgres · test_google_lab_gmail.py | Verificación Ajustes · verify-thread |
 | gmail | voice | email | registered | contract · test_platform.py::test_agent_only_drafts_owner_approves_email, postgres · test_platform.py::test_agent_only_drafts_owner_approves_email | Voz /request · email |
 | google-calendar | composer | availability | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /calendar/availability; Fixture Composer · GET /calendar/calendars; Fixture Composer · GET /calendar/proposals/{proposal_id}; Fixture Composer · POST /calendar/proposals; Fixture Composer · POST /calendar/proposals/{proposal_id}/cancel; Fixture Composer · POST /calendar/proposals/{proposal_id}/confirm |
@@ -123,6 +124,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | linear | composer-assignment | read | assignment |  | Asignación Composer · read |
 | linear | configuration | prepare · Equipo del caso · Revisar las coincidencias y escalar la incidencia existente | lab |  | Lab CRM · prepare |
 | linear | configuration | read | lab |  | Lab CRM · read |
+| microsoft | configuration | review-legacy-mail | registered | contract · test_studio.py, postgres · test_studio.py | Correo Ajustes · review-legacy-mail |
+| microsoft | configuration | review-mail-send | registered | contract · test_commerce.py, postgres · test_commerce.py | Graph comercial · review-mail-send |
 | microsoft | voice | availability | registered |  | Voz /request · availability |
 | microsoft | voice | email | registered |  | Voz /request · email |
 | microsoft | voice | meeting | registered |  | Voz /request · meeting |

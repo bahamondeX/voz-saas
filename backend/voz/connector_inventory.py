@@ -105,6 +105,12 @@ def rows():
     for operation, target, api, status in NOTION:
         items.append(("notion", "Notion web/fixture", operation, target, f"{api}; {status}"))
     items.extend((
+        ("gmail", "Correo Ajustes", "review-legacy-mail", "Titular, conexión y mensaje exactos",
+         "Comprobante con revisión y vencimiento; un destinatario y texto literal"),
+        ("microsoft", "Correo Ajustes", "review-legacy-mail", "Titular, conexión y mensaje exactos",
+         "Mail.Send y comprobante separado; 202 acredita aceptación, sin prueba de entrega"),
+        ("microsoft", "Graph comercial", "review-mail-send", "Cuenta Entra y receta; destinatario, texto y documentos exactos",
+         "Mail.Send para despacho; Mail.Read para conciliación; digest y vencimiento por ejecución"),
         ("gmail", "Verificación Ajustes", "verify-thread", "Hilo y mensaje sintético exactos con alcance vigente",
          "Solo lectura y metadata mínima; verificación ligada al permiso y al destino"),
         ("slack", "Verificación Ajustes", "verify-channel", "Canal fijado, público, no compartido y con membresía",
@@ -188,6 +194,7 @@ def rows():
 
 GATES = {
     "Verificación Ajustes": "Recurso exacto del workspace; permiso local de lectura",
+    "Correo Ajustes": "Titular, concesión de envío vigente y revisión explícita",
     "Calendar Ajustes": "Actor autenticado; grants efectivos y aprobación explícita",
     "Contrato fixture Google": "Laboratorio y autorización de recurso; proveedor externo pendiente",
     "Apps": "Registro del producto",
@@ -245,6 +252,8 @@ def gate(row):
 
 def evidence(row):
     connector, surface, operation, *_ = row
+    if surface == "Correo Ajustes" or operation == "review-mail-send":
+        return "PostgreSQL y fakes HTTP; revisión, acuse incierto y ningún segundo envío"
     if surface == "Verificación Ajustes":
         return "PostgreSQL y HTTP interceptado; recursos ajenos y revocación rechazados"
     if surface == "Calendar Ajustes":

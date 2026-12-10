@@ -22,6 +22,7 @@ from .studio_receipts import ReceiptSummary, finish_fixture_review
 PREFIX = "/api/v1/studio/fixtures/slack"
 REVIEW = "slack-fixture-draft-review"
 COPY = "slack-fixture-draft"
+ACTIVE = "slack-fixture-active-review"
 MISSING = "Canal o borrador de laboratorio no disponible."
 MENTION = re.compile(r"@(here|channel|everyone)\b|<(?:@|#|!)", re.IGNORECASE)
 
@@ -168,9 +169,19 @@ def choose(body: Choice, user=Depends(current_user), db: Session = Depends(get_d
 
 @router.post("/reviews", status_code=201)
 def preview(body: Draft, user=Depends(current_user), db: Session = Depends(get_db)):
-    grant, binding = scope(db, user)
+    grant, binding = scope(db, user, lock=True)
     channel = selected(body.ticket, grant, binding)
+    active_key = "slack-active:" + digest(f"{binding['workspace']}/{binding['actor']}")
+    active = db.get(Operation, active_key)
+    if active:
+        old, plan = get_review(db, binding, UUID(active.data), lock=True)
+        if old.status == "pending":
+            finish_fixture_review(old, plan, "superseded")
     operation = uuid4()
+    if active is None:
+        db.add(Operation(id=active_key, workspace_id=binding["workspace"], kind=ACTIVE, data=str(operation)))
+    else:
+        active.data = str(operation)
     expires = int(time.time()) + 180
     plan = {**selection_scope(grant, binding), "operationId": str(operation), "expiresAt": expires,
             "action": "save-local-channel-draft", "channel": metadata(channel, grant), "text": body.text}

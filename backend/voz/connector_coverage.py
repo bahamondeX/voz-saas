@@ -12,7 +12,7 @@ SURFACES = {
     "Contrato fixture Google": "composer", "Lab Google": "configuration",
     "Lab CRM": "configuration", "Lab B2B": "configuration", "Lab retail": "configuration",
     "Notion web/fixture": "configuration", "Graph comercial": "configuration",
-    "Calendar Ajustes": "configuration", "Verificación Ajustes": "configuration",
+    "Calendar Ajustes": "configuration", "Verificación Ajustes": "configuration", "Correo Ajustes": "configuration",
     "Voz /request": "voice", "Voz comercial": "voice", "Voz en Preview": "voice",
 }
 LEVELS = ("contract", "postgres", "browser", "synthetic-voice", "staging", "real")
@@ -159,6 +159,11 @@ def witness(key, state):
         found.update(contract="test_google_lab_gmail.py", postgres="test_google_lab_gmail.py")
     if key == ("slack", "configuration", "verify-channel"):
         found.update(contract="test_integration_catalog.py", postgres="test_integration_catalog.py")
+    if key[1:] == ("configuration", "review-legacy-mail"):
+        source = "test_platform.py" if connector == "gmail" else "test_studio.py"
+        found.update(contract=source, postgres=source)
+    if key == ("microsoft", "configuration", "review-mail-send"):
+        found.update(contract="test_commerce.py", postgres="test_commerce.py")
     if key == ("gmail", "voice", "email"):
         found.update(contract="test_platform.py::test_agent_only_drafts_owner_approves_email",
                      postgres="test_platform.py::test_agent_only_drafts_owner_approves_email")

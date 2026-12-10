@@ -171,3 +171,14 @@ def test_timeout_rolls_back_or_recovers_exact_receipt(pilot, env, monkeypatch, a
             confirm(a, plan)
     assert get(a, f"/reviews/{plan['operationId']}").json()["status"] == ("confirmed" if after_commit else "pending")
     assert len(copies(env)) == int(after_commit)
+
+
+def test_edited_destination_and_text_supersede_previous_review(pilot, env):
+    owner, _, _, _ = pilot
+    previous = review(owner, choose(owner), text="Texto original").json()
+    newer = review(owner, choose(owner, "C-FIX-2"), text="Texto corregido").json()
+    assert newer["channel"]["id"] != previous["channel"]["id"]
+    assert confirm(owner, previous).status_code == 409
+    assert get(owner, "/reviews/" + previous["operationId"]).json()["status"] == "superseded"
+    assert not copies(env)
+    assert post(owner, "/publish", operationId=newer["operationId"]).status_code == 404

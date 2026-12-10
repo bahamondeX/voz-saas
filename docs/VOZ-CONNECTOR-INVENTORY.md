@@ -2,7 +2,7 @@
 
 Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. Cada fila representa un registro, un despacho o un hueco identificado. Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.
 
-Entradas por superficie (269 en total): Apps (40), Asignación Composer (43), Calendar Ajustes (2), Catálogo (6), Contrato fixture Google (4), Fixture Composer (70), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Verificación Ajustes (2), Voz /request (7), Voz comercial (12), Voz en Preview (3).
+Entradas por superficie (272 en total): Apps (40), Asignación Composer (43), Calendar Ajustes (2), Catálogo (6), Contrato fixture Google (4), Correo Ajustes (2), Fixture Composer (70), Graph comercial (7), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Verificación Ajustes (2), Voz /request (7), Voz comercial (12), Voz en Preview (3).
 
 ## Inventario reproducible
 
@@ -56,6 +56,7 @@ Entradas por superficie (269 en total): Apps (40), Asignación Composer (43), Ca
 | gmail | Apps | listing | Enviar seguimiento tras tu aprobación. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | gmail | Asignación Composer | approval | Hilo sintético autorizado | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | gmail | Asignación Composer | read | Hilo sintético autorizado | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| gmail | Correo Ajustes | review-legacy-mail | Titular, conexión y mensaje exactos | Comprobante con revisión y vencimiento; un destinatario y texto literal | Titular, concesión de envío vigente y revisión explícita | PostgreSQL y fakes HTTP; revisión, acuse incierto y ningún segundo envío |
 | gmail | Fixture Composer | GET /gmail/recipients | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
 | gmail | Fixture Composer | GET /gmail/reviews/{operation} | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
 | gmail | Fixture Composer | POST /gmail/reviews | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
@@ -156,6 +157,8 @@ Entradas por superficie (269 en total): Apps (40), Asignación Composer (43), Ca
 | linear | Lab CRM | read | Referencia del caso y recurso configurado | Fixture o lectura sandbox | STUDIO_CRM_LAB y aceptación | Consultar suites y recibos del conector |
 | mercado-libre | Apps | listing | OAuth del vendedor y autorización de pedidos en el sitio correspondiente. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | mercado-pago-negocio | Apps | listing | Aplicación OAuth independiente de las recargas y consentimiento del comerciante. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
+| microsoft | Correo Ajustes | review-legacy-mail | Titular, conexión y mensaje exactos | Mail.Send y comprobante separado; 202 acredita aceptación, sin prueba de entrega | Titular, concesión de envío vigente y revisión explícita | PostgreSQL y fakes HTTP; revisión, acuse incierto y ningún segundo envío |
+| microsoft | Graph comercial | review-mail-send | Cuenta Entra y receta; destinatario, texto y documentos exactos | Mail.Send para despacho; Mail.Read para conciliación; digest y vencimiento por ejecución | MICROSOFT_COMMERCE_ENABLED y política de piloto | PostgreSQL y fakes HTTP; revisión, acuse incierto y ningún segundo envío |
 | microsoft | Voz /request | availability | Conexión del workspace | Consulta | Credencial de herramienta, conexión y política del agente | Consultar suites y recibos del conector |
 | microsoft | Voz /request | email | Conexión del workspace | Borrador para aprobación del propietario | Credencial de herramienta, conexión y política del agente | Consultar suites y recibos del conector |
 | microsoft | Voz /request | meeting | Conexión del workspace | Borrador para aprobación del propietario | Credencial de herramienta, conexión y política del agente | Consultar suites y recibos del conector |

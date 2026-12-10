@@ -4,7 +4,7 @@ import { ApiError } from '~/composables/useApi';
 type Channel = {id: string; name: string; team: string; visibility: 'private' | 'public'};
 type Selection = {channel: Channel; ticket: string; canSave: boolean};
 type Review = {operationId: string; digest: string; channel: Channel; text: string; canSave: boolean};
-type State = 'confirmed' | 'cancelled' | 'expired' | 'revoked' | 'stale' | 'uncertain';
+type State = 'confirmed' | 'cancelled' | 'expired' | 'revoked' | 'stale' | 'superseded' | 'uncertain';
 type Receipt = {operationId: string; status: State | 'pending'};
 
 const {t} = useStudioPreferences();
@@ -31,6 +31,7 @@ const labels = {
   expired: 'La revisión ficticia venció.',
   revoked: 'El permiso cambió. No se guardó el borrador.',
   stale: 'El canal cambió. No se guardó el borrador.',
+  superseded: 'Otra revisión sustituyó este borrador.',
   uncertain: 'Resultado incierto. Consulta el recibo antes de decidir.',
 } as const;
 
