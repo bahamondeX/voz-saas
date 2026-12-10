@@ -214,9 +214,12 @@ def safe_link(link):
     return None
 
 
-def file_record(data, folder):
-    if not data.get("id"):
-        raise GraphError("archivo_no_confirmado")
+def file_record(data, folder, filename):
+    parent = data.get("parentReference") if isinstance(data, dict) else None
+    if (not isinstance(parent, dict) or not isinstance(data.get("id"), str) or not data["id"]
+            or data.get("name") != filename or parent.get("driveId") != folder.drive
+            or parent.get("id") != folder.item or data.get("remoteItem")):
+        raise GraphError("archivo_no_coincide", uncertain=True)
     return {"drive": folder.drive, "item": data["id"], "url": safe_link(data.get("webUrl"))}
 
 

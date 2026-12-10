@@ -148,7 +148,7 @@ class Runner:
                 if exc.status == 404:
                     raise GraphError("archivo_pendiente_verificacion", retry=15) from exc
                 raise
-            record = action.file_record(metadata, cfg.folder)
+            record = action.file_record(metadata, cfg.folder, filename)
             path = action.item(SimpleNamespace(**record))
             stored = await graph.request("GET", path + "/content", download=True, limit=1_300_000)
             if stored != payload:
@@ -156,7 +156,7 @@ class Runner:
         else:
             self.mark_effect(effect)
             uploaded = await action.upload(graph, cfg.folder, filename, payload, content_type)
-            record = action.file_record(uploaded, cfg.folder)
+            record = action.file_record(uploaded, cfg.folder, filename)
         self.save(clear_effect=True, **{extension: record})
 
     async def document(self, _state):

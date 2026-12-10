@@ -234,7 +234,11 @@ def test_durable_quote_approval_isolation_and_uncertain_send(dbfx):
         def store(request):
             ext = "pdf" if ".pdf" in request.url.path else "docx"
             uploaded[ext] = request.content
-            return httpx.Response(201, json={"id": ext, "webUrl": f"https://voz.sharepoint.com/{ext}"})
+            filename = request.url.path.rsplit("/", 2)[1].removesuffix(":")
+            return httpx.Response(201, json={
+                "id": ext, "name": filename, "webUrl": f"https://voz.sharepoint.com/{ext}",
+                "parentReference": {"id": "target", "driveId": "d"},
+            })
 
         upload = mocked.put(url__regex=rf"{GRAPH}/drives/d/items/target:/VOZ-.*:/content").mock(side_effect=store)
 
@@ -1315,6 +1319,74 @@ def test_excel_settings_reconciles_exact_follow_up_row_without_replaying(dbfx, c
                 assert get(owner, job)["result"]["excel"] == {"reference": row[1]}
                 assert get(owner, job)["status"] == "done" and append.call_count == 1
                 assert decide(owner, job, "reconcile").status_code == 409
+                assert not await tick(saver, factory)
+
+        asyncio.run(scenario())
+
+
+def test_word_and_onedrive_settings_recover_only_exact_document_bytes_and_parent(dbfx):
+    from hashlib import sha256
+
+    from voz.db import CommerceRecipe
+
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    owner, workspace, recipe, _ = setup(dbfx)
+    outsider = account("outside-word-approval@example.com")
+    make_published(factory, recipe, workspace)
+    raw_template = template()
+    with factory() as db:
+        db.get(CommerceRecipe, recipe).template_hash = sha256(raw_template).hexdigest()
+        db.commit()
+    root = GRAPH + "/drives/d/items/target"
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        _, _ = graph_files(upstream)
+        upstream.get(GRAPH + "/drives/d/items/template/content").respond(content=raw_template)
+        job = submit(owner, recipe, QUOTE)["id"]
+        word_name, pdf_name = f"VOZ-{job}.docx", f"VOZ-{job}.pdf"
+        word_url, pdf_url = f"{root}:/{word_name}:", f"{root}:/{pdf_name}:"
+        word = upstream.put(word_url + "/content").mock(side_effect=httpx.ReadTimeout("Fixture upload reply lost"))
+        docx_ref = {"id": "verified-docx", "name": word_name, "parentReference": {"driveId": "d", "id": "target"}}
+        pdf = upstream.put(pdf_url + "/content").respond(201, json={
+            "id": "verified-pdf", "name": pdf_name, "parentReference": {"driveId": "d", "id": "target"},
+        })
+        metadata = upstream.get(word_url).respond(json={
+            **docx_ref, "parentReference": {"driveId": "another-drive", "id": "target"},
+        })
+        download = upstream.get(GRAPH + "/drives/d/items/verified-docx/content").respond(content=b"wrong bytes")
+
+        async def scenario():
+            async with saver_for(dbfx) as saver:
+                assert await tick(saver, factory)
+                status = get(owner, job)
+                assert status["status"] == "uncertain" and status["has_docx"] and status["reconcilable"]
+                word_bytes = word.calls.last.request.content
+                assert word.calls.last.request.url.params["@microsoft.graph.conflictBehavior"] == "fail"
+                rendered = Document(BytesIO(word_bytes))
+                assert any("Cliente de prueba" in paragraph.text for paragraph in rendered.paragraphs)
+                assert get(outsider, job)["detail"] == "Ejecución no encontrada."
+                assert decide(outsider, job, "reconcile").status_code == 404
+                assert decide(owner, job, "reconcile").json()["status"] == "queued"
+                assert await tick(saver, factory)
+                assert get(owner, job)["status"] == "uncertain" and not download.called
+                metadata.respond(json=docx_ref)
+                assert decide(owner, job, "reconcile").json()["status"] == "queued"
+                assert await tick(saver, factory)
+                assert get(owner, job)["status"] == "uncertain" and download.call_count == 1
+
+                def content(request):
+                    return httpx.Response(200, content=PDF if request.url.params.get("format") == "pdf" else word_bytes)
+
+                download.mock(side_effect=content)
+                assert decide(owner, job, "reconcile").json()["status"] == "queued"
+                assert await tick(saver, factory)
+                result = get(owner, job)
+                assert result["status"] == "approval" and result["has_pdf"]
+                assert result["result"]["docx"]["item"] == "verified-docx"
+                assert result["result"]["pdf"]["item"] == "verified-pdf"
+                assert word.call_count == pdf.call_count == 1
+                assert decide(owner, job, "reject").json()["status"] == "cancelled"
                 assert not await tick(saver, factory)
 
         asyncio.run(scenario())

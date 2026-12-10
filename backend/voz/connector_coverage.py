@@ -181,6 +181,9 @@ def witness(key, state):
     if key == ("commerce", "voice", "mail"):
         source = "test_commerce.py::test_voice_mail_requires_the_current_conversations_document_and_owner_review"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
+    if key in {("word", "configuration", "generate-docx"), ("onedrive", "configuration", "create-file")}:
+        source = "test_commerce.py::test_word_and_onedrive_settings_recover_only_exact_document_bytes_and_parent"
+        found.update(contract=source, postgres=source)
     if key == ("excel", "configuration", "create-lead-row"):
         source = "test_commerce.py::test_excel_settings_reconciles_exact_follow_up_row_without_replaying"
         found.update(contract=source, postgres=source)

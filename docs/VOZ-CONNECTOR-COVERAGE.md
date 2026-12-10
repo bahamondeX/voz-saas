@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 71 | 71 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 73 | 73 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 19 | 19 | 0 | 17 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -144,7 +144,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | notion | configuration | read | registered | contract · test_notion_pinned_contract.py y test_crm_lab.py (lectura B2B paginada y cita), postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Lab CRM · read; Notion web/fixture · read |
 | notion | configuration | search | registered | contract · test_notion_pinned_contract.py, postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Notion web/fixture · search |
 | notion | voice | create-child | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
-| onedrive | configuration | create-file | registered |  | Graph comercial · create-file |
+| onedrive | configuration | create-file | registered | contract · test_commerce.py::test_word_and_onedrive_settings_recover_only_exact_document_bytes_and_parent, postgres · test_commerce.py::test_word_and_onedrive_settings_recover_only_exact_document_bytes_and_parent | Graph comercial · create-file |
 | onedrive | configuration | list-items | registered | contract · test_commerce.py::test_settings_resource_pagination_preserves_collection, postgres · test_commerce.py::test_settings_resource_pagination_preserves_collection | Graph comercial · list-items |
 | outlook-calendar | configuration | list-calendars | registered | contract · test_commerce.py, postgres · test_commerce.py | Graph comercial · list-calendars |
 | pipedrive | composer-assignment | approval | assignment |  | Asignación Composer · approval |
@@ -190,7 +190,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | woocommerce | composer-assignment | read | assignment |  | Asignación Composer · read |
 | woocommerce | configuration | prepare · Pedido y SKU del caso · Proponer una incidencia y revisión para cambio o devolución | lab | contract · test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku, postgres · test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku | Lab CRM · prepare |
 | woocommerce | configuration | read | lab | contract · test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku, postgres · test_crm_lab.py::test_woocommerce_support_draft_is_bound_to_the_verified_order_and_sku | Lab CRM · read |
-| word | configuration | generate-docx | registered |  | Graph comercial · generate-docx |
+| word | configuration | generate-docx | registered | contract · test_commerce.py::test_word_and_onedrive_settings_recover_only_exact_document_bytes_and_parent, postgres · test_commerce.py::test_word_and_onedrive_settings_recover_only_exact_document_bytes_and_parent | Graph comercial · generate-docx |
 | zendesk | composer | append-internal-note | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /zendesk/reviews/{operation}; Fixture Composer · POST /zendesk/review; Fixture Composer · POST /zendesk/reviews/{operation}/cancel; Fixture Composer · POST /zendesk/reviews/{operation}/confirm |
 | zendesk | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /zendesk/choose; Fixture Composer · POST /zendesk/search |
 | zendesk | composer-assignment | approval | assignment |  | Asignación Composer · approval |
