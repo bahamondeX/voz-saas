@@ -1,13 +1,16 @@
 # ruff: noqa: F811
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import uuid4
 
 import pytest
 import respx
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from test_platform import ORIGIN, PASSWORD, account, env, headers  # noqa: F401
 from test_studio_notion_fixture import QUERY, grant, permissions, policy, post
 
+from voz import studio_notion_mutations as mutations
 from voz.config import settings
 from voz.db import Operation
 from voz.main import app
@@ -143,3 +146,32 @@ def test_expired_review_and_unselected_destination(pilot, env):
     assert request(a, f"/{result['operationId']}").json()["status"] == "expired"
     assert finish(a, result).status_code == 409
     assert request(a, "/copy/view", {"ticket": ticket}).json()["createdChildIds"] == []
+
+
+
+def test_same_confirmation_on_distinct_postgres_connections_has_one_receipt(pilot, monkeypatch):
+    first, _, _, ticket = pilot
+    second = TestClient(app)
+    assert second.post("/api/v1/auth/login", headers={"Origin": ORIGIN},
+                       json={"email": "one@example.com", "password": PASSWORD}).is_success
+    plan = request(first, "/review", {"ticket": ticket, "action": "create-child",
+                                     "value": "Un solo hijo", "content": "Texto ficticio"}).json()
+    barrier = Barrier(2)
+    pids = []
+    original = mutations.scope
+
+    def synchronized_scope(db, user, *, lock=False):
+        if lock:
+            pids.append(db.scalar(text("SELECT pg_backend_pid()")))
+            barrier.wait(timeout=8)
+        return original(db, user, lock=lock)
+
+    with monkeypatch.context() as concurrent, ThreadPoolExecutor(max_workers=2) as pool:
+        concurrent.setattr(mutations, "scope", synchronized_scope)
+        results = list(pool.map(lambda client: finish(client, plan), (first, second)))
+    assert len(set(pids)) == 2
+    assert sorted(result.status_code for result in results) == [200, 409]
+    receipt = next(result.json() for result in results if result.is_success)
+    for client in (first, second):
+        assert request(client, f"/{plan['operationId']}").json() == receipt
+    assert request(first, "/copy/view", {"ticket": ticket}).json()["createdChildIds"] == [plan["operationId"]]

@@ -244,6 +244,8 @@ def test_pinned_read_contract_and_permission_gate(reader, grant, rows, expected,
         url, body = rows[len(calls)]
         assert str(request.url).split("?")[0] == url
         assert request.headers.get("Authorization")
+        if reader == work.notion_knowledge:
+            assert request.headers["Notion-Version"] == "2026-03-11"
         if reader == cases.linear:
             assert request.method == "POST"
             token = grant.token.get_secret_value()

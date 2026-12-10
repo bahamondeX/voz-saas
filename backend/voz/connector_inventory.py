@@ -225,7 +225,7 @@ def evidence(row):
     if surface == "Notion web/fixture":
         if operation in {"create-child", "update-title", "update-block"}:
             return "Copia PostgreSQL y recorrido Chromium; proveedor pendiente"
-        return "Contrato existente; proveedor no verificado en este tramo"
+        return "Contrato 2026-03-11 con HTTP ficticio; proveedor real pendiente"
     return "Registro de la superficie"
 
 
