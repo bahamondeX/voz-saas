@@ -315,3 +315,111 @@ def test_sheet_batch_is_canonical_and_refuses_whole_unauthorized_proposals(env, 
     assert newer["cells"] == opened["cells"]
     assert "ticket" in preview("turnos", "A1:B2")
     assert review(changes, active=newer["ticket"]).status_code == 409
+
+
+def test_sheet_fixture_confirmation_is_explicit_versioned_and_idempotent(env, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import select as select_rows
+
+    from voz.security import seal, unseal
+
+    a, b, grant, preview = batch_fixture(monkeypatch)
+    edits = [{"cell": "B2", "replacement": "4 unidades"}, {"cell": "C2", "replacement": "=1+2"}]
+    opened = preview()
+    plan = post(a, "/sheets/diffs", ticket=opened["ticket"], edits=edits).json()
+    assert "confirmation" not in plan and not plan["applyAvailable"]
+    assert post(a, "/sheets/fixture-confirm", confirmation="opaque", digest=plan["digest"], confirm=True).status_code == 404
+    monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_confirm", True)
+
+    def prepare(ticket, changes=edits):
+        response = post(a, "/sheets/diffs", ticket=ticket, edits=changes)
+        assert response.is_success
+        return response.json()
+
+    def confirm(plan, client=a, **overrides):
+        return post(client, "/sheets/fixture-confirm", **{
+            "confirmation": plan["confirmation"], "digest": plan["digest"], "confirm": True, **overrides,
+        })
+
+    first = prepare(opened["ticket"])
+    assert first["applyAvailable"] is False
+    assert confirm(first, confirm=False).status_code == 422
+    assert confirm(first, confirm=1).status_code == 422
+    assert confirm(first, digest="0" * 64).status_code == 409
+    assert confirm(first, b).status_code == 409
+    assert confirm(first, confirmation="malformed").status_code == 409
+    expired = unseal(first["confirmation"])
+    expired["expires"] = 0
+    assert confirm(first, confirmation=seal(expired)).status_code == 409
+    grant(["B2"])
+    assert confirm(first).status_code == 409
+    with env() as db:
+        assert db.scalars(select_rows(Operation).where(Operation.kind == "sheet-fixture-copy")).all() == []
+
+    grant(["B2:C2"])
+    active = preview()
+    approved = prepare(active["ticket"])
+    stale = prepare(active["ticket"], [edits[0], {"cell": "C2", "replacement": "Otra revisión"}])
+    if env.kw["bind"].dialect.name == "postgresql":
+        with ThreadPoolExecutor(2) as pool:
+            left, right = list(pool.map(confirm, [approved, approved]))
+    else:
+        left, right = confirm(approved), confirm(approved)
+    assert left.is_success and right.json() == left.json()
+    receipt = left.json()
+    assert receipt["status"] == "confirmed" and receipt["digest"] == approved["digest"]
+    assert receipt["cells"] == ["B2", "C2"] and receipt["revision"] != active["revision"]
+    assert confirm(stale).status_code == 409
+    with env() as db:
+        assert len(db.scalars(select_rows(Operation).where(Operation.kind == "sheet-fixture-copy")).all()) == 1
+        assert len(db.scalars(select_rows(Operation).where(Operation.kind == "sheet-fixture-receipt")).all()) == 1
+    reread = preview()
+    assert reread["revision"] == receipt["revision"]
+    changed = {item["address"]: (item["kind"], item["value"]) for item in reread["cells"]}
+    assert changed["B2"] == ("text", "4 unidades") and changed["C2"] == ("text", "=1+2")
+    assert fixture.SHEETS["repuestos"].cell(1, 2)["value"] == 3
+    assert fixture.SHEETS["repuestos"].cell(2, 2)["kind"] == "formula"
+    monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_confirm", False)
+    assert confirm(approved).status_code == 404
+    assert preview()["cells"] == opened["cells"]
+
+
+def test_confirmation_rolls_back_copy_when_receipt_cannot_commit(env, monkeypatch):
+    from sqlalchemy import select as select_rows
+
+    from voz.studio_sheet_store import receipt_key
+
+    a, b, _, preview = batch_fixture(monkeypatch)
+    monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_confirm", True)
+    original = preview()
+    plan = post(a, "/sheets/diffs", ticket=original["ticket"], edits=[
+        {"cell": "B2", "replacement": "Otro stock"}, {"cell": "C2", "replacement": "Otra nota"},
+    ]).json()
+    wa = a.get("/api/v1/state").json()["workspaceId"]
+    wb = b.get("/api/v1/state").json()["workspaceId"]
+    with env() as db:
+        db.add(Operation(id=receipt_key(wa, plan["digest"]), workspace_id=wb, kind="receipt-fixture-collision"))
+        db.commit()
+    response = post(a, "/sheets/fixture-confirm", confirmation=plan["confirmation"],
+                    digest=plan["digest"], confirm=True)
+    assert response.status_code == 409
+    with env() as db:
+        assert db.scalars(select_rows(Operation).where(Operation.kind == "sheet-fixture-copy")).all() == []
+    assert preview()["cells"] == original["cells"]
+
+
+def test_confirmation_flag_does_not_accept_a_persistent_sqlite_store(env, monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from voz.studio_sheet_store import confirmation_enabled
+
+    monkeypatch.setattr(settings(), "studio_drive_fixture", True)
+    monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_confirm", True)
+    engine = create_engine("sqlite:///fixture-persistent.sqlite")
+    try:
+        with Session(engine) as db:
+            assert not confirmation_enabled(db)
+    finally:
+        engine.dispose()

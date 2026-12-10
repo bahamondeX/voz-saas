@@ -53,12 +53,17 @@ class Sheet:
     revision: str
     cells: tuple[tuple[str | int, ...], ...]
     hidden: bool = False
+    literal_changes: tuple[tuple[str, str], ...] = ()
 
     def cell(self, col: int, row: int):
+        coordinate = address(col, row)
+        for cell, text in self.literal_changes:
+            if cell == coordinate:
+                return {"address": coordinate, "kind": "text", "value": text}
         line = self.cells[row - 1] if row <= len(self.cells) else ()
         data = line[col] if col < len(line) else ""
         kind = "number" if isinstance(data, int) else "formula" if data.startswith("=") else "text"
-        return {"address": address(col, row), "kind": kind, "value": data}
+        return {"address": coordinate, "kind": kind, "value": data}
 
 
 SHEETS = {

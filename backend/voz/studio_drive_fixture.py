@@ -5,6 +5,7 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass
+from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from cryptography.fernet import InvalidToken
@@ -18,11 +19,13 @@ from .config import settings
 from .db import Operation, get_db
 from .security import current_user, digest, seal, unseal, workspace_for
 from .studio_sheet_fixture import SHEETS, SheetGrant, parse_range
+from .studio_sheet_store import apply_fixture_copy, confirmation_enabled, current_sheet, recorded_receipt
 from .workspaces import lock_draft
 
 PREFIX = "/api/v1/studio/fixtures/drive"
 TTL = 300
 SIZE = 3
+CONFIRMATION_RUN = uuid4().hex
 
 
 def enabled():
@@ -306,6 +309,19 @@ class SheetBatchDiff(Ticket):
     edits: list[SheetEdit] = Field(min_length=2, max_length=4)
 
 
+class FixtureConfirmation(Input):
+    confirmation: str = Field(min_length=1, max_length=12000)
+    digest: str = Field(pattern=r"^[a-f0-9]{64}$")
+    confirm: Literal[True]
+
+    @field_validator("confirm", mode="before")
+    @classmethod
+    def explicit_confirmation(cls, value):
+        if value is not True:
+            raise ValueError("Confirma explícitamente el lote revisado.")
+        return value
+
+
 def require_type(doc, expected):
     if doc.kind != expected:
         raise HTTPException(422, "El archivo elegido no admite esta acción.")
@@ -371,6 +387,7 @@ def preview_sheet(body: SheetRange, user=Depends(current_user), db: Session = De
     require_type(doc, "sheet")
     area = user_range(body.range)
     sheet, draft_ranges, fingerprint = allowed_range(w, doc, body.sheet, area)
+    sheet = current_sheet(db, w.id, doc.file_id(w.id), body.sheet, sheet)
     nonce = store_sheet_view(db, w)
     ticket = issue("sheet-range", binding, file=doc.file_id(w.id), revision=doc.revision,
                    sheet=body.sheet, sheetRevision=sheet.revision, range=area.a1, grant=fingerprint, view=nonce)
@@ -391,6 +408,7 @@ def review_sheet_diff(db, user, ticket, edits):
         raise HTTPException(409, "El rango activo cambió. Abre la vista previa de nuevo.")
     area = user_range(prior["range"])
     sheet, draft_ranges, fingerprint = allowed_range(w, doc, prior["sheet"], area)
+    sheet = current_sheet(db, w.id, doc.file_id(w.id), prior["sheet"], sheet)
     if prior["sheetRevision"] != sheet.revision or prior["grant"] != fingerprint:
         raise HTTPException(409, "Cambió la revisión o el permiso del rango. Abre la vista previa de nuevo.")
 
@@ -432,4 +450,33 @@ def prepare_sheet_diff(body: SheetDiff | SheetBatchDiff, user=Depends(current_us
     result = review_sheet_diff(db, user, body.ticket, edits)
     if len(edits) == 1:
         result.update(result["changes"][0])
+    elif confirmation_enabled(db):
+        w = workspace_for(db, user)
+        binding = boundary(w, user, state(selection_row(db, w)))
+        result["confirmation"] = issue(
+            "sheet-fixture-confirmation", {**binding, "run": CONFIRMATION_RUN}, rangeTicket=body.ticket,
+            fingerprint=result["digest"],
+            edits=[item.model_dump() for item in edits],
+        )
     return result
+
+
+@router.post("/sheets/fixture-confirm")
+def confirm_sheet_fixture(body: FixtureConfirmation, user=Depends(current_user), db: Session = Depends(get_db)):
+    if not confirmation_enabled(db):
+        raise HTTPException(404, "Confirmación ficticia no disponible.")
+    w = lock_draft(db, user)
+    data = state(selection_row(db, w))
+    allowed(w, data)
+    evidence = verify(body.confirmation, "sheet-fixture-confirmation",
+                      {**boundary(w, user, data), "run": CONFIRMATION_RUN})
+    if evidence.get("fingerprint") != body.digest:
+        raise HTTPException(409, "La huella no coincide con la revisión confirmada.")
+    if receipt := recorded_receipt(db, w.id, body.digest):
+        return receipt
+
+    edits = [SheetEdit.model_validate(item) for item in evidence["edits"]]
+    plan = review_sheet_diff(db, user, evidence["rangeTicket"], edits)
+    if plan["digest"] != body.digest:
+        raise HTTPException(409, "La huella no coincide con la revisión confirmada.")
+    return apply_fixture_copy(db, w.id, plan, SHEETS[plan["sheet"]].revision)
