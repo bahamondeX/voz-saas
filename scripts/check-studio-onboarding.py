@@ -7,6 +7,7 @@ binary via VOZ_BROWSER_EXECUTABLE to avoid downloading a separate browser.
 
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -52,6 +53,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
     monkeypatch.setattr(settings(), "studio_hubspot_fixture_note", True)
     monkeypatch.setattr(settings(), "studio_gmail_draft_fixture", True)
     monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_save", width == 1280)
+    monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_attach", width == 1280)
     monkeypatch.setattr(settings(), "studio_slack_draft_fixture", True)
     monkeypatch.setattr(settings(), "studio_slack_draft_fixture_save", width == 1280)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
@@ -136,9 +138,11 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                                 "note": [723], "expiresAt": int(time.time()) + 3600}
                 }))
             gmail_address = "resumen-taller@example.test"
+            gmail_actor = client.get("/api/v1/auth/me").json()["user"]["id"]
             monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_grants", json.dumps({
                 workspace: {"revision": "g1", "expiresAt": int(time.time()) + 3600,
-                            "preview": [gmail_address], "save": [gmail_address]},
+                            "preview": [gmail_address], "save": [gmail_address],
+                            "attach": {gmail_actor: {gmail_address: ["resumen-fixture"]}}},
             }))
             monkeypatch.setattr(settings(), "studio_slack_draft_fixture_grants", json.dumps({
                 workspace: {"team": "taller", "revision": "g1", "expiresAt": int(time.time()) + 3600,
@@ -800,6 +804,11 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             recipient = gmail.get_by_label("Destinatario de laboratorio")
             expect(recipient).to_have_value("")
             recipient.select_option(gmail_address)
+            attachment = gmail.get_by_label("Archivo ficticio autorizado")
+            if width == 1280:
+                attachment.select_option("resumen-fixture")
+            else:
+                expect(attachment).to_have_count(0)
             subject = gmail.get_by_label("Asunto del borrador")
             subject.fill("Resumen del taller")
             revision = gmail.get_by_role("heading", name="Revisión del borrador local")
@@ -811,6 +820,8 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             expect(gmail.get_by_role("button", name="Enviar", exact=True)).to_have_count(0)
             save = gmail.get_by_role("button", name="Confirmar guardado local")
             if width == 1280:
+                expect(gmail.get_by_text("resumen-taller.txt · text/plain", exact=False)).to_be_visible()
+                expect(gmail.get_by_text(re.compile(r"^[a-f0-9]{64}$"))).to_be_visible()
                 gmail.get_by_role("button", name="Cancelar revisión y editar").press("Enter")
                 expect(subject).to_be_focused()
                 subject.fill("Resumen del taller corregido")
@@ -846,6 +857,12 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                 expect(gmail.get_by_text("Permiso limitado a vista previa")).to_be_visible()
                 expect(save).to_have_count(0)
             slack = page.get_by_role("region", name="Borrador Slack de laboratorio")
+            query = slack.get_by_label("Nombre o ID del canal")
+            query.fill("recepcion")
+            query.press("Enter")
+            expect(slack.get_by_text("No hay canales de laboratorio autorizados.")).to_be_visible()
+            query.fill("C-FIX-1")
+            query.press("Enter")
             selector = slack.get_by_label("Canal Slack autorizado")
             expect(selector).to_have_value("")
             expect(selector.locator("option")).to_have_count(2)
@@ -969,6 +986,7 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                                      })))
                     db.commit()
                 page.reload()
+                expect(page.get_by_role("region", name="Documentos de laboratorio")).to_be_visible()
                 button("Conexiones").click()
                 card = page.locator(".approval-card").filter(has_text="Cita de revisión")
                 invite = card.get_by_label("Enviar invitación desde Google Calendar")

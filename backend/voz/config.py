@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     studio_slack_draft_fixture_grants: str = "{}"
     studio_gmail_draft_fixture: bool = False
     studio_gmail_draft_fixture_save: bool = False
+    studio_gmail_draft_fixture_attach: bool = False
     studio_gmail_draft_fixture_grants: str = "{}"
     studio_hubspot_fixture: bool = False
     studio_hubspot_fixture_note: bool = False

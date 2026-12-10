@@ -162,6 +162,9 @@ def rows():
                 continue
             items.append((target, "Fixture Composer", f"{','.join(sorted(route.methods))} {path}",
                           "Recurso sintético vinculado al espacio", "Solo fixture; flags OFF por defecto"))
+    items.append(("gmail", "Fixture Composer", "attach-fixture",
+                  "Actor, destinatario y archivo sintético previamente autorizados",
+                  "Adjunto a revisión de borrador local; nombre, MIME, tamaño y SHA-256"))
     items.append(("gmail", "Fixture Composer", "send", "Fuera del alcance del borrador",
                   "Sin ruta ni transporte de envío en el fixture"))
     items.append(("slack", "Fixture Composer", "publish", "Fuera del alcance del borrador",
@@ -213,6 +216,8 @@ def gate(row):
             return f"{flag} + {flag}_NOTE y permiso"
         return f"{flag} y permiso del actor"
     if connector == "gmail":
+        if operation == "attach-fixture":
+            return "STUDIO_GMAIL_DRAFT_FIXTURE + STUDIO_GMAIL_DRAFT_FIXTURE_ATTACH y permiso por actor y destinatario"
         if operation == "send":
             return "Capacidad ausente"
         if operation.endswith("/confirm"):
@@ -274,6 +279,8 @@ def evidence(row):
             return "API PostgreSQL desechable"
         return "API PostgreSQL y recorrido Chromium"
     if surface == "Notion web/fixture":
+        if operation == "append-note":
+            return "PostgreSQL y PATCH 2026-03-11 interceptado; selección y conexión revalidadas antes del claim"
         if operation in {"create-child", "update-title", "update-block"}:
             return "Copia PostgreSQL y recorrido Chromium; proveedor pendiente"
         if operation in {"search", "read"}:

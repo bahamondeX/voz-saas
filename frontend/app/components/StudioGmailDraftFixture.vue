@@ -1,7 +1,8 @@
 <script setup lang="ts">
-type Recipient = {address: string; canSave: boolean};
+type Attachment = {id: string; name: string; mime: string; size: number; sha256: string};
+type Recipient = {address: string; canSave: boolean; attachments?: Attachment[]};
 type Draft = {to: string; subject: string; body: string};
-type Review = {operationId: string; digest: string; expiresAt: number; draft: Draft; canSave: boolean};
+type Review = {operationId: string; digest: string; expiresAt: number; draft: Draft & {attachment?: Attachment}; canSave: boolean};
 type State = 'confirmed' | 'cancelled' | 'expired' | 'superseded' | 'revoked' | 'uncertain';
 type Receipt = {operationId: string; status: State | 'pending'};
 
@@ -9,6 +10,9 @@ const {t} = useStudioPreferences();
 const path = 'studio/fixtures/gmail';
 const recipients = ref<Recipient[]>();
 const draft = reactive<Draft>({to: '', subject: '', body: ''});
+const attachmentId = ref('');
+const attachments = computed(() => recipients.value?.find(item => item.address === draft.to)?.attachments ?? []);
+watch(() => draft.to, () => { attachmentId.value = ''; });
 const review = ref<Review>();
 const operation = ref<string>();
 const receiptId = ref<string>();
@@ -56,7 +60,7 @@ function prepare() {
   return run(async () => {
     state.value = undefined;
     receiptId.value = undefined;
-    review.value = await api<Review>(path + '/reviews', {body: {...draft}, signal: AbortSignal.timeout(8000)});
+    review.value = await api<Review>(path + '/reviews', {body: {...draft, ...(attachmentId.value ? {attachmentId: attachmentId.value} : {})}, signal: AbortSignal.timeout(8000)});
   }, () => reviewTitle.value?.focus());
 }
 
@@ -129,6 +133,12 @@ function complete(action: 'confirm' | 'cancel') {
       <label class="field"><span>{{ t('Cuerpo en texto simple') }}</span>
         <textarea v-model="draft.body" :disabled="busy" maxlength="1200" rows="4" required/>
       </label>
+      <label v-if="attachments.length" class="field"><span>{{ t('Archivo ficticio autorizado') }}</span>
+        <select v-model="attachmentId" :disabled="busy">
+          <option value="">{{ t('Sin adjunto') }}</option>
+          <option v-for="file in attachments" :key="file.id" :value="file.id">{{ file.name }}</option>
+        </select>
+      </label>
       <button class="button outline small" :disabled="busy || !draft.to || !draft.subject.trim() || !draft.body.trim()">
         {{ t('Revisar borrador local') }}
       </button>
@@ -140,6 +150,11 @@ function complete(action: 'confirm' | 'cancel') {
         <dt>{{ t('Destinatario de laboratorio') }}</dt><dd>{{ review.draft.to }}</dd>
         <dt>{{ t('Asunto del borrador') }}</dt><dd>{{ review.draft.subject }}</dd>
         <dt>{{ t('Cuerpo en texto simple') }}</dt><dd>{{ review.draft.body }}</dd>
+        <template v-if="review.draft.attachment">
+          <dt>{{ t('Archivo ficticio autorizado') }}</dt>
+          <dd>{{ review.draft.attachment.name }} · {{ review.draft.attachment.mime }} · {{ review.draft.attachment.size }} B</dd>
+          <dt>SHA-256</dt><dd>{{ review.draft.attachment.sha256 }}</dd>
+        </template>
       </dl>
       <p v-if="!review.canSave">{{ t('Permiso limitado a vista previa') }}</p>
       <div class="gmail-actions">
@@ -164,6 +179,6 @@ function complete(action: 'confirm' | 'cancel') {
 <style scoped>
 .gmail-fixture{border-top:1px solid var(--studio-line);padding-block:.65rem;overflow-wrap:anywhere}
 .gmail-review{background:var(--studio-soft);padding:.8rem;border-radius:.75rem}
-.gmail-review dd{margin:0 0 .5rem;white-space:pre-wrap}
+.gmail-review dd{margin:0 0 .5rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .gmail-actions{display:flex;flex-wrap:wrap;gap:.5rem}
 </style>

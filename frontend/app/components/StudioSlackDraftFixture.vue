@@ -11,6 +11,7 @@ const {t} = useStudioPreferences();
 const path = 'studio/fixtures/slack';
 const channels = ref<Channel[]>();
 const channelId = ref('');
+const channelQuery = ref('');
 const chosen = ref<Selection>();
 const text = ref('');
 const review = ref<Review>();
@@ -54,8 +55,9 @@ async function run(task: () => Promise<void>, focus?: () => void) {
 
 function loadChannels() {
   return run(async () => {
-    const data = await api<{channels: Channel[]}>(path + '/channels', {signal: AbortSignal.timeout(8000)});
+    const data = await api<{channels: Channel[]}>(path + '/channels?q=' + encodeURIComponent(channelQuery.value.trim()), {signal: AbortSignal.timeout(8000)});
     channels.value = data.channels;
+    channelId.value = '';
   });
 }
 
@@ -135,9 +137,12 @@ function complete(action: 'confirm' | 'cancel') {
     <p>{{ t('El borrador se guarda solo en el laboratorio.') }}</p>
     <p v-if="busy" role="status">{{ t('Consultando el laboratorio…') }}</p>
     <p v-if="error" ref="errorTitle" tabindex="-1" role="alert">{{ t(error) }}</p>
-    <button v-if="!channels && !busy" type="button" class="button outline small" @click="loadChannels">
-      {{ t('Consultar canales autorizados') }}
-    </button>
+    <form v-if="!chosen && !operation" @submit.prevent="loadChannels">
+      <label class="field"><span>{{ t('Nombre o ID del canal') }}</span>
+        <input v-model="channelQuery" maxlength="64" :disabled="busy"/>
+      </label>
+      <button class="button outline small" :disabled="busy">{{ t('Consultar canales autorizados') }}</button>
+    </form>
     <p v-if="channels && !channels.length">{{ t('No hay canales de laboratorio autorizados.') }}</p>
     <form v-if="channels?.length && !chosen && !operation" @submit.prevent="choose">
       <label class="field"><span>{{ t('Canal Slack autorizado') }}</span>

@@ -2,7 +2,7 @@
 
 Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. Cada fila representa un registro, un despacho o un hueco identificado. Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.
 
-Entradas por superficie (266 en total): Apps (40), Asignación Composer (43), Calendar Ajustes (2), Catálogo (6), Contrato fixture Google (4), Fixture Composer (69), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
+Entradas por superficie (267 en total): Apps (40), Asignación Composer (43), Calendar Ajustes (2), Catálogo (6), Contrato fixture Google (4), Fixture Composer (70), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
 
 ## Inventario reproducible
 
@@ -61,6 +61,7 @@ Entradas por superficie (266 en total): Apps (40), Asignación Composer (43), Ca
 | gmail | Fixture Composer | POST /gmail/reviews | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
 | gmail | Fixture Composer | POST /gmail/reviews/{operation}/cancel | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
 | gmail | Fixture Composer | POST /gmail/reviews/{operation}/confirm | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_GMAIL_DRAFT_FIXTURE + STUDIO_GMAIL_DRAFT_FIXTURE_SAVE y permiso de destinatario | API PostgreSQL y Composer Chromium |
+| gmail | Fixture Composer | attach-fixture | Actor, destinatario y archivo sintético previamente autorizados | Adjunto a revisión de borrador local; nombre, MIME, tamaño y SHA-256 | STUDIO_GMAIL_DRAFT_FIXTURE + STUDIO_GMAIL_DRAFT_FIXTURE_ATTACH y permiso por actor y destinatario | API PostgreSQL y Composer Chromium |
 | gmail | Fixture Composer | send | Fuera del alcance del borrador | Sin ruta ni transporte de envío en el fixture | Capacidad ausente | POST de prueba devuelve 404; no hay transporte |
 | gmail | Lab Google | draft | recipient: Preparar borrador | Revisión antes de ejecutar; scope gmail.compose | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
 | gmail | Lab Google | followup | recipient: Consultar seguimiento | Consulta; scope gmail.compose | Configuración de lab, consentimiento y modo | Consultar suites y recibos del conector |
@@ -176,7 +177,7 @@ Entradas por superficie (266 en total): Apps (40), Asignación Composer (43), Ca
 | notion | Lab CRM | prepare | Página seleccionada | Añadir una nota de llamada sobre la revisión de inventario; borrador local | STUDIO_CRM_LAB y aceptación | Registro de la superficie |
 | notion | Lab CRM | prepare | Registro del caso | Proponer la actualización del estado a seguimiento pendiente; borrador local | STUDIO_CRM_LAB y aceptación | Registro de la superficie |
 | notion | Lab CRM | read | Referencia del caso y recurso configurado | Fixture o lectura sandbox | STUDIO_CRM_LAB y aceptación | PostgreSQL; HTTP 2026-03-11 interceptado, hasta cuatro lotes directos y cita ligada al grant |
-| notion | Notion web/fixture | append-note | Página seleccionada; párrafo de hasta 1800 caracteres | PATCH /v1/blocks/{page}/children; Insert content; Escritura existente; confirmación booleana | Conexión/configuración web o flags de fixture | Contrato 2026-03-11 con HTTP ficticio; proveedor real pendiente |
+| notion | Notion web/fixture | append-note | Página seleccionada; párrafo de hasta 1800 caracteres | PATCH /v1/blocks/{page}/children; Insert content; Escritura existente; confirmación booleana | Conexión/configuración web o flags de fixture | PostgreSQL y PATCH 2026-03-11 interceptado; selección y conexión revalidadas antes del claim |
 | notion | Notion web/fixture | create-child | Padre seleccionado; título y párrafo | POST /v1/pages; Insert content; Revisión y confirmación en copia PostgreSQL; sin transporte proveedor | STUDIO_NOTION_FIXTURE + STUDIO_NOTION_FIXTURE_WRITE y permiso | Copia PostgreSQL y recorrido Chromium; proveedor pendiente |
 | notion | Notion web/fixture | read | Página seleccionada; texto hijo directo | GET /v1/blocks/{page}/children; Read content; Lectura existente | Conexión/configuración web o flags de fixture | Contrato 2026-03-11 con HTTP ficticio y Ajustes Chromium; staging pendiente |
 | notion | Notion web/fixture | search | Conexión OAuth, título y cursor | POST /v1/search; Read content; Lectura existente | Conexión/configuración web o flags de fixture | Contrato 2026-03-11 con HTTP ficticio y Ajustes Chromium; staging pendiente |

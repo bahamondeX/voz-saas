@@ -70,6 +70,17 @@ def test_membership_exact_channel_and_absent_publish_transport(pilot, env, monke
     a, b, aw, _ = pilot
     offered = get(a, "/channels").json()["channels"]
     assert [channel["id"] for channel in offered] == ["C-FIX-1", "C-FIX-2"]
+    with respx.mock(assert_all_called=False) as transport:
+        remote = transport.route().respond(500)
+        assert get(a, "/channels?q=%23mantenimiento").json()["channels"] == [offered[0]]
+        assert get(a, "/channels?q=C-FIX-1").json()["channels"] == [offered[0]]
+        assert offered[0]["visibility"] == "private"
+        for query in ("C-FIX-9", "C-FIX", "fuera-del-piloto", "recepcion", "%40foreign", "U123", "D123"):
+            assert get(a, f"/channels?q={query}").json() == {"channels": []}
+        assert get(b, "/channels?q=mantenimiento").json() == {"channels": []}
+        match, = get(b, "/channels?q=C-FIX-1").json()["channels"]
+        assert match["team"] == "recepcion" and match["name"] == "recepcion"
+        assert not remote.called
     assert post(a, "/channels/choose", channelId="C-FIX-9").status_code == 404
     assert post(a, "/channels/choose", channelId="mantenimiento").status_code == 422
     assert post(a, "/channels/choose", channelId="D123").status_code == 422

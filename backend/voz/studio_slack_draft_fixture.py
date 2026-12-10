@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, TypeAdapter, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -143,9 +143,16 @@ def selected(ticket, grant, binding):
 
 
 @router.get("/channels")
-def channels(user=Depends(current_user), db: Session = Depends(get_db)):
+def channels(q: str = Query("", max_length=64), user=Depends(current_user), db: Session = Depends(get_db)):
     grant, _ = scope(db, user)
-    return {"channels": [metadata(channel, grant) for channel in authorized(grant).values()]}
+    query = unicodedata.normalize("NFKC", q).strip().casefold()
+    if query and not re.fullmatch(r"#?[a-z0-9_-]{1,64}", query):
+        return {"channels": []}
+    name = query.removeprefix("#")
+    scoped = authorized(grant).values()
+    return {"channels": [metadata(channel, grant) for channel in scoped if not query or (
+        channel.id.casefold() == query if query.startswith("c-fix-") else name in channel.name.casefold()
+    )]}
 
 
 @router.post("/channels/choose")

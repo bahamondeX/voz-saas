@@ -162,3 +162,55 @@ def test_timeout_reconcile_and_rollback(pilot, env, monkeypatch, after_commit):
     receipt = get(a, f"/reviews/{plan['operationId']}").json()
     assert receipt["status"] == ("confirmed" if after_commit else "pending")
     assert len(saved(env)) == int(after_commit)
+
+
+def test_attachment_file_actor_destination_and_revision(pilot, env, monkeypatch):
+    a, b, workspace, grants = pilot
+    actor = a.get("/api/v1/auth/me").json()["user"]["id"]
+    wrong_actor = b.get("/api/v1/auth/me").json()["user"]["id"]
+    file_id = "resumen-fixture"
+    grants[workspace]["attach"] = {actor: {TO: [file_id]}, wrong_actor: {OTHER: ["turnos-fixture"]}}
+    monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_grants", json.dumps(grants))
+    assert previews(a, attachmentId=file_id).status_code == 403
+    monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_attach", True)
+    permitted, preview_only = get(a, "/recipients").json()["recipients"]
+    metadata, = permitted["attachments"]
+    assert metadata == fixture.attachment(file_id)
+    assert metadata["name"] == "resumen-taller.txt" and metadata["mime"] == "text/plain"
+    assert metadata["size"] > 0 and len(metadata["sha256"]) == 64
+    assert "attachments" not in preview_only
+    assert "attachments" not in get(b, "/recipients").json()["recipients"][0]
+    assert previews(b, to=OTHER, attachmentId="turnos-fixture").status_code == 403
+    assert previews(a, to=OTHER, attachmentId=file_id).status_code == 403
+    assert previews(a, attachmentId="turnos-fixture").status_code == 403
+    for arbitrary in ("https://example.invalid/file", "/tmp/resumen-fixture", "../resumen-fixture"):
+        assert previews(a, attachmentId=arbitrary).status_code == 422
+
+    with respx.mock(assert_all_called=False) as transport:
+        remote = transport.route().respond(500)
+        stale = previews(a, attachmentId=file_id).json()
+        assert stale["draft"]["attachment"] == metadata
+        assert confirm(b, stale).status_code == 404
+        monkeypatch.setitem(fixture.FILES, file_id, ("resumen-taller.txt", "text/plain", b"updated fixture"))
+        assert confirm(a, stale).status_code == 409
+        assert saved(env) == []
+
+        revoked = previews(a, attachmentId=file_id).json()
+        monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_attach", False)
+        assert confirm(a, revoked).status_code == 409
+        assert get(a, f"/reviews/{revoked['operationId']}").json()["status"] == "revoked"
+        monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_attach", True)
+
+        monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_save", False)
+        readonly = previews(a, attachmentId=file_id).json()
+        assert not readonly["canSave"] and confirm(a, readonly).status_code == 409
+        monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_save", True)
+        plan = previews(a, attachmentId=file_id).json()
+        receipt = confirm(a, plan).json()
+        assert receipt["status"] == "confirmed"
+        assert confirm(a, plan).status_code == 409
+        stored, = saved(env)
+        assert stored["attachment"] == plan["draft"]["attachment"]
+        assert set(receipt) == {"fixture", "status", "operationId", "digest", "recordedAt"}
+        assert post(a, "/send", attachmentId=file_id).status_code == 404
+        assert not remote.called

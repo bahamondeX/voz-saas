@@ -79,7 +79,7 @@ def normalized():
             state = "fixture"
             if operation in {"send", "publish"}:
                 state = "missing"
-            else:
+            elif operation != "attach-fixture":
                 path = operation.split(" ", 1)[1].removeprefix("/" + connector)
                 if connector in {"google-drive", "google-docs", "google-sheets"}:
                     path = path.removeprefix("/drive")
@@ -112,7 +112,8 @@ BROWSER = {
     "google-drive": {"select-files", "search", "read", "rename-file"},
     "google-docs": {"replace-line"}, "google-sheets": {"read-range", "edit-range"},
     "notion": {"search", "read", *NOTION_WRITES},
-    **{p: {"select-resource", op} for p, op in NOTE_OPERATIONS.items()},
+    **{p: {"select-resource", op} for p, op in NOTE_OPERATIONS.items() if p != "gmail"},
+    "gmail": {"select-resource", "save-draft", "attach-fixture"},
 }
 WIRE = {("google-calendar", "reschedule-event"), ("google-drive", "rename-file"),
         ("google-docs", "replace-line"), ("google-sheets", "edit-range"),
@@ -132,6 +133,8 @@ def witness(key, state):
         found.update(postgres="Suite PG de fixtures", browser="scripts/check-studio-onboarding.py")
     if surface == "composer" and (connector, operation) in WIRE:
         found.update(contract="Prueba de solicitud HTTP interceptada", postgres="Suite PG de fixtures")
+    if key == ("notion", "configuration", "append-note"):
+        found.update(contract="test_notion_pinned_contract.py", postgres="test_notion_pinned_contract.py")
     if key[:2] == ("notion", "configuration") and operation in {"search", "read"}:
         contract = "test_notion_pinned_contract.py"
         if operation == "read":

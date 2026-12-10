@@ -4,11 +4,11 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| composer | 28 | 0 | 0 | 26 | 2 | 5 | 26 | 25 | 0 | 0 | 0 |
-| configuration | 78 | 11 | 67 | 0 | 0 | 8 | 8 | 4 | 0 | 0 | 0 |
+| composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
+| configuration | 78 | 11 | 67 | 0 | 0 | 9 | 9 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 5 | 5 | 0 | 3 | 0 | 0 |
 
-Funciones distintas por conector, antes de contar superficies: 122.
+Funciones distintas por conector, antes de contar superficies: 123.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 
 ## Diferencias entre superficies
@@ -57,6 +57,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | freshdesk | configuration | prepare · Equipo · Proponer la asignación al equipo de soporte de laboratorio | lab |  | Lab CRM · prepare |
 | freshdesk | configuration | prepare · Nuevo ticket · Proponer un ticket de seguimiento del caso | lab |  | Lab CRM · prepare |
 | freshdesk | configuration | read | lab |  | Lab CRM · read |
+| gmail | composer | attach-fixture | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · attach-fixture |
 | gmail | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/reviews/{operation}; Fixture Composer · POST /gmail/reviews; Fixture Composer · POST /gmail/reviews/{operation}/cancel; Fixture Composer · POST /gmail/reviews/{operation}/confirm |
 | gmail | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/recipients |
 | gmail | composer | send | missing |  | Fixture Composer · send |
@@ -131,7 +132,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | notion | composer | update-title | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
 | notion | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | notion | composer-assignment | read | assignment |  | Asignación Composer · read |
-| notion | configuration | append-note | registered |  | Notion web/fixture · append-note |
+| notion | configuration | append-note | registered | contract · test_notion_pinned_contract.py, postgres · test_notion_pinned_contract.py | Notion web/fixture · append-note |
 | notion | configuration | prepare · Página seleccionada · Añadir una nota de llamada sobre la revisión de inventario | lab |  | Lab CRM · prepare |
 | notion | configuration | prepare · Registro del caso · Proponer la actualización del estado a seguimiento pendiente | lab |  | Lab CRM · prepare |
 | notion | configuration | read | registered | contract · test_notion_pinned_contract.py y test_crm_lab.py (lectura B2B paginada y cita), postgres · Suite PG Notion, browser · scripts/check-notion-connected.py | Lab CRM · read; Notion web/fixture · read |

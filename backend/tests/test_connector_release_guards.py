@@ -10,7 +10,7 @@ FLAGS = (
     "studio_calendar_fixture", "studio_drive_fixture", "studio_drive_fixture_file_write", "studio_drive_fixture_sheet_confirm",
     "studio_woocommerce_fixture", "studio_woocommerce_fixture_note", "studio_shopify_fixture", "studio_shopify_fixture_note",
     "studio_drive_fixture_sheet_ui_save", "studio_notion_fixture", "studio_notion_fixture_write",
-    "studio_gmail_draft_fixture", "studio_gmail_draft_fixture_save",
+    "studio_gmail_draft_fixture", "studio_gmail_draft_fixture_save", "studio_gmail_draft_fixture_attach",
     "studio_slack_draft_fixture", "studio_slack_draft_fixture_save",
     "studio_zendesk_fixture", "studio_zendesk_fixture_note",
     "studio_hubspot_fixture", "studio_hubspot_fixture_note",
