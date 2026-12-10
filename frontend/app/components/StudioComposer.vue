@@ -15,7 +15,7 @@ type Capability = { key:Tool; label:string; available:boolean };
 type Proposal = {id:string;baseVersion:number;status:string;changes:Changes};
 type Frame = {type:'text.delta';text:string} | {type:'draft.proposed';proposal:Proposal}
   | {type:'error';message:string} | {type:'done'} | {type:'tool.status';text:string};
-const props = defineProps<{workspace:string;driveFixture?:boolean;notionFixture?:boolean;zendeskFixture?:boolean;hubspotFixture?:boolean;gmailDraftFixture?:boolean;slackDraftFixture?:boolean;version:number;current:Changes;models:string[];tools:Capability[];numbers:string[];voice?:CatalogVoice;simulation?:boolean;flush:()=>Promise<void>}>();
+const props = defineProps<{workspace:string;driveFixture?:boolean;notionFixture?:boolean;zendeskFixture?:boolean;woocommerceFixture?:boolean;shopifyFixture?:boolean;hubspotFixture?:boolean;gmailDraftFixture?:boolean;slackDraftFixture?:boolean;version:number;current:Changes;models:string[];tools:Capability[];numbers:string[];voice?:CatalogVoice;simulation?:boolean;flush:()=>Promise<void>}>();
 const emit = defineEmits<{applied:[version:number,changes:Changes]; locking:[locked:boolean]; catalog:[];reception:[];connections:[]}>();
 const labels:Record<Field,string> = {business:'Negocio',assistant:'Nombre',greeting:'Saludo',instructions:'Instrucciones',language:'Idioma'};
 const title=ref<HTMLElement>();
@@ -216,6 +216,8 @@ const { t } = useStudioPreferences();
   </div>
   <StudioDriveFixture v-if="driveFixture && !proposal"/>
   <StudioNotionFixture v-if="notionFixture && !proposal"/>
+  <StudioCrmNoteFixture v-if="woocommerceFixture && !proposal" provider="woocommerce"/>
+  <StudioCrmNoteFixture v-if="shopifyFixture && !proposal" provider="shopify"/>
   <StudioCrmNoteFixture v-if="zendeskFixture && !proposal" provider="zendesk"/>
   <StudioCrmNoteFixture v-if="hubspotFixture && !proposal" provider="hubspot"/>
   <StudioGmailDraftFixture v-if="gmailDraftFixture && !proposal"/>

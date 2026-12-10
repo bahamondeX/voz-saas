@@ -475,3 +475,18 @@ node --test frontend/tests/studio-preferences.test.mjs
 ```
 
 **Siguiente corte.** Revisar la candidata por separado con flags apagados y conservar la rama remota de revisión en su SHA publicado. Como corte de producto fuera de Google, el registro ya incluye la preparación WooCommerce de una incidencia para revisión por pedido/SKU. Verificar primero si ese borrador local puede persistirse y recuperarse con permiso por recurso y recibo mínimo. Excluir cobros, reembolsos, pedidos y envíos externos del corte. Revisar imagen y staging cuando el Mac tenga margen y se autorice el destino exacto.
+
+## Sprint de conectores · comercio
+
+Base local `7ecf008` en `review/notion-connected-pagination`. El [contrato y matriz de comercio](VOZ-COMMERCE-FIXTURES.md) describe condiciones por conector y clasificación de publicación. WooCommerce confirma una nota interna en copia PostgreSQL y comprueba su REST con un fake. Shopify conserva un borrador operativo local ligado al pedido. Stripe conserva la lectura de los dos IDs autorizados y la vista previa se limita al estado interno de la factura. Mercado Pago del negocio, Mercado Libre y QuickBooks se clasifican por registro, sin añadirles transporte.
+
+Aprobaron 49 pruebas con PostgreSQL, incluidos ambos recorridos Chromium. Después del ajuste de Stripe aprobaron 16 pruebas de retail e inventario, incluidas lecturas bloqueadas por caso ajeno o modo real. También aprobaron typecheck, generación estática, Ruff y cuatro pruebas Node. Para reproducir con el mismo entorno de PostgreSQL desechable y Playwright local, generar antes el frontend y ejecutar:
+
+```sh
+scripts/check-studio-postgres.sh --tb=short tests/test_studio_commerce_fixture.py \
+  tests/test_studio_zendesk_fixture.py tests/test_studio_hubspot_fixture.py \
+  tests/test_connector_inventory.py tests/test_connector_release_guards.py \
+  tests/test_crm_lab.py tests/test_retail_lab.py ../scripts/check-studio-onboarding.py
+```
+
+El siguiente corte es revisar la candidata aislada con flags apagados. Para ampliar comercio, priorizar verificación de un metafield privado de app en Shopify o diseñar autorización de solo lectura de un pago de prueba de Mercado Pago, separado de la facturación de Voz. Falta verificar imagen y staging. Twilio sigue intacto.

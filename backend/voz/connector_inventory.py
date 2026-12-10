@@ -132,6 +132,8 @@ def rows():
         ("notion", studio_notion_mutations.router),
         ("zendesk", studio_crm_note_fixture.router),
         ("hubspot", studio_crm_note_fixture.router),
+        ("woocommerce", studio_crm_note_fixture.router),
+        ("shopify", studio_crm_note_fixture.router),
         ("gmail", studio_gmail_draft_fixture.router),
         ("slack", studio_slack_draft_fixture.router),
     ):
@@ -143,6 +145,17 @@ def rows():
             elif suffix == "/diffs":
                 target = "google-docs"
             path = route.path.removeprefix("/api/v1/studio/fixtures").replace("{provider}", connector)
+            if connector in {"woocommerce", "shopify"}:
+                scope = "Tienda y pedido concedidos, SKU exacto cuando se indica"
+                phase = {
+                    "/search": "read · filtro de recursos", "/choose": "read · selección",
+                    "/review": "draft · revisión", "/reviews/{operation}": "read · recibo mínimo",
+                    "/reviews/{operation}/cancel": "draft · cancelación",
+                    "/reviews/{operation}/confirm": ("fixture-write · nota privada simulada" if connector == "woocommerce"
+                                                     else "draft · persistencia local sin mutación GraphQL"),
+                }[suffix]
+                items.append((target, "Fixture Composer", f"{','.join(sorted(route.methods))} {path}", scope, phase))
+                continue
             items.append((target, "Fixture Composer", f"{','.join(sorted(route.methods))} {path}",
                           "Recurso sintético vinculado al espacio", "Solo fixture; flags OFF por defecto"))
     items.append(("gmail", "Fixture Composer", "send", "Fuera del alcance del borrador",
@@ -189,7 +202,7 @@ def gate(row):
         if "/mutations/" in operation:
             return "STUDIO_NOTION_FIXTURE + STUDIO_NOTION_FIXTURE_WRITE y permiso"
         return "STUDIO_NOTION_FIXTURE"
-    if connector in {"zendesk", "hubspot"}:
+    if connector in {"zendesk", "hubspot", "woocommerce", "shopify"}:
         flag = f"STUDIO_{connector.upper()}_FIXTURE"
         if operation.endswith(("/review", "/confirm")):
             return f"{flag} + {flag}_NOTE y permiso"
@@ -223,6 +236,8 @@ def evidence(row):
         if connector == "google-sheets":
             return "PostgreSQL, HTTP ficticio RAW y Composer Chromium; control STUDIO_DRIVE_FIXTURE_SHEET_UI_SAVE"
         return "PostgreSQL y PATCH interceptado; reagendamiento simulado en Composer Chromium"
+    if connector in {"woocommerce", "shopify"} and surface == "Fixture Composer":
+        return "PostgreSQL, Composer Chromium y cero egress en el fixture"
     if connector in {"zendesk", "hubspot"} and surface == "Fixture Composer":
         if operation.endswith("/cancel"):
             return "API PostgreSQL desechable; cancelación sin efecto"

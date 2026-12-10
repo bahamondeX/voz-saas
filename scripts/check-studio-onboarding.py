@@ -127,6 +127,13 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
                 workspace: {"account": "taller", "role": "agent", "revision": "g1",
                             "expiresAt": int(time.time()) + 3600, "read": [301, 302], "note": [301]},
             }))
+            for provider in ("woocommerce", "shopify"):
+                monkeypatch.setattr(settings(), f"studio_{provider}_fixture", True)
+                monkeypatch.setattr(settings(), f"studio_{provider}_fixture_note", width == 1280)
+                monkeypatch.setattr(settings(), f"studio_{provider}_fixture_grants", json.dumps({
+                    workspace: {"account": "taller", "role": "agent", "revision": "g1", "read": [723, 724],
+                                "note": [723], "expiresAt": int(time.time()) + 3600}
+                }))
             gmail_address = "resumen-taller@example.test"
             monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_grants", json.dumps({
                 workspace: {"revision": "g1", "expiresAt": int(time.time()) + 3600,
@@ -685,6 +692,28 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             assert verified["title"] == ("Otro título válido" if width == 1280 else copy["title"])
             assert verified["createdChildIds"] == confirmations
 
+            for brand in ("WooCommerce", "Shopify"):
+                store = page.get_by_role("region", name=f"Pedidos {brand} de laboratorio")
+                store.get_by_label("Referencia del pedido o SKU").fill("SKU-FILTRO")
+                store.get_by_role("button", name="Buscar pedidos autorizados").press("Enter")
+                expect(store.get_by_role("heading", name="Pedidos encontrados")).to_be_focused()
+                store.get_by_role("button", name="Elegir pedido LAB-PEDIDO-1").press("Enter")
+                expect(store.get_by_role("heading", name="Pedido elegido")).to_be_focused()
+                note = store.get_by_label("Texto de la nota interna")
+                if width == 390:
+                    expect(note).to_have_count(0)
+                    continue
+                note.fill("Revisar el repuesto ficticio.")
+                store.get_by_role("button", name="Revisar nota interna").press("Enter")
+                review = store.get_by_role("region", name="Revisión de la nota interna")
+                expect(review.get_by_role("heading")).to_be_focused()
+                expect(review.get_by_text("taller · SKU-FILTRO", exact=True)).to_be_visible()
+                expect(review.get_by_text("Revisar el repuesto ficticio.", exact=True)).to_be_visible()
+                label = "Confirmar nota ficticia" if brand == "WooCommerce" else "Guardar borrador interno"
+                review.get_by_role("button", name=label).press("Enter")
+                result = "Nota interna ficticia confirmada" if brand == "WooCommerce" else "Borrador interno de pedido guardado"
+                expect(store.get_by_role("heading", name=result)).to_be_focused()
+                expect(store.get_by_text("Recibo de prueba", exact=False)).to_be_visible()
             hubspot = page.get_by_role("region", name="Contactos HubSpot de laboratorio")
             search_contact = hubspot.get_by_label("Referencia o alias del contacto")
             search_contact.fill("Recepción taller")

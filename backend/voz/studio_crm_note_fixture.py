@@ -1,4 +1,4 @@
-"""Shared Zendesk and HubSpot review flow for notes on local PostgreSQL copies."""
+"""Reviewed operational notes on disposable PostgreSQL copies."""
 
 import json
 import time
@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, TypeAdapter, ValidationError
 from sqlalchemy import select
@@ -18,7 +19,7 @@ from .studio_drive_fixture import issue, verify, words
 from .studio_receipts import ReceiptSummary
 
 PREFIX = "/api/v1/studio/fixtures"
-Provider = Literal["zendesk", "hubspot"]
+Provider = Literal["zendesk", "hubspot", "woocommerce", "shopify"]
 router = APIRouter(prefix=PREFIX + "/{provider}")
 MISSING = "Recurso o revisión de laboratorio no disponible."
 
@@ -52,7 +53,36 @@ HUBSPOT_CONTACTS = {
     ),
     "recepcion": (Resource(301, "CRM-RECEP-1", "Recepción taller", "Otra sede", "c3"),),
 }
-RESOURCES = {"zendesk": ZENDESK_TICKETS, "hubspot": HUBSPOT_CONTACTS}
+ORDERS = {"taller": (
+    Resource(723, "LAB-PEDIDO-1", "Incidencia de repuesto", "SKU-FILTRO", "o1"),
+    Resource(724, "LAB-PEDIDO-2", "Incidencia de repuesto", "SKU-CORREA", "o2"),
+    Resource(729, "LAB-PEDIDO-9", "Incidencia fuera del piloto", "SKU-OCULTO", "o9"),
+), "recepcion": (
+    Resource(723, "LAB-OTRA-TIENDA", "Incidencia de repuesto", "SKU-OTRO", "u1"),
+)}
+COMMERCE = {"woocommerce", "shopify"}
+RESOURCES = {"zendesk": ZENDESK_TICKETS, "hubspot": HUBSPOT_CONTACTS,
+             "woocommerce": ORDERS, "shopify": ORDERS}
+
+
+def woo_transport():
+    return httpx.MockTransport(lambda request: httpx.Response(
+        201, json={"id": 281, **json.loads(request.content)},
+    ))
+
+
+def append_woo_note(transport, order, text):
+    if not isinstance(transport, httpx.MockTransport):
+        raise TypeError("WooCommerce fixture requires MockTransport")
+    with httpx.Client(transport=transport, trust_env=False) as client:
+        response = client.post(f"https://woo.example.invalid/wp-json/wc/v3/orders/{order}/notes",
+                               json={"note": text, "customer_note": False})
+        response.raise_for_status()
+    note = response.json()
+    if (not isinstance(note, dict) or type(note.get("id")) is not int or note["id"] <= 0
+            or note.get("customer_note") is not False or note.get("note") != text):
+        raise ValueError("Unexpected WooCommerce fixture receipt")
+
 
 
 class Grant(BaseModel):
@@ -109,7 +139,7 @@ def scope(db, user, provider, *, lock=False):
     except ValidationError:
         grant = None
     if grant and (
-        (provider == "hubspot" and grant.expiresAt is None)
+        (provider in COMMERCE | {"hubspot"} and grant.expiresAt is None)
         or (grant.expiresAt is not None and grant.expiresAt <= time.time())
     ):
         grant = None
@@ -134,8 +164,11 @@ def find_ticket(grant, ticket_id, provider):
     raise HTTPException(409, "El ticket o el permiso cambió.")
 
 
-def metadata(ticket):
-    return {"id": ticket.id, "reference": ticket.reference, "subject": ticket.subject, "context": ticket.context}
+def metadata(ticket, grant, provider):
+    target = {"id": ticket.id, "reference": ticket.reference, "subject": ticket.subject, "context": ticket.context}
+    if provider in COMMERCE:
+        target["store"] = grant.account
+    return target
 
 
 def get_copy(db, binding, grant, ticket):
@@ -166,12 +199,14 @@ def search(provider: Provider, body: Search, user=Depends(current_user), db: Ses
     grant, binding = scope(db, user, provider)
     query = words(body.query)
     tickets = allowed(grant, provider)
+    if provider in COMMERCE and body.query.upper().startswith("SKU-"):
+        tickets = [ticket for ticket in tickets if ticket.context == body.query.upper()]
     ranked = sorted(
-        ((-len(words(f"{t.reference} {t.subject}") & query), t.id, t) for t in tickets),
+        ((-len(words(f"{t.reference} {t.subject} {t.context}" if provider in COMMERCE else f"{t.reference} {t.subject}") & query), t.id, t) for t in tickets),
         key=lambda row: row[:2],
     )
     return {"results": [
-        {**metadata(ticket), "ticket": issue(f"{provider}-candidate", issued_scope(grant, binding),
+        {**metadata(ticket, grant, provider), "ticket": issue(f"{provider}-candidate", issued_scope(grant, binding),
                                            ticketId=ticket.id, baseRevision=ticket.revision)}
         for score, _, ticket in ranked[:3] if score < 0
     ]}
@@ -182,7 +217,7 @@ def choose(provider: Provider, body: Selected, user=Depends(current_user), db: S
     grant, binding = scope(db, user, provider)
     ticket = selected(body.ticket, "candidate", grant, binding)
     _, _, copy = get_copy(db, binding, grant, ticket)
-    response = {"target": metadata(ticket), "revision": copy["revision"], "canNote": can_note(grant, ticket, provider),
+    response = {"target": metadata(ticket, grant, provider), "revision": copy["revision"], "canNote": can_note(grant, ticket, provider),
                 "ticket": issue(f"{provider}-selected", issued_scope(grant, binding),
                                 ticketId=ticket.id, baseRevision=ticket.revision)}
     if provider == "hubspot":
@@ -197,6 +232,10 @@ def note_payload(text, provider, target_id, timestamp):
         raise HTTPException(422, "Usa texto simple de hasta 400 caracteres, sin expresiones de plantilla.")
     if provider == "hubspot":
         return {"body": text, "timestamp": timestamp, "association": {"contactId": target_id, "typeId": 202}}
+    if provider == "woocommerce":
+        return {"body": text, "customer_note": False}
+    if provider == "shopify":
+        return {"body": text, "visibility": "internal-local-draft"}
     return {"body": text, "public": False}
 
 
@@ -215,15 +254,17 @@ def review(provider: Provider, body: Note, user=Depends(current_user), db: Sessi
     expires = now + 180
     plan = {
         **issued_scope(grant, binding), "operationId": str(operation), "ticketId": ticket.id,
-        "revision": body.revision, "action": "create-contact-note" if provider == "hubspot" else "append-internal-note",
+        "revision": body.revision, "action": {"hubspot": "create-contact-note", "shopify": "save-internal-draft"}.get(provider, "append-internal-note"),
         "note": note, "expiresAt": expires, "reviewedAt": now,
     }
+    if provider in COMMERCE:
+        plan["sku"] = ticket.context
     fingerprint = digest(json.dumps(plan, sort_keys=True))
     db.add(Operation(id=f"{provider}-review:{operation}", workspace_id=binding["workspace"], kind=f"{provider}-fixture-review",
                      status="pending", expires=expires,
                      data=seal({**plan, "digest": fingerprint, "selection": body.ticket})))
     db.commit()
-    target = metadata(ticket)
+    target = metadata(ticket, grant, provider)
     if provider == "hubspot":
         target["portal"] = grant.account
     return {"fixture": True, "operationId": operation, "revision": body.revision, "expiresAt": expires,
@@ -274,7 +315,8 @@ def cancel(provider: Provider, operation: UUID, user=Depends(current_user), db: 
 
 
 @router.post("/reviews/{operation}/confirm")
-def confirm(provider: Provider, operation: UUID, body: Confirmation, user=Depends(current_user), db: Session = Depends(get_db)):
+def confirm(provider: Provider, operation: UUID, body: Confirmation, user=Depends(current_user),
+            db: Session = Depends(get_db), transport=Depends(woo_transport)):
     grant, binding = scope(db, user, provider, lock=True)
     row, plan = get_review(db, binding, operation, lock=True)
     if not body.confirm or row.status != "pending" or row.expires <= time.time() or plan["digest"] != body.digest:
@@ -288,6 +330,8 @@ def confirm(provider: Provider, operation: UUID, body: Confirmation, user=Depend
         ticket = selected(plan["selection"], "selected", grant, binding)
         if not can_note(grant, ticket, provider) or ticket.id != plan["ticketId"]:
             raise HTTPException(409, "El ticket o el permiso cambió.")
+        if provider in COMMERCE and ticket.context != plan["sku"]:
+            raise HTTPException(409, "El SKU del pedido cambió.")
         key, copy_row, copy = get_copy(db, binding, grant, ticket)
         note = note_payload(plan["note"]["body"], provider, ticket.id, plan.get("reviewedAt"))
         if copy["revision"] != plan["revision"] or note != plan["note"] or len(copy["notes"]) >= 12:
@@ -296,6 +340,13 @@ def confirm(provider: Provider, operation: UUID, body: Confirmation, user=Depend
         finish(row, plan, "stale")
         db.commit()
         raise
+    if provider == "woocommerce":
+        try:
+            append_woo_note(transport, ticket.id, note["body"])
+        except (httpx.HTTPError, ValueError):
+            finish(row, plan, "uncertain")
+            db.commit()
+            raise HTTPException(502, "Consulta el recibo de la nota ficticia.") from None
     copy["revision"] = str(uuid4())
     copy["notes"].append({"id": str(operation), **note})
     if copy_row is None:

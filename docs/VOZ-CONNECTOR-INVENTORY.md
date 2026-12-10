@@ -2,7 +2,7 @@
 
 Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. Cada fila representa un registro, un despacho o un hueco identificado. Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.
 
-Entradas por superficie (252 en total): Apps (40), Asignación Composer (43), Catálogo (6), Contrato fixture Google (4), Fixture Composer (57), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
+Entradas por superficie (264 en total): Apps (40), Asignación Composer (43), Catálogo (6), Contrato fixture Google (4), Fixture Composer (69), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
 
 ## Inventario reproducible
 
@@ -213,6 +213,12 @@ Entradas por superficie (252 en total): Apps (40), Asignación Composer (43), Ca
 | shopify | Apps | listing | Aplicación instalada por el comerciante y aprobación de datos protegidos si corresponde. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | shopify | Asignación Composer | approval | Tienda y pedido autorizados | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | shopify | Asignación Composer | read | Tienda y pedido autorizados | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| shopify | Fixture Composer | GET /shopify/reviews/{operation} | Tienda y pedido concedidos, SKU exacto cuando se indica | read · recibo mínimo | STUDIO_SHOPIFY_FIXTURE y permiso del actor | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| shopify | Fixture Composer | POST /shopify/choose | Tienda y pedido concedidos, SKU exacto cuando se indica | read · selección | STUDIO_SHOPIFY_FIXTURE y permiso del actor | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| shopify | Fixture Composer | POST /shopify/review | Tienda y pedido concedidos, SKU exacto cuando se indica | draft · revisión | STUDIO_SHOPIFY_FIXTURE + STUDIO_SHOPIFY_FIXTURE_NOTE y permiso | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| shopify | Fixture Composer | POST /shopify/reviews/{operation}/cancel | Tienda y pedido concedidos, SKU exacto cuando se indica | draft · cancelación | STUDIO_SHOPIFY_FIXTURE y permiso del actor | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| shopify | Fixture Composer | POST /shopify/reviews/{operation}/confirm | Tienda y pedido concedidos, SKU exacto cuando se indica | draft · persistencia local sin mutación GraphQL | STUDIO_SHOPIFY_FIXTURE + STUDIO_SHOPIFY_FIXTURE_NOTE y permiso | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| shopify | Fixture Composer | POST /shopify/search | Tienda y pedido concedidos, SKU exacto cuando se indica | read · filtro de recursos | STUDIO_SHOPIFY_FIXTURE y permiso del actor | PostgreSQL, Composer Chromium y cero egress en el fixture |
 | shopify | Lab retail | prepare | Caso del recibo | Revisar la devolución del pedido sintético del caso. Borrador local | STUDIO_RETAIL_LAB y aceptación | Consultar suites y recibos del conector |
 | shopify | Lab retail | read | Caso y cuenta de prueba | Fixture o sandbox con inventario vinculado | STUDIO_RETAIL_LAB y aceptación | Consultar suites y recibos del conector |
 | slack | Apps | listing | Instalación OAuth en el espacio y consentimiento de envío. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
@@ -229,7 +235,7 @@ Entradas por superficie (252 en total): Apps (40), Asignación Composer (43), Ca
 | slack | Lab B2B | prepare | Recibo de lectura del caso | Borrador local | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | slack | Lab B2B | read | Inventario exacto del workspace | Simulación/sandbox | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | stripe | Catálogo | listing | Sin asignación publicada | Anunciado | Registro anunciado | Consultar suites y recibos del conector |
-| stripe | Lab retail | prepare | Caso del recibo | Proponer un enlace de pago para la factura de prueba del caso. Borrador local | STUDIO_RETAIL_LAB y aceptación | Consultar suites y recibos del conector |
+| stripe | Lab retail | prepare | Caso del recibo | Revisar internamente el estado de la factura de prueba del caso. Borrador local | STUDIO_RETAIL_LAB y aceptación | Consultar suites y recibos del conector |
 | stripe | Lab retail | read | Caso y cuenta de prueba | Fixture o sandbox con inventario vinculado | STUDIO_RETAIL_LAB y aceptación | Consultar suites y recibos del conector |
 | teams | Apps | listing | Permisos delegados de envío y destino elegido por el usuario. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | telegram | Catálogo | listing | Sin asignación publicada | Anunciado | Registro anunciado | Consultar suites y recibos del conector |
@@ -241,6 +247,12 @@ Entradas por superficie (252 en total): Apps (40), Asignación Composer (43), Ca
 | whatsapp | Lab retail | read | Caso y cuenta de prueba | Fixture o sandbox con inventario vinculado | STUDIO_RETAIL_LAB y aceptación | Consultar suites y recibos del conector |
 | woocommerce | Asignación Composer | approval | Tienda, pedido y producto | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | woocommerce | Asignación Composer | read | Tienda, pedido y producto | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| woocommerce | Fixture Composer | GET /woocommerce/reviews/{operation} | Tienda y pedido concedidos, SKU exacto cuando se indica | read · recibo mínimo | STUDIO_WOOCOMMERCE_FIXTURE y permiso del actor | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| woocommerce | Fixture Composer | POST /woocommerce/choose | Tienda y pedido concedidos, SKU exacto cuando se indica | read · selección | STUDIO_WOOCOMMERCE_FIXTURE y permiso del actor | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| woocommerce | Fixture Composer | POST /woocommerce/review | Tienda y pedido concedidos, SKU exacto cuando se indica | draft · revisión | STUDIO_WOOCOMMERCE_FIXTURE + STUDIO_WOOCOMMERCE_FIXTURE_NOTE y permiso | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| woocommerce | Fixture Composer | POST /woocommerce/reviews/{operation}/cancel | Tienda y pedido concedidos, SKU exacto cuando se indica | draft · cancelación | STUDIO_WOOCOMMERCE_FIXTURE y permiso del actor | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| woocommerce | Fixture Composer | POST /woocommerce/reviews/{operation}/confirm | Tienda y pedido concedidos, SKU exacto cuando se indica | fixture-write · nota privada simulada | STUDIO_WOOCOMMERCE_FIXTURE + STUDIO_WOOCOMMERCE_FIXTURE_NOTE y permiso | PostgreSQL, Composer Chromium y cero egress en el fixture |
+| woocommerce | Fixture Composer | POST /woocommerce/search | Tienda y pedido concedidos, SKU exacto cuando se indica | read · filtro de recursos | STUDIO_WOOCOMMERCE_FIXTURE y permiso del actor | PostgreSQL, Composer Chromium y cero egress en el fixture |
 | woocommerce | Lab CRM | prepare | Pedido y SKU del caso | Proponer una incidencia y revisión para cambio o devolución; borrador local | STUDIO_CRM_LAB y aceptación | Consultar suites y recibos del conector |
 | woocommerce | Lab CRM | read | Referencia del caso y recurso configurado | Fixture o lectura sandbox | STUDIO_CRM_LAB y aceptación | Consultar suites y recibos del conector |
 | word | Apps | listing | Generación local disponible. Guardado sujeto al piloto OneDrive. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |

@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     studio_hubspot_fixture: bool = False
     studio_hubspot_fixture_note: bool = False
     studio_hubspot_fixture_grants: str = "{}"
+    studio_woocommerce_fixture: bool = False
+    studio_woocommerce_fixture_note: bool = False
+    studio_woocommerce_fixture_grants: str = "{}"
+    studio_shopify_fixture: bool = False
+    studio_shopify_fixture_note: bool = False
+    studio_shopify_fixture_grants: str = "{}"
     studio_zendesk_fixture: bool = False
     studio_zendesk_fixture_note: bool = False
     studio_zendesk_fixture_grants: str = "{}"

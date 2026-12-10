@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/v1/studio/retail-lab")
 READ = "voz-retail-read"
 PROPOSAL = "voz-retail-proposal"
 PROPOSALS = {
-    "Stripe": "Proponer un enlace de pago para la factura de prueba del caso.",
+    "Stripe": "Revisar internamente el estado de la factura de prueba del caso.",
     "Shopify": "Revisar la devolución del pedido sintético del caso.",
     "WhatsApp": "Plantilla de seguimiento · Hola, hemos registrado tu consulta de prueba. Te avisaremos cuando haya una actualización.",
 }

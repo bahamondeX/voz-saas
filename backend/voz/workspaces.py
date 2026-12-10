@@ -171,6 +171,8 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "calendarFixture": settings().calendar_fixture_enabled,
         "driveFixture": settings().drive_fixture_enabled,
         "notionFixture": settings().notion_fixture_enabled,
+        "woocommerceFixture": studio_crm_note_fixture.enabled(db, "woocommerce"),
+        "shopifyFixture": studio_crm_note_fixture.enabled(db, "shopify"),
         "zendeskFixture": studio_crm_note_fixture.enabled(db, "zendesk"),
         "hubspotFixture": studio_crm_note_fixture.enabled(db, "hubspot"),
         "gmailDraftFixture": studio_gmail_draft_fixture.enabled(db),

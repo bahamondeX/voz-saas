@@ -138,10 +138,15 @@ def test_retired_provider_receipt_cannot_prepare(env):
 
 
 @pytest.mark.parametrize(
-    "token,live,allowed",
-    [("rk_live_fixture", False, False), ("rk_test_fixture", True, False), ("rk_test_fixture", False, True)],
+    "token,live,case_matches,allowed",
+    [
+        ("rk_live_fixture", False, True, False),
+        ("rk_test_fixture", True, True, False),
+        ("rk_test_fixture", False, False, False),
+        ("rk_test_fixture", False, True, True),
+    ],
 )
-def test_stripe_test_only(env, token, live, allowed):
+def test_stripe_test_only(env, token, live, case_matches, allowed):
     c = account()
     cfg = setup_lab(c)
     cfg["stripe"]["token"] = token
@@ -157,10 +162,17 @@ def test_stripe_test_only(env, token, live, allowed):
                     "id": ref,
                     "object": kind,
                     "livemode": live,
-                    "metadata": {"voz_lab_case": case},
+                    "metadata": {"voz_lab_case": case if case_matches else "LAB-OTHER"},
                     "status": status,
                 },
             )
         result = read(c, "Stripe", "sandbox").json()
         assert (result["status"] == "done") == allowed
-        assert len(mock.calls) == (0 if token.startswith("rk_live") else 1 if live else 2)
+        preview = post(c, result["id"] + "/prepare")
+        if allowed:
+            assert preview.json()["outcome"] == "Revisar internamente el estado de la factura de prueba del caso."
+            assert preview.json()["sent"] is preview.json()["executed"] is False
+        else:
+            assert preview.status_code == 409
+        assert len(mock.calls) == (0 if token.startswith("rk_live") else 2 if allowed else 1)
+        assert all(call.request.method == "GET" for call in mock.calls)

@@ -8,6 +8,7 @@ from voz.config import settings
 
 FLAGS = (
     "studio_calendar_fixture", "studio_drive_fixture", "studio_drive_fixture_file_write", "studio_drive_fixture_sheet_confirm",
+    "studio_woocommerce_fixture", "studio_woocommerce_fixture_note", "studio_shopify_fixture", "studio_shopify_fixture_note",
     "studio_drive_fixture_sheet_ui_save", "studio_notion_fixture", "studio_notion_fixture_write",
     "studio_gmail_draft_fixture", "studio_gmail_draft_fixture_save",
     "studio_slack_draft_fixture", "studio_slack_draft_fixture_save",
@@ -17,7 +18,7 @@ FLAGS = (
 
 STATE_KEYS = (
     "calendarFixture", "driveFixture", "notionFixture", "gmailDraftFixture", "slackDraftFixture",
-    "hubspotFixture", "zendeskFixture",
+    "hubspotFixture", "zendeskFixture", "woocommerceFixture", "shopifyFixture",
 )
 
 
@@ -48,7 +49,7 @@ def test_inactive_fixture_routes_and_panel_flags(env, monkeypatch, environment, 
         "/calendar/calendars", "/drive/state", f"/notion/mutations/{uuid4()}", "/gmail/recipients", "/slack/channels",
     ):
         assert client.get(prefix + route).status_code == 404, route
-    for provider in ("notion", "zendesk", "hubspot"):
+    for provider in ("notion", "zendesk", "hubspot", "woocommerce", "shopify"):
         response = client.post(prefix + f"/{provider}/search", headers=headers(client), json={"query": "fixture"})
         assert response.status_code == 404, provider
     sheets = client.post(prefix + "/drive/sheets/fixture-confirm", headers=headers(client), json={})
