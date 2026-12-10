@@ -5,8 +5,8 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 54 | 54 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 16 | 16 | 0 | 14 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 57 | 57 | 4 | 0 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 17 | 17 | 0 | 15 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -25,9 +25,9 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | --- | --- | --- | --- | --- | --- |
 | airtable | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | airtable | composer-assignment | read | assignment |  | Asignación Composer · read |
-| airtable | configuration | prepare · Solicitud consultada · Actualizar su estado a En revisión tras aprobación | lab |  | Lab CRM · prepare |
-| airtable | configuration | prepare · Tabla de solicitudes del caso · Proponer un nuevo registro de revisión del inventario | lab |  | Lab CRM · prepare |
-| airtable | configuration | read | lab |  | Lab CRM · read |
+| airtable | configuration | prepare · Solicitud consultada · Actualizar su estado a En revisión tras aprobación | lab | contract · test_crm_lab.py::test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts, postgres · test_crm_lab.py::test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts | Lab CRM · prepare |
+| airtable | configuration | prepare · Tabla de solicitudes del caso · Proponer un nuevo registro de revisión del inventario | lab | contract · test_crm_lab.py::test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts, postgres · test_crm_lab.py::test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts | Lab CRM · prepare |
+| airtable | configuration | read | lab | contract · test_crm_lab.py::test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts, postgres · test_crm_lab.py::test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts | Lab CRM · read |
 | asana | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | asana | composer-assignment | read | assignment |  | Asignación Composer · read |
 | asana | configuration | prepare · Proyecto del caso · Crear la tarea Revisar solicitud. Responsable propuesto: Operador de laboratorio. Fecha propuesta: 2026-12-02 | lab | contract · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource, postgres · test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource | Lab CRM · prepare |
@@ -130,7 +130,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | microsoft | configuration | review-mail-send | registered | contract · test_commerce.py, postgres · test_commerce.py | Graph comercial · review-mail-send |
 | microsoft | voice | availability | registered | contract · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar, postgres · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar, synthetic-voice · test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar | Voz /request · availability |
 | microsoft | voice | email | registered | contract · test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay, postgres · test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay, synthetic-voice · test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay | Voz /request · email |
-| microsoft | voice | meeting | registered |  | Voz /request · meeting |
+| microsoft | voice | meeting | registered | contract · test_platform.py::test_outlook_voice_meeting_needs_write_scope_and_separate_invite, postgres · test_platform.py::test_outlook_voice_meeting_needs_write_scope_and_separate_invite, synthetic-voice · test_platform.py::test_outlook_voice_meeting_needs_write_scope_and_separate_invite | Voz /request · meeting |
 | notion | composer | create-child | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /notion/mutations/{operation}; Fixture Composer · POST /notion/child-proposal; Fixture Composer · POST /notion/mutations/copy/view; Fixture Composer · POST /notion/mutations/review; Fixture Composer · POST /notion/mutations/{operation}/cancel; Fixture Composer · POST /notion/mutations/{operation}/confirm |
 | notion | composer | read | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /notion/children; Fixture Composer · POST /notion/read |
 | notion | composer | search | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /notion/choose; Fixture Composer · POST /notion/search |

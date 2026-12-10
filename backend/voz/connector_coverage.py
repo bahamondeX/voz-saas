@@ -139,6 +139,12 @@ def witness(key, state):
             and (operation == "read" or operation.startswith("prepare · "))):
         source = "test_crm_lab.py::test_scoped_provider_contract"
         found.update(contract=source, postgres=source)
+    if surface == "configuration" and connector == "airtable" and (operation == "read" or operation.startswith("prepare · ")):
+        source = "test_crm_lab.py::test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts"
+        found.update(contract=source, postgres=source)
+    if key == ("microsoft", "voice", "meeting"):
+        source = "test_platform.py::test_outlook_voice_meeting_needs_write_scope_and_separate_invite"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if (surface == "configuration" and connector in {"asana", "linear"}
             and (operation == "read" or operation.startswith("prepare · "))):
         source = "test_crm_lab.py::test_project_support_reads_and_prepares_against_exact_resource"

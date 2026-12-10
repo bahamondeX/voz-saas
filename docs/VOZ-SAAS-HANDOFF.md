@@ -802,3 +802,25 @@ scripts/check-studio-postgres.sh --tb=short \
 ```
 
 La primera tanda pasó 22 casos en 5,75 s, con ocho escenarios nuevos del contrato de Gmail. La regresión pasó 10 casos en 1,84 s. Composer conserva 27/29, Ajustes 54/83 y voz 16/24. El [contrato de release](VOZ-CONNECTOR-RELEASE.md#contrato-interceptado-de-gmail-composer) registra la evidencia separada. Para evaluar una habilitación futura faltan identidad de buzón, autorización real por destino y conciliación dentro de un staging aislado y autorizado. El gate de publicación de `b61dc84` sigue siendo el clic del par exacto, identidad de staging, arquitectura y artefactos de rollback. La imagen, el Worker y Twilio quedaron intactos.
+
+## Gate visual del par congelado y corte Outlook/Airtable
+
+Se partió de `e6253c2`. La imagen local ARM64 de `b61dc84` sigue en `sha256:ad2e3264b3b66887f291cb14440e63fc61effbfe70e82650e613005122c113ab` y el Worker sigue en SHA-256 `faba7199b819099c904d2bc76a91d1b14f4e94a0f0068b506e1f8ce830c9a7b4`. El [preflight reproducible](VOZ-RELEASE-READINESS-LOCAL.md#preflight-del-clic-emparejado-desde-e6253c2) confirmó que el Chromium instalado vive en el host y no está disponible dentro del namespace privado de Colima. No se abrió puente, no se levantaron contenedores y no se repitió el smoke HTTP. Falta navegador dentro de ese namespace para el clic exacto. El acceso privado, arquitectura del destino y rollback por digest siguen como gates independientes.
+
+- **Outlook por voz**. La cita al calendario principal requiere `Calendars.ReadWrite`. El panel de este delta presenta una casilla desmarcada para invitar. El servidor omite asistentes si no hay consentimiento positivo y verificable; el comprobante se liga a titular, revisión e instalación. Una credencial reemplazada invalida el comprobante. Las pruebas Graph interceptadas verificaron no invitar por defecto, denegación ante revocación, una sola solicitud ante acuse perdido y consulta del estado por el titular. La primera ejecución encontró que la ruta general de estado excluía citas; se añadió la lectura mínima al mismo contrato. El Worker congelado no incluye la nueva casilla. [Crear eventos en Microsoft Graph](https://learn.microsoft.com/en-us/graph/api/user-post-events?view=graph-rest-1.0)
+- **Airtable en Ajustes**. Una consulta de inventario y solicitud exactos, y dos propuestas locales, quedan ligadas al grant que produjo la lectura. Cambiar el registro o quitar el permiso invalida el recibo como fuente de una propuesta. La prueba interceptó solo GET, descartó el dato ajeno al resultado y verificó separación de workspaces. El recibo histórico sin huella requiere repetir lectura.
+
+```sh
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_platform.py::test_outlook_voice_meeting_needs_write_scope_and_separate_invite \
+  tests/test_crm_lab.py::test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts \
+  tests/test_studio.py::test_legacy_calendar_approval_checks_scope_and_requires_invite_opt_in \
+  tests/test_studio.py::test_calendar_invitation_proof_rejects_changed_revision_and_expired_or_rejected_action
+scripts/check-studio-postgres.sh --tb=short \
+  tests/test_crm_lab.py tests/test_connector_inventory.py tests/test_connector_release_guards.py \
+  tests/test_platform.py::test_microsoft_voice_availability_requires_calendar_scope_and_uses_default_calendar \
+  tests/test_platform.py::test_outlook_voice_proposal_requires_exact_owner_review_and_does_not_replay \
+  tests/test_platform.py::test_legacy_dispatch_pause_transition_and_revocation
+```
+
+La tanda focalizada pasó siete casos en 3,00 s y la regresión pasó 71 casos en 14,13 s. La plantilla Vue y los locales ES/EN compilaron o validaron con las dependencias existentes, sin build. Ajustes sube a 57/83 y voz a 17/24, con 15 recorridos sintéticos. Composer conserva 27/29. Son cambios locales posteriores al SHA congelado, sin staging, audio, invitaciones reales, cambios de telefonía, push ni despliegue.

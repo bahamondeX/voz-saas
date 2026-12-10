@@ -406,3 +406,41 @@ def test_project_support_reads_and_prepares_against_exact_resource(env, provider
         if drift == "scope":
             assert read(owner, provider, "sandbox").json()["status"] == "blocked"
             assert len(upstream.calls) == count
+
+
+@pytest.mark.parametrize("change", ["resource", "scope"])
+def test_airtable_settings_keeps_exact_inventory_and_request_for_local_drafts(env, change):
+    owner, outsider = account(), account("outside-airtable@example.com")
+    config = setup_lab(owner)
+    base, inventory_table, requests_table = "app" + "a" * 14, "tbl" + "b" * 14, "tbl" + "c" * 14
+    inventory, request = "rec" + "d" * 14, "rec" + "e" * 14
+    config["airtable"] = {"base": base, "inventory_table": inventory_table, "requests_table": requests_table,
+                          "inventory": inventory, "request": request, "token": "airtable-fixture",
+                          "scopes": ["data.records:read"]}
+    settings().acceptance_crm_json = SecretStr(json.dumps(config))
+    root = f"https://api.airtable.com/v0/{base}"
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        stock = upstream.get(f"{root}/{inventory_table}/{inventory}").respond(json={
+            "id": inventory, "fields": {"Reference": REF, "Units": 12, "Private": "Fixture hidden column"},
+        })
+        order = upstream.get(f"{root}/{requests_table}/{request}").respond(json={
+            "id": request, "fields": {"Reference": REF, "Inventory": [inventory], "Status": "Open"},
+        })
+        assert read(outsider, "Airtable", "sandbox").status_code == 409 and not upstream.calls
+        verified = read(owner, "Airtable", "sandbox").json()
+        assert verified["status"] == "done" and verified["outcome"] == "Inventario: 12 unidades · solicitud abierta"
+        assert "Fixture hidden column" not in json.dumps(verified)
+        assert stock.call_count == order.call_count == 1
+        assert prepare(outsider, verified["id"]).status_code == 409
+        proposal = prepare(owner, verified["id"]).json()
+        assert proposal["status"] == "pending_approval" and proposal["sent"] is proposal["executed"] is False
+        assert [item["target"] for item in proposal["changes"]] == ["Tabla de solicitudes del caso", "Solicitud consultada"]
+        if change == "resource":
+            config["airtable"]["request"] = "rec" + "f" * 14
+        else:
+            config["airtable"]["scopes"] = ["data.records:write"]
+        settings().acceptance_crm_json = SecretStr(json.dumps(config))
+        assert prepare(owner, verified["id"]).status_code == 409
+        if change == "scope":
+            assert read(owner, "Airtable", "sandbox").json()["status"] == "blocked"
+        assert stock.call_count == order.call_count == 1

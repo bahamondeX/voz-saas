@@ -270,3 +270,22 @@ No se ejecutó el recorrido visual emparejado. Chromium está instalado en macOS
 3. Verificar borradores y simulación de Gmail y Slack apagados, y comprobar ausencia de controles y respuesta 404 de esas rutas. Con la herramienta de release autorizada, verificar salud, login, roster, catálogo y lectura de ManageEngine sintética. El clic debe usar el par de artefactos y el origen efectivo del staging privado.
 4. Durante el recambio, pausar admisión de operaciones, esperar las activas y separar resultados inciertos. Consultar sus recibos de solo lectura durante la pausa. Promover primero API y después frontend/Worker del mismo SHA; probar compatibilidad y reanudar tras verificar permisos. Si falla, restaurar las huellas anteriores preservando la base y los recibos. Revisar las operaciones inciertas sin reenviar.
 5. Guardar SHA, digests por arquitectura, fecha UTC, códigos HTTP de las guardas y evidencia del clic. El acceso al destino, su arquitectura y las huellas para rollback quedan como verificaciones del responsable antes de producción. El ensayo de entrega requiere su propio entorno local de desarrollo y conserva el rótulo «Simulación: no enviado».
+
+### Preflight del clic emparejado desde e6253c2
+
+El Mac confirmó 23.799.672 KiB libres en APFS al iniciar. Las siguientes comprobaciones son de solo lectura y no resuelven dependencias ni arrancan contenedores:
+
+```sh
+df -k .
+ps -axo comm= | awk -F/ '$NF ~ /^(plow|wrk|k6)$/'
+docker_bin=/Applications/Docker.app/Contents/Resources/bin/docker
+"$docker_bin" --context colima image inspect voz-api-local:b61dc84 \
+  --format '{{.Id}} {{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}'
+"$docker_bin" --context colima image ls --format '{{.Repository}}:{{.Tag}}'
+shasum -a 256 dist/server/index.js
+test -x /Applications/Chromium.app/Contents/MacOS/Chromium
+```
+
+Se confirmó `sha256:ad2e3264b3b66887f291cb14440e63fc61effbfe70e82650e613005122c113ab` (ARM64, revisión `b61dc842960bef152c09e5d9da76c12c37f148bf`) y Worker `faba7199b819099c904d2bc76a91d1b14f4e94a0f0068b506e1f8ce830c9a7b4`. El Chromium disponible es un ejecutable de macOS y el inventario no incluye una imagen de navegador apta para compartir el namespace `none` de la pareja. El loopback del host no alcanza ese namespace. La comprobación no abrió un puente ni hizo inspección por SSH.
+
+El gate queda pendiente hasta tener un Chromium ARM64 y Playwright ya disponibles dentro del mismo namespace, además de PostgreSQL sintético, Cauce sin medición y margen físico verificado. En ese caso se usa el probe existente con `RELEASE_PROBE_VERSION=browser RELEASE_PROBE_VIA_WORKER=1`. Se debe registrar por separado el clic local, la identidad y arquitectura de staging real y el rollback por digest. No se repitió el smoke HTTP ni se volvió a empaquetar la candidata.
