@@ -128,3 +128,23 @@ node --test tests/worker.test.mjs
 scripts/check-studio-postgres.sh --tb=short tests/test_connector_release_guards.py \
   tests/test_servicedesk.py ../scripts/check-notion-connected.py
 ```
+
+## Candidata `586b0d1` · confirmación de escritorio y reversión local
+
+La candidata probada fue `586b0d19bca86cce4ed60dc7436f50cb42275e1d`. Lectura autenticada de las referencias Git confirmó `main` en `c2045cd0209a18c369d93698f830e42a4788babf` y la revisión remota en `90fe910445507b83dd9687bcabe476dee6e5dbb5`. Ambos son ancestros. Hay 74 commits exclusivos de la candidata respecto de main y 0 exclusivos de main. Desde la revisión remota, el diff suma 58 archivos, 3.134 inserciones y 194 eliminaciones. Ese rango no modifica DDL central, migración comercial, Dockerfiles, manifiestos de deploy ni el código del Worker.
+
+| Verificación | Resultado |
+| --- | --- |
+| Chromium escritorio | Recorrido a 1280 px completo. Pasó el punto de recarga de Calendar con la espera por el panel cargado, además de Slack y Gmail. El fallo anterior era compatible con una carrera de inicialización del harness. |
+| PostgreSQL y Chromium móvil | 55 pruebas, con snapshot de inventario, guardas de release, ServiceDesk, Notion, Gmail y Slack, y recorrido móvil a 390 px. |
+| API y reversión | Arrancó `586b0d1` con configuración de producción emulada sobre PostgreSQL 14.17 descartable. Salud, proxy, sesión, roster, 23 entradas de catálogo, 136 rutas, 20 flags apagados y 11 rutas de fixture con 404. En la misma base arrancó después `e6e92f0`, con 19 flags apagados y los mismos gates. Los recibos de acción pasaron de dos antes de la reversión a cuatro tras las dos operaciones ficticias de la segunda ejecución. No se restauró ni migró la base. Ambos SHA conservaron el comprobante de consentimiento de Calendar. |
+| Worker | 81 recursos generados desde `586b0d1` y 11 pruebas Node aprobadas. SHA-256 del artefacto local `dist/server/index.js`: `1bf7e22c695d72897f6e22d5e8166581d6ecf8cfe8e4f803bc9ce096d602c4c0`. |
+| Docker y staging | Sigue faltando un pico de escritura acotado y un destino corroborado. No se repitió Docker ni se descargaron imágenes. El runtime local no acredita imagen ni staging. |
+
+Carga ejecutada en secuencia, en UTC del 10 de diciembre. Escritorio 13:33:42–13:34:08, API/reversión 13:34:43–13:34:48, frontend/Worker 13:35:03–13:35:09, suite amplia 13:35:43–13:36:10 y contrato del subconjunto 13:37:06–13:37:11. Menor margen de APFS observado en los controles: 21.142.276 KiB, por encima de 20 GiB. PostgreSQL se detuvo después de cada ejecución.
+
+### Alternativa local de un archivo
+
+El cherry-pick directo del cambio de Notion `cf0cccc` no aplica sobre `main`, porque el código del sprint ya había cambiado la paginación y la forma de devolver la identidad de conexión. Se verificó una adaptación mínima en `review/notion-note-guard-c2045cd` a `2c088ab13eba8907840b90386ce59ef335f38f8c`, descendiente directo de `c2045cd`. Cambia únicamente `backend/voz/notion.py` y conserva la API existente. Pasaron tres pruebas PostgreSQL sobre esos bytes: concurrencia de dos conexiones con un solo PATCH, selección retirada y conexión cambiada. El transporte estuvo interceptado. La rama se creó localmente sin mover ni publicar la candidata principal.
+
+Si la prioridad es la menor intervención publicable, revisar primero este parche de Notion y verificar su propia imagen/staging. Si la prioridad es consentimiento de Calendar, la corrección exige el par API/frontend y actualizar primero toda la API. Las dos rutas de release son independientes.
