@@ -259,6 +259,10 @@ scripts/check-studio-postgres.sh --tb=short \
 
 Quedan pendientes la paginación visible del panel Notion conectado, la conciliación de timeouts del append legado con el proveedor y el smoke en staging. El siguiente corte propuesto es un recorrido Chromium que consuma el cursor del contenido en Ajustes sin recorrer hijos y que congele el criterio de búsqueda por cursor. La unidad menor para revisión de release es el cambio de lectura API de Notion con su contrato HTTP ficticio, al aplicar una selección de commits sobre la punta remota autorizada. No hubo llamada a Notion real ni cambios de despliegue; Twilio se preservó.
 
+## Integración local de release con GitHub main
+
+`review/studio-release-c2045cd` integra `c2045cd0209a18c369d93698f830e42a4788babf` y `e83841c3c0825d5b4f71f083b5b1b28594e5590d` en `034a759992b4f2dc0da33b7b6370f65ba3ee4480`. El respaldo `backup/studio-pre-release-e83841c` preserva la punta anterior. Pasaron 58 pruebas PostgreSQL, 3 Chromium, 11 Node, typecheck, generación Nuxt y empaquetado Worker. El [informe de candidata](VOZ-RELEASE-READINESS-LOCAL.md) registra los comandos, el alcance, la conservación de roster/ManageEngine y los gates de reversión. Staging y producción siguen pendientes. La lectura Notion conectada conserva el pin y todavía requiere exponer el cursor en Ajustes.
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |

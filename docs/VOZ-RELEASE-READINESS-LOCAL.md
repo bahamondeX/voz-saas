@@ -1,5 +1,33 @@
 # Evaluación local de la candidata de Voz Studio
 
+## Candidata integrada con GitHub main
+
+La descarga autorizada de `refs/heads/main` confirmó en GitHub `c2045cd0209a18c369d93698f830e42a4788babf`. La rama candidata local es `review/studio-release-c2045cd`. Su commit de integración `034a759992b4f2dc0da33b7b6370f65ba3ee4480` tiene como primer padre esa punta y como segundo `e83841c3c0825d5b4f71f083b5b1b28594e5590d`. La rama de origen `studio/voz-saas-window-1`, el respaldo `backup/studio-pre-release-e83841c` y el checkout original de Oscar quedaron intactos. Los datos de la sección histórica siguiente corresponden a la comparación anterior al fetch autenticado.
+
+Los cuatro commits del remoto son ancestros de la candidata. El diff de integración tiene **92 archivos cambiados**, 10.579 inserciones y 90 eliminaciones, sin contar este registro de evidencia. Se conservan los archivos remotos de catálogo, preview y ServiceDesk y las nueve entradas de locales nuevas o cambiadas por idioma. El diff en `workspaces.py` suma los estados de fixtures. La única adaptación del merge fue la expectativa de branding, que ahora comprueba el PNG y acento ServiceDesk ya incorporados en el remoto. Twilio conserva su adaptador.
+
+| Superficie | Evidencia de la candidata integrada |
+| --- | --- |
+| PostgreSQL desechable | **58 pruebas** de catálogo, roster/ManageEngine, guardas de release y contrato Notion. Incluye tablas existentes y filas de Notion legadas. |
+| Chromium con proveedores ficticios | **3 recorridos**. ServiceDesk usa micrófono y proveedor sintéticos en viewport móvil y escritorio. Los dos recorridos de Composer cubren los fixtures de laboratorio. |
+| Artefactos locales | Nuxt typecheck, generación de frontend, paquete Worker (81 archivos preparados) y **11 pruebas Node** de locales, marca, contraste y proxy del worker. |
+| Configuración y esquema | El diff desde `c2045cd` no cambia `db.py`, `admin.py`, `commerce_migration.py`, `deploy/`, configuración de hosting ni código del worker. La inicialización existente fue idempotente en PostgreSQL local. Las rutas de fixtures siguen cerradas al probar configuraciones fuera de desarrollo permitido. |
+
+```sh
+git merge-base --is-ancestor c2045cd0209a18c369d93698f830e42a4788babf 034a759
+git merge-base --is-ancestor e83841c3c0825d5b4f71f083b5b1b28594e5590d 034a759
+git diff --stat c2045cd..034a759
+npm --prefix frontend run typecheck
+npm --prefix frontend run generate
+node scripts/build-worker.mjs
+node --test frontend/tests/studio-preferences.test.mjs tests/worker.test.mjs
+# En PostgreSQL desechable, en secuencia y con las variables descritas en el handoff:
+scripts/check-studio-postgres.sh --tb=short tests/test_servicedesk.py tests/test_integration_catalog.py tests/test_agent_catalogs.py tests/test_connector_inventory.py tests/test_connector_release_guards.py tests/test_notion_pinned_contract.py tests/test_studio_notion_mutations.py tests/test_studio_notion_fixture.py
+VOZ_TEST_CHROMIUM="$VOZ_BROWSER_EXECUTABLE" scripts/check-studio-postgres.sh --tb=short ../scripts/check-servicedesk.py ../scripts/check-studio-onboarding.py
+```
+
+**Staging y reversión.** El paquete estático/Worker se pudo preparar en el Mac. Docker, el motor PostgreSQL de staging y el smoke en un destino real quedaron fuera de esta ejecución. Antes de promover, el responsable debe verificar destino, SHA e imágenes/artefactos vigentes, confirmar fixtures apagados y ejecutar `/health`, sesión, roster y catálogo con datos sintéticos autorizados. Usar PostgreSQL de staging y verificar el contrato con su versión. Si hay regresión, revertir el merge por su primer padre (base `c2045cd`) en una revisión aprobada, o reconstruir y restaurar la imagen API y el artefacto frontend/Worker anteriores. Conservar la base y los recibos. La paginación en Ajustes de Notion conectado sigue pendiente, independiente del sandbox de Notion aprobado localmente.
+
 ## Destino y base
 
 El remoto configurado es `https://github.com/bahamondeX/voz-saas.git` y su HEAD **registrado localmente** apunta a `origin/main`. La referencia local y el merge-base coinciden en `becbf43e2fff32820b264060b069ca68d3e10279`. El corte de código que incluye Slack es `9bf87feb7c2267cb504ff9d00ae0eb8d7fdf2e8d`.
