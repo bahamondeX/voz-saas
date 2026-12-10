@@ -2,7 +2,7 @@
 
 Versión 1. Generado con `python -m voz.connector_inventory` desde `backend`. Cada fila representa un registro, un despacho o un hueco identificado. Una capacidad puede aparecer en varias superficies. Las filas cuentan entradas de inventario. La aceptación local, la aceptación con proveedor y las implementaciones únicas tienen denominadores propios.
 
-Entradas por superficie (238 en total): Apps (40), Asignación Composer (43), Catálogo (6), Fixture Composer (47), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
+Entradas por superficie (245 en total): Apps (40), Asignación Composer (43), Catálogo (6), Fixture Composer (54), Graph comercial (6), Lab B2B (7), Lab CRM (38), Lab Google (17), Lab retail (6), Notion web/fixture (6), Voz /request (7), Voz comercial (12), Voz en Preview (3).
 
 ## Inventario reproducible
 
@@ -211,6 +211,13 @@ Entradas por superficie (238 en total): Apps (40), Asignación Composer (43), Ca
 | slack | Apps | listing | Instalación OAuth en el espacio y consentimiento de envío. | Registro de producto; no acredita operaciones | Registro del producto | Consultar suites y recibos del conector |
 | slack | Asignación Composer | approval | Canal autorizado | approval; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
 | slack | Asignación Composer | read | Canal autorizado | read; asignación guardada como borrador | Recurso y recibo de verificación | Consultar suites y recibos del conector |
+| slack | Fixture Composer | GET /slack/channels | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_SLACK_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
+| slack | Fixture Composer | GET /slack/reviews/{operation} | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_SLACK_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
+| slack | Fixture Composer | POST /slack/channels/choose | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_SLACK_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
+| slack | Fixture Composer | POST /slack/reviews | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_SLACK_DRAFT_FIXTURE y actor autorizado | API PostgreSQL y Composer Chromium |
+| slack | Fixture Composer | POST /slack/reviews/{operation}/cancel | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_SLACK_DRAFT_FIXTURE y actor autorizado | API PostgreSQL; cancelación sin efecto |
+| slack | Fixture Composer | POST /slack/reviews/{operation}/confirm | Recurso sintético vinculado al espacio | Solo fixture; flags OFF por defecto | STUDIO_SLACK_DRAFT_FIXTURE + STUDIO_SLACK_DRAFT_FIXTURE_SAVE y permiso del canal | API PostgreSQL y Composer Chromium |
+| slack | Fixture Composer | publish | Fuera del alcance del borrador | Sin ruta ni transporte de publicación en el fixture | Capacidad ausente | POST de prueba devuelve 404; el ejecutor legado rechaza el borrador |
 | slack | Lab B2B | approve | Canal del borrador | Aprobación local sin publicar | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | slack | Lab B2B | prepare | Recibo de lectura del caso | Borrador local | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |
 | slack | Lab B2B | read | Inventario exacto del workspace | Simulación/sandbox | STUDIO_B2B_LAB y aceptación | Consultar suites y recibos del conector |

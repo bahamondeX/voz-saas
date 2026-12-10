@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import Operation, Workspace, get_db
 from .security import current_user, digest, seal, unseal, workspace_for
-from .studio_receipts import ReceiptSummary
+from .studio_receipts import ReceiptSummary, finish_fixture_review
 
 PREFIX = "/api/v1/studio/fixtures/gmail"
 router = APIRouter(prefix=PREFIX)
@@ -105,14 +105,6 @@ def stored_review(db, workspace, actor, operation, *, lock=False):
     return row, data
 
 
-def finish(row, review, status, *, recorded_at=None):
-    summary = {"actor": review["actor"], "digest": review["digest"]}
-    if recorded_at is not None:
-        summary["recordedAt"] = recorded_at
-    row.status = status
-    row.data = seal(summary)
-
-
 @router.get("/recipients")
 def recipients(user=Depends(current_user), db: Session = Depends(get_db)):
     grant, _, _ = scope(db, user)
@@ -130,7 +122,7 @@ def preview(body: Draft, user=Depends(current_user), db: Session = Depends(get_d
     if active is not None:
         previous, data = stored_review(db, workspace, actor, active.data, lock=True)
         if previous.status == "pending":
-            finish(previous, data, "superseded")
+            finish_fixture_review(previous, data, "superseded")
     operation = uuid4()
     expires = int(time.time()) + 180
     draft = {**body.model_dump(), "contentType": "text/plain"}
@@ -164,7 +156,7 @@ def cancel(operation: UUID, user=Depends(current_user), db: Session = Depends(ge
     row, plan = stored_review(db, workspace, actor, operation, lock=True)
     if row.status not in ("pending", "cancelled"):
         raise HTTPException(409, "Consulta el estado de la revisión existente.")
-    finish(row, plan, "cancelled")
+    finish_fixture_review(row, plan, "cancelled")
     db.commit()
     return {"fixture": True, "operationId": operation, "status": "cancelled"}
 
@@ -182,7 +174,7 @@ def confirm(operation: UUID, body: Confirm, user=Depends(current_user), db: Sess
         raise HTTPException(409, "La revisión ya no coincide con el borrador.")
     draft = plan["draft"]
     if (grant is None or digest(grant.model_dump_json()) != plan["grant"] or not can_save(grant, draft["to"])):
-        finish(row, plan, "revoked")
+        finish_fixture_review(row, plan, "revoked")
         db.commit()
         raise HTTPException(409, "El permiso cambió. No se guardó el borrador.")
     message = Draft.model_validate({key: value for key, value in draft.items() if key != "contentType"})
@@ -192,6 +184,6 @@ def confirm(operation: UUID, body: Confirm, user=Depends(current_user), db: Sess
     now = int(time.time())
     db.add(Operation(id=f"gmail-draft:{operation}", workspace_id=workspace, kind=COPY, status="done",
                      data=seal({"actor": actor, **draft})))
-    finish(row, plan, "confirmed", recorded_at=now)
+    finish_fixture_review(row, plan, "confirmed", recorded_at=now)
     db.commit()
     return ReceiptSummary(operationId=str(operation), digest=body.digest, recordedAt=now)

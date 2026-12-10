@@ -50,6 +50,8 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
     monkeypatch.setattr(settings(), "studio_hubspot_fixture_note", True)
     monkeypatch.setattr(settings(), "studio_gmail_draft_fixture", True)
     monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_save", width == 1280)
+    monkeypatch.setattr(settings(), "studio_slack_draft_fixture", True)
+    monkeypatch.setattr(settings(), "studio_slack_draft_fixture_save", width == 1280)
     app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
     server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [release_socket]}, daemon=True)
@@ -128,6 +130,10 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             monkeypatch.setattr(settings(), "studio_gmail_draft_fixture_grants", json.dumps({
                 workspace: {"revision": "g1", "expiresAt": int(time.time()) + 3600,
                             "preview": [gmail_address], "save": [gmail_address]},
+            }))
+            monkeypatch.setattr(settings(), "studio_slack_draft_fixture_grants", json.dumps({
+                workspace: {"team": "taller", "revision": "g1", "expiresAt": int(time.time()) + 3600,
+                            "read": ["C-FIX-1", "C-FIX-2"], "member": ["C-FIX-1"], "save": ["C-FIX-1"]},
             }))
             workbook = next(doc for doc in studio_drive_fixture.FILES if doc.kind == "sheet")
             monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", json.dumps({
@@ -722,6 +728,50 @@ def test_guided_onboarding_browser(width, env, monkeypatch):
             else:
                 expect(gmail.get_by_text("Permiso limitado a vista previa")).to_be_visible()
                 expect(save).to_have_count(0)
+            slack = page.get_by_role("region", name="Borrador Slack de laboratorio")
+            selector = slack.get_by_label("Canal Slack autorizado")
+            expect(selector).to_have_value("")
+            expect(selector.locator("option")).to_have_count(2)
+            selector.select_option("C-FIX-1")
+            slack.get_by_role("button", name="Elegir canal exacto").press("Enter")
+            expect(slack.get_by_role("heading", name="Canal de laboratorio elegido")).to_be_focused()
+            slack.get_by_label("Texto del borrador Slack").fill("Aviso ficticio. <i>Texto literal.</i>")
+            slack.get_by_role("button", name="Revisar borrador local").press("Enter")
+            expect(slack.get_by_role("heading", name="Revisión del borrador Slack")).to_be_focused()
+            expect(slack.get_by_text("mantenimiento · C-FIX-1 · taller", exact=True)).to_have_count(2)
+            expect(slack.get_by_text("Canal privado", exact=True)).to_be_visible()
+            expect(slack.get_by_text("Aviso ficticio. <i>Texto literal.</i>", exact=True)).to_be_visible()
+            expect(slack.get_by_role("button", name="Publicar", exact=True)).to_have_count(0)
+            save_slack = slack.get_by_role("button", name="Confirmar guardado local")
+            if width == 1280:
+                posts = []
+
+                def lose_slack_reply(route):
+                    assert not posts
+                    assert set(route.request.post_data_json) == {"confirm", "digest"}
+                    response = route.fetch()
+                    assert response.ok
+                    operation = response.json()["operationId"]
+                    posts.append(operation)
+                    page.route("**/fixtures/slack/reviews/" + operation, lambda get: get.fulfill(
+                        status=504, json={"detail": "Fixture: recibo temporalmente inaccesible"}
+                    ), times=1)
+                    route.fulfill(status=504, json={"detail": "Fixture: se perdió la respuesta"})
+
+                page.route("**/fixtures/slack/reviews/*/confirm", lose_slack_reply)
+                save_slack.press("Enter")
+                expect(slack.get_by_role("heading", name="Resultado incierto.", exact=False)).to_be_focused()
+                expect(save_slack).to_have_count(0)
+                slack.get_by_role("button", name="Consultar recibo del borrador").press("Enter")
+                expect(slack.get_by_role("heading", name="Borrador Slack guardado localmente")).to_be_focused()
+                expect(slack.get_by_text("Recibo de prueba", exact=False)).to_contain_text(posts[0])
+                assert len(posts) == 1
+                missing_slack = client.post("/api/v1/studio/fixtures/slack/publish",
+                                            headers={**headers(client), "Origin": origin}, json={})
+                assert missing_slack.status_code in (404, 405)
+            else:
+                expect(slack.get_by_text("Permiso limitado a vista previa")).to_be_visible()
+                expect(save_slack).to_have_count(0)
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")
