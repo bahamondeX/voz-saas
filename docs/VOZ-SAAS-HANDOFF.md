@@ -1,4 +1,4 @@
-# Voz Studio · entrega de la ventana 1
+# Voz Studio · entrega de las ventanas 1 y 2
 
 **Rama local** `studio/voz-saas-window-1`
 
@@ -15,6 +15,46 @@ El checkout original en `/Users/oscarbahamonde/Desktop/voz` quedó en `review/vo
 | `b9a0a62` | Recorrido editable en el panel, experiencia de conexiones, pruebas, uso, cotización y estilos de Studio |
 | `2117bc4` | Conflicto visible al recibir 409, preservación de grants en carrera, consumo desde el ledger y cotización comprobada en navegador |
 | `294d7e9` | Regresión de navegador anterior actualizada para el panel y Chromium local |
+
+## Ventana 2 · documentos autorizados
+
+La ventana parte de `db46a05` en el mismo worktree. Se reutilizaron Nuxt, FastAPI y los entornos locales. El checkout original permanece en `91a2b0a`.
+
+| Commit | Entrega |
+| --- | --- |
+| `4effdd6` | Picker ficticio, grants por archivo, filtro antes del ranking, cursor y lectura ligada a selección y revisión. |
+| `cecc991` | Búsqueda, elección y fragmentos citados desde el Composer existente. |
+| `f631f58` | Diff local con permiso separado y aplicación deshabilitada. Retiro de resultados en el panel cuando se revoca el acceso. |
+
+### Demo reproducible
+
+El runner de Chromium activa `STUDIO_DRIVE_FIXTURE` solo en memoria, crea datos ficticios y establece un grant de diff independiente en escritorio. Para una ejecución manual en una base descartable, la bandera se habilita con `STUDIO_DRIVE_FIXTURE=true` en desarrollo. `STUDIO_DRIVE_FIXTURE_DRAFT_GRANTS` acepta un JSON que mapea IDs de espacios a listas de IDs de archivos ficticios. Sin ese grant, la lectura sigue disponible para los archivos permitidos y el botón de diff no aparece. El servidor rechaza la ruta del fixture en producción y en aceptación.
+
+```sh
+npm --prefix frontend run generate
+PYTHONPATH="$BROWSER_DEPS" \
+  VOZ_BROWSER_EXECUTABLE="/Applications/Chromium.app/Contents/MacOS/Chromium" \
+  VOZ_CAPTURE_DIR="/private/tmp/voz-window2-evidence" \
+  "$PY_VOZ" -m pytest -q scripts/check-studio-onboarding.py
+```
+
+1. En el Composer, conectar la cuenta ficticia y elegir archivos en el Picker. El selector muestra únicamente opciones del catálogo ficticio de esa cuenta. La búsqueda empieza cuando el propietario guarda una selección.
+2. Escribir «Encuentra la guía de mantenimiento». Hay tres candidatos de la primera página. Operaciones solo permite metadatos. Avanzar a la segunda página y elegir Taller sur.
+3. Abrir de forma explícita los fragmentos del archivo elegido. Se muestran título, carpeta, revisión y hasta dos líneas citadas. Un resultado de búsqueda único tampoco se abre automáticamente.
+4. Con el grant separado, seleccionar la línea 2 y proponer un texto. La revisión muestra antes y después. El backend calcula una huella ligada a actor, workspace, época de selección, archivo, revisión, línea y valores. No existe una ruta para aplicar el diff.
+5. Revocar los archivos en la selección e intentar abrir de nuevo. El servidor rechaza el ticket anterior. El panel retira los resultados y refleja cero archivos seleccionados. Si la búsqueda tarda demasiado, el usuario puede reintentar.
+
+[Homónimos en móvil](evidence/studio/window-2/drive-homonimos-390.png) · [Fragmentos citados en escritorio](evidence/studio/window-2/drive-fragmentos-1280.png) · [Diff que permanece sin aplicar](evidence/studio/window-2/drive-diff-local.png)
+
+| Verificado | Pendiente |
+| --- | --- |
+| Dos espacios ficticios, archivo no seleccionable ausente, búsqueda de títulos y carpetas tras filtrar por actor y selección, tres candidatos por página, segunda página y cero coincidencias. | Ranking semántico. |
+| Cursores cifrados vinculados a búsqueda, actor y época de selección. Elección cifrada separada de la lectura. Revocación, cambio de revisión e intento de usar URL o ticket ajeno rechazados. | Picker, scopes y revisión del proveedor con una cuenta de laboratorio autorizada. |
+| Fragmentos acotados renderizados como texto. Un archivo de prueba contiene texto con etiquetas y órdenes. El sistema lo devuelve como dato y no lo ejecuta. | Contenido y permisos provenientes de Drive real. |
+| Diff con grant separado y huella reproducible. Sin efecto al revisar y sin API de aplicación. | Edición de Docs o Sheets en proveedor. |
+| 41 pruebas focalizadas en SQLite y 41 en PostgreSQL desechable, incluidas regresiones de Calendar y ManageEngine. Dos recorridos Chromium a 390 y 1280 px con foco, Escape, modo de movimiento reducido, timeout y reintento. Typecheck, locales ES/EN y generación Nuxt aprobados. | Validación con proveedores reales. |
+
+El código implementa ranking por coincidencia de palabras y título. Las referencias al contrato de [`drive.file` y Picker](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) sirven de criterio de alcance. No se habilitó búsqueda global, escritura de documentos, OAuth real, servicios de pago, llamadas ni despliegue. Twilio sigue siendo el único proveedor de telefonía.
 
 ## Continuación de la ventana 1
 
@@ -182,4 +222,4 @@ PYTHONPATH="$BROWSER_DEPS" \
 
 ## Siguiente prompt
 
-> Para la siguiente ventana, empieza en el worktree local con una búsqueda de documentos de solo lectura detrás de bandera y con fixtures. Prepara dos espacios y archivos con nombres idénticos, incluyendo un documento no autorizado y otro de otro tenant. Representa la selección por archivo que más adelante vendrá de Google Picker y limita la búsqueda a ese conjunto antes de buscar por texto o semántica. Devuelve hasta tres candidatos autorizados con título, tipo y contexto mínimo, pide elección ante homónimos y vuelve a verificar acceso en la lectura posterior. Verifica revocación, cursor de otra búsqueda, separación de espacios y contenido de documento tratado como datos. Usa títulos y contenido ficticios, sin scopes reales, búsqueda global ni escrituras. Actualiza la matriz y la receta reproducible antes de avanzar a edición revisable.
+> Siguiente corte propuesto. Mantén el laboratorio exclusivamente local y añade un fixture de Sheets con libro, hoja, rango y columnas permitidos. Reutiliza búsqueda y selección exacta. Prepara una revisión de celdas con valor anterior, valor propuesto y tipo, validando permiso de campo, tenant y revisión. Conserva el diff sin aplicar. Prueba cambios de rango tras autorización, revocación, cursor cruzado y valores o fórmulas tratados como datos. Registra evidencia y decide por separado el acceso a un proveedor de pruebas.

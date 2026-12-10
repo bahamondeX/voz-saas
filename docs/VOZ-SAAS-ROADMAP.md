@@ -60,6 +60,8 @@ Cada operación requiere identidad, tenant, conexión y permiso de agente. La co
 - La API del proveedor y el tenant pueden imponer políticas, cuotas, visibilidad y campos distintos. Mantener cambios de alcance bajo prueba y evitar presentar una conexión como prueba de que pasó una operación.
 - La revisión de salidas y permisos del piloto requiere evidencia de proveedor. Una pasada de navegador con fixtures acredita recorrido y guardas del producto. Para habilitar la beta se requiere medir latencia, gasto y margen con una cuenta de laboratorio autorizada y preparar reversión por conector y por agente.
 
-## Próxima ventana · primer corte documental
+## Ventana 2 · primer corte documental
 
 Buscar y leer documentos de fixtures con autorización por archivo. Empezar por un índice con dos espacios y nombres homónimos. Filtrar por workspace, actor y archivos seleccionados antes de buscar. Devolver hasta tres candidatos y pedir selección cuando haya ambigüedad. Revalidar el archivo al abrirlo y probar revocación, cursor y separación de espacios. La entrega termina con una lectura autorizada y evidencia reproducible. La edición, renombrado, alcance OAuth real y escritura en un proveedor se revisan por separado.
+
+La ventana 2 verificó esta búsqueda desde el Composer con Picker ficticio, homónimos, apertura explícita, fragmentos citados y un diff de Docs separado, sin aplicación. El corte siguiente se puede concentrar en vista previa de Sheets por libro, hoja, rango y campo, con fixtures y sin escritura externa. La verificación de Picker y permisos contra Google requiere un entorno autorizado independiente.
