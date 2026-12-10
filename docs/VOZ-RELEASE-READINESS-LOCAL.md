@@ -28,6 +28,35 @@ VOZ_TEST_CHROMIUM="$VOZ_BROWSER_EXECUTABLE" scripts/check-studio-postgres.sh --t
 
 **Staging y reversión.** El paquete estático/Worker se pudo preparar en el Mac. Docker, el motor PostgreSQL de staging y el smoke en un destino real quedaron fuera de esta ejecución. Antes de promover, el responsable debe verificar destino, SHA e imágenes/artefactos vigentes, confirmar fixtures apagados y ejecutar `/health`, sesión, roster y catálogo con datos sintéticos autorizados. Usar PostgreSQL de staging y verificar el contrato con su versión. Si hay regresión, revertir el merge por su primer padre (base `c2045cd`) en una revisión aprobada, o reconstruir y restaurar la imagen API y el artefacto frontend/Worker anteriores. Conservar la base y los recibos. La paginación en Ajustes de Notion conectado sigue pendiente, independiente del sandbox de Notion aprobado localmente.
 
+## Gate de empaquetado API y smoke en loopback
+
+Código de aplicación probado: `90fe910445507b83dd9687bcabe476dee6e5dbb5`, en `review/studio-release-c2045cd`. Este registro añade el comando de aceptación y documentación. Las referencias remotas quedan a cargo del responsable de release.
+
+- Docker Desktop respondió con servidor 27.4.0. El contexto `backend/` ocupaba 1.772 KiB antes de exclusiones. El Dockerfile usa Python slim Bookworm, copia uv 0.9.9 y ejecuta `uv sync --frozen --no-dev` antes de copiar `voz/`. `.dockerignore` excluye entornos, archivos de configuración local, bases y tests. La imagen base Python estaba inventariada (149 MB) y una imagen histórica de aceptación ocupaba 400 MB. No se pudo acreditar qué capas reutilizaría el build de la candidata ni un pico bajo el margen de unos 240 MiB sobre el piso. No se construyó ni se descargó ninguna imagen.
+- En el Mac arrancó el ASGI exacto sobre Uvicorn, en un puerto efímero **solo loopback**, con PostgreSQL 14 desechable, entorno de configuración `production` y banderas apagadas. Validó `/health`, cabecera del proxy, autenticación local con cuenta sintética, roster de ManageEngine y catálogo (23 entradas). Contó 132 rutas en el esquema generado y nueve consultas de fixtures dieron 404. La prueba emuló la frontera TLS mandando al loopback la cookie Secure que había emitido el servidor. No probó terminación TLS, OB Auth real, sistema de archivos de la imagen ni runtime Linux.
+- El repositorio define el perfil privado `voz-acceptance` en `deploy/acceptance.compose.yml` y una variante loopback en `deploy/acceptance.ngrok.compose.yml`. No se encontraron contenedores de ese proyecto en el Docker consultado. Los archivos locales `deploy/.env.acceptance` y `deploy/.env.acceptance-auth` estaban ausentes. Se comprobó su presencia sin abrir valores. El destino privado activo y su versión desplegada siguen sin identificar. No se consultó un entorno publicado.
+
+Con PostgreSQL descartable ya arrancado en loopback, ejecutar en la raíz del worktree:
+
+```sh
+source_voz="$PWD/backend"
+script_voz="$PWD/scripts/check-release-api-loopback.py"
+python_voz="$PWD/../voz/backend/.venv/bin/python"
+smoke_dir=$(mktemp -d /private/tmp/voz-release-smoke.XXXXXX)
+(
+  cd "$smoke_dir"
+  env -i PATH="$PATH" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$source_voz:$source_voz/tests" \
+    ENVIRONMENT=production APP_URL=https://voz-smoke.invalid \
+    DATABASE_URL=postgresql+psycopg://voz_window2@127.0.0.1:55439/voz_platform_test \
+    TEST_VOZ_DISPOSABLE_PGDATA=/private/tmp/voz-window2-pg.7ORQmf/data \
+    "$python_voz" "$script_voz"
+)
+```
+
+**Próxima verificación de release.** El responsable debe identificar el proyecto privado, base descartable y SHA anterior de API y Worker. Medir espacio en el ejecutor y acreditar caché/pico antes del build de `backend/Dockerfile`. Con la imagen de prueba local, probar usuario 10001, salud, PostgreSQL 17.9 y configuración de staging en una red aislada con exposición solo loopback. Generar frontend/Worker del mismo SHA y probar primero el par con los flags apagados. Conservar digests e imagen/paquete anteriores. Si hay regresión, restaurar el par anterior o revertir por el primer padre del merge, sin restaurar ni eliminar datos como parte del rollback de código.
+
+Si se reduce el alcance, revisar solo el endurecimiento de lectura Notion en `backend/voz/notion.py` y su contrato HTTP ficticio. Mantiene el pin y el esquema, solo requiere imagen API y no habilita transportes nuevos ni toca las rutas o el roster de ManageEngine. Su smoke de imagen y staging siguen pendientes igual que los de la candidata completa. La paginación de Ajustes permanece separada.
+
 ## Destino y base
 
 El remoto configurado es `https://github.com/bahamondeX/voz-saas.git` y su HEAD **registrado localmente** apunta a `origin/main`. La referencia local y el merge-base coinciden en `becbf43e2fff32820b264060b069ca68d3e10279`. El corte de código que incluye Slack es `9bf87feb7c2267cb504ff9d00ae0eb8d7fdf2e8d`.
