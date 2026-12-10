@@ -6,7 +6,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
 | configuration | 83 | 16 | 67 | 0 | 0 | 81 | 81 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 20 | 20 | 0 | 18 | 0 | 0 |
+| voice | 24 | 21 | 0 | 0 | 3 | 21 | 21 | 0 | 19 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -46,7 +46,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | commerce | voice | meeting_create | registered | contract · test_commerce.py::test_voice_booking_requires_exact_owner_review_with_separate_invitation, postgres · test_commerce.py::test_voice_booking_requires_exact_owner_review_with_separate_invitation, synthetic-voice · test_commerce.py::test_voice_booking_requires_exact_owner_review_with_separate_invitation | Voz comercial · meeting_create |
 | commerce | voice | meeting_update | registered | contract · test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect, postgres · test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect, synthetic-voice · test_commerce.py::test_voice_appointment_approves_exact_source_without_duplicate_effect | Voz comercial · meeting_update |
 | commerce | voice | price | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · price |
-| commerce | voice | quote | registered |  | Voz comercial · quote |
+| commerce | voice | quote | registered | contract · test_commerce.py::test_voice_quote_reviews_exact_documents_before_owner_cancels_without_mail, postgres · test_commerce.py::test_voice_quote_reviews_exact_documents_before_owner_cancels_without_mail, synthetic-voice · test_commerce.py::test_voice_quote_reviews_exact_documents_before_owner_cancels_without_mail | Voz comercial · quote |
 | commerce | voice | status | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock], postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock], synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation[postgres-stock] | Voz comercial · status |
 | commerce | voice | stock | registered | contract · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, postgres · test_commerce.py::test_voice_read_from_published_recipe_with_revocation, synthetic-voice · test_commerce.py::test_voice_read_from_published_recipe_with_revocation | Voz comercial · stock |
 | docusign | configuration | prepare · Plantilla del caso · Preparar el sobre de revisión con la plantilla consultada. Destinatarios pendientes de aprobación | lab | contract · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant, postgres · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant | Lab CRM · prepare |

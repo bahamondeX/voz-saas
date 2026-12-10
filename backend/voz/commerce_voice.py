@@ -84,7 +84,7 @@ TOOLS = {
     ),
     "meeting_create": (
         "voz_solicitar_cita",
-        "Solicita una cita dentro de las reglas de atención. Lee el estado antes de confirmarla.",
+        "Propone una cita. El propietario decide si la crea con o sin invitación. Consulta su estado antes de anunciar el resultado.",
         {**DATES, **PARTY, "title": property_("Asunto confirmado de la cita.")},
         ["start", "end", "title", "email"],
     ),

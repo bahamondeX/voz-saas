@@ -341,6 +341,7 @@ function decide(job: Job, decision: string) {
     const proof = decision === 'approve' && review?.job === job.id ? review.review.proof : undefined;
     await api('commerce/jobs/' + job.id + '/decision', { body: { decision, ...(proof ? {mailProof: proof} : {}) } });
     if (review?.job === job.id) mailReview.value = undefined;
+    if (meetingReview.value?.job === job.id) meetingReview.value = undefined;
     await refresh();
   });
 }

@@ -295,6 +295,8 @@ def evidence(row):
         return "PostgreSQL y HTTP interceptado; identidad exacta, scope de lectura y borrador local"
     if (connector, surface, operation) == ("notion", "Lab CRM", "prepare"):
         return "PostgreSQL y HTTP interceptado; borradores locales, página vigente, denegación al revocar"
+    if (connector, surface, operation) == ("commerce", "Voz comercial", "quote"):
+        return "PostgreSQL y voz sintética; documentos exactos de la conversación y descarte antes del correo"
     if (connector, surface, operation) == ("commerce", "Voz comercial", "meeting_create"):
         return "PostgreSQL y voz sintética; revisión del titular, invitación opcional, lectura exacta y no reenvío"
     if connector == "commerce" and surface == "Voz comercial" and operation in {"meeting_update", "meeting_cancel"}:

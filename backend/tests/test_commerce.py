@@ -1392,7 +1392,7 @@ def test_word_and_onedrive_settings_recover_only_exact_document_bytes_and_parent
         asyncio.run(scenario())
 
 
-@pytest.mark.parametrize("outcome", ["private", "invited", "uncertain", "different-readback", "revoked"])
+@pytest.mark.parametrize("outcome", ["private", "invited", "uncertain", "different-readback", "revoked", "cancelled"])
 def test_voice_booking_requires_exact_owner_review_with_separate_invitation(dbfx, outcome):
     from datetime import UTC, datetime, timedelta
 
@@ -1466,9 +1466,21 @@ def test_voice_booking_requires_exact_owner_review_with_separate_invitation(dbfx
             db.commit()
         assert owner.post(decision, headers=headers(owner), json=selected).status_code == 409
         with factory() as db:
-            db.get(MicrosoftAccount, connection).tokens = original
+            row = db.get(MicrosoftAccount, connection)
+            row.tokens = original
+            tenant = row.tenant_id
+            row.tenant_id = str(uuid4())
+            db.commit()
+        assert owner.post(decision, headers=headers(owner), json=selected).status_code == 409
+        with factory() as db:
+            db.get(MicrosoftAccount, connection).tenant_id = tenant
             db.commit()
         assert not upstream.calls
+        if outcome == "cancelled":
+            assert decide(owner, job, "reject").json()["status"] == "cancelled"
+            assert owner.post(decision, headers=headers(owner), json=selected).status_code == 409
+            assert not upstream.calls
+            return
         assert owner.post(decision, headers=headers(owner), json=selected).json()["status"] == "queued"
         assert owner.post(decision, headers=headers(owner), json=selected).status_code == 409
 
@@ -1497,3 +1509,66 @@ def test_voice_booking_requires_exact_owner_review_with_separate_invitation(dbfx
         else:
             assert status["status"] == "done" and observed.call_count == 1
             assert status["result"]["appointment"] == {"id": "reviewed-event", "status": "created"}
+
+
+def test_voice_quote_reviews_exact_documents_before_owner_cancels_without_mail(dbfx):
+    factory, pg_url = dbfx
+    if not pg_url:
+        pytest.skip("Requires disposable PostgreSQL.")
+    owner, workspace, recipe, _ = setup(dbfx)
+    outsider = account("outside-voice-quotation@example.com")
+    make_published(factory, recipe, workspace)
+    identity = {"agent_id": "agent-one", "conversation_id": "conv_owner_quote_review"}
+    credential = {"X-VOZ-Tool-Key": "voice-test"}
+    base = f"/agent-tools/{workspace}/commercial/"
+    payload = {**identity, **{key: value for key, value in QUOTE.items() if key != "kind"}}
+
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        prices, _ = graph_files(upstream)
+        uploaded = {}
+
+        def persist(request):
+            filename = request.url.path.rsplit("/", 2)[1].removesuffix(":")
+            ext = filename.rsplit(".", 1)[1]
+            uploaded[ext] = request.content
+            return httpx.Response(201, json={"id": "fixture-" + ext, "name": filename,
+                                            "parentReference": {"id": "target", "driveId": "d"}})
+
+        files = upstream.put(url__regex=rf"{GRAPH}/drives/d/items/target:/VOZ-.*:/content").mock(side_effect=persist)
+
+        def readback(request):
+            return httpx.Response(200, content=PDF if request.url.params.get("format") == "pdf" else uploaded["docx"])
+
+        upstream.get(GRAPH + "/drives/d/items/fixture-docx/content").mock(side_effect=readback)
+        mail = upstream.post(GRAPH + "/me/sendMail")
+        proposed = owner.post(base + "quote", headers=credential, json=payload)
+        assert proposed.status_code == 202
+        job = proposed.json()["job_id"]
+        assert owner.post(base + "quote", headers=credential, json=payload).json() == proposed.json()
+        assert owner.post(base + "quote", headers=credential,
+                          json={**payload, "email": "different-quote@example.com"}).status_code == 409
+
+        async def scenario():
+            async with saver_for(dbfx) as saver:
+                assert await tick(saver, factory)
+                assert get(owner, job)["status"] == "approval"
+                assert prices.call_count == 1 and files.call_count == 2 and not mail.called
+                status_url = base + "status"
+                status = owner.post(status_url, headers=credential, json={**identity, "job_id": job}).json()
+                assert status["status"] == "approval" and status["requires_owner_approval"] is True
+                assert status["result"]["quote"]["rows"][0]["sku"] == QUOTE["lines"][0]["sku"]
+                assert owner.post(status_url, headers=credential, json={
+                    **identity, "conversation_id": "conv_other_quote", "job_id": job,
+                }).status_code == 404
+                approval = f"{API}/jobs/{job}/mail-review"
+                assert outsider.get(approval).status_code == 404
+                reviewed = owner.get(approval).json()
+                assert reviewed["recipient"] == QUOTE["email"]
+                assert {file["name"] for file in reviewed["attachments"]} == {f"VOZ-{job}.docx", f"VOZ-{job}.pdf"}
+                assert owner.post(f"{API}/jobs/{job}/decision", headers=headers(owner),
+                                  json={"decision": "approve"}).status_code == 409
+                assert decide(owner, job, "reject").json()["status"] == "cancelled"
+                assert not await tick(saver, factory)
+                assert not mail.called
+
+        asyncio.run(scenario())
