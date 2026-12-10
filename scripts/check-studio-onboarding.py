@@ -109,8 +109,15 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             for cookie in context.cookies():
                 client.cookies.set(cookie["name"], cookie["value"], path=cookie["path"])
             workspace = client.get("/api/v1/state").json()["workspaceId"]
+            workbook = next(doc for doc in studio_drive_fixture.FILES if doc.kind == "sheet")
+            monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", json.dumps({
+                workspace: {workbook.file_id(workspace): {
+                    "repuestos": {"read": ["A1:C3", "A2:B3"], "draft": ["B2"] if width == 1280 else []},
+                    "oculta": {"read": ["A1"]},
+                }},
+            }))
             if width == 1280:
-                south = next(doc for doc in studio_drive_fixture.FILES if doc.folder == "Taller sur")
+                south = next(doc for doc in studio_drive_fixture.FILES if doc.key == "02")
                 monkeypatch.setattr(settings(), "studio_drive_fixture_draft_grants",
                                     json.dumps({workspace: [south.file_id(workspace)]}))
                 monkeypatch.setattr(settings(), "studio_calendar_fixture_grants", json.dumps({
@@ -262,12 +269,12 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             expect(picker).not_to_be_visible()
             expect(picker_button).to_be_focused()
             picker_button.click()
-            expect(picker.get_by_role("checkbox")).to_have_count(5)
+            expect(picker.get_by_role("checkbox")).to_have_count(6)
             for checkbox in picker.get_by_role("checkbox").all():
                 checkbox.check()
             picker.get_by_role("button", name="Guardar archivos seleccionados").click()
             expect(picker).not_to_be_visible()
-            expect(drive.get_by_text("5 archivos seleccionados")).to_be_visible()
+            expect(drive.get_by_text("6 archivos seleccionados")).to_be_visible()
             drive.get_by_label("Busca un documento").fill("Encuentra la guía de mantenimiento")
             page.route("**/fixtures/drive/search", lambda route: route.fulfill(
                 status=504, json={"detail": "La búsqueda tardó demasiado. Puedes reintentar."}
@@ -318,6 +325,63 @@ def test_guided_onboarding_browser(width, env, monkeypatch, tmp_path):
             expect(drive.get_by_role("heading", name="Fragmentos de solo lectura")).to_have_count(0)
             expect(drive.get_by_role("listitem")).to_have_count(0)
             expect(drive.get_by_text("0 archivos seleccionados")).to_be_visible()
+            restored = client.get("/api/v1/studio/fixtures/drive/state").json()
+            assert client.put("/api/v1/studio/fixtures/drive/selection",
+                              headers={**headers(client), "Origin": origin},
+                              json={"revision": restored["revision"], "files": drive_selection["files"]}).is_success
+            drive.get_by_role("button", name="Seleccionar archivos ficticios").click()
+            expect(picker.get_by_role("checkbox")).to_have_count(6)
+            page.keyboard.press("Escape")
+            expect(picker).not_to_be_visible()
+            drive.get_by_label("Busca un documento").fill("Busca el inventario del taller")
+            drive.get_by_label("Busca un documento").press("Enter")
+            sheet_choice = drive.get_by_role("button", name="Elegir hoja de cálculo de Taller sur")
+            sheet_choice.click()
+            sheet = drive.get_by_role("region", name="Hoja de cálculo ficticia")
+            tab_field = sheet.get_by_label("Pestaña autorizada")
+            expect(tab_field).to_be_focused()
+            if width == 1280:
+                button("EN").click()
+                expect(page.get_by_role("region", name="Test spreadsheet")).to_be_visible()
+                expect(page.get_by_label("Authorized sheet")).to_be_visible()
+                button("ES").click()
+            expect(tab_field.locator("option")).to_have_count(2)
+            expect(drive.get_by_role("button", name="Abrir fragmentos del archivo elegido")).to_have_count(0)
+            tab_field.select_option("repuestos")
+            range_field = sheet.get_by_label("Rango autorizado")
+            range_field.select_option("A1:C3")
+            page.route("**/fixtures/drive/sheets/preview", lambda route: route.fulfill(
+                status=504, json={"detail": "La solicitud tardó demasiado. Puedes reintentar."}
+            ), times=1)
+            sheet.get_by_role("button", name="Abrir rango elegido").click()
+            expect(sheet.get_by_role("alert")).to_have_text("La solicitud tardó demasiado. Puedes reintentar.")
+            sheet.get_by_role("button", name="Reintentar").click()
+            expect(sheet.get_by_role("heading", name="Vista previa de celdas")).to_be_focused()
+            expect(sheet.get_by_text("=SUM(B2:B3)", exact=True)).to_be_visible()
+            if width == 1280:
+                expect(sheet.get_by_label("Celda con permiso de borrador").locator("option")).to_have_count(2)
+                sheet.get_by_label("Celda con permiso de borrador").select_option("B2")
+                replacement = sheet.get_by_label("Texto literal de reemplazo")
+                replacement.fill("Pendiente de recuento")
+                replacement.press("Enter")
+                expect(sheet.get_by_role("heading", name="Cambio propuesto · sin aplicar")).to_be_focused()
+                expect(sheet.get_by_role("button", name="Aplicar cambio")).to_be_disabled()
+                expect(sheet.locator("del")).to_have_text("3")
+                if out:
+                    sheet.screenshot(path=Path(out) / "sheets-rango-y-diff.png")
+            else:
+                expect(sheet.get_by_role("button", name="Revisar cambio de celda")).to_have_count(0)
+                if out:
+                    sheet.screenshot(path=Path(out) / "sheets-rango-movil.png", style=".sidebar {visibility:hidden}")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            range_field.select_option("A2:B3")
+            expect(sheet.get_by_role("heading", name="Cambio propuesto · sin aplicar")).to_have_count(0)
+            sheet.get_by_role("button", name="Abrir rango elegido").click()
+            expect(sheet.get_by_role("heading", name="Vista previa de celdas")).to_be_visible()
+            monkeypatch.setattr(settings(), "studio_drive_fixture_sheet_grants", "{}")
+            sheet.get_by_role("button", name="Abrir rango elegido").click()
+            expect(drive.get_by_role("alert")).to_have_text("La pestaña o el rango no están autorizados.")
+            expect(drive.get_by_role("heading", name="Vista previa de celdas")).to_have_count(0)
             button("Pruebas").click()
             expect(page.get_by_role("heading", name="Prueba de texto")).to_be_visible()
             lab = page.get_by_role("heading", name="Citas de laboratorio")

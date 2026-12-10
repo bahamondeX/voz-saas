@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ApiError } from '~/composables/useApi';
-type FileMetadata = {id: string; title: string; folder: string; type: 'doc'; canRead: boolean};
+type FileMetadata = {id: string; title: string; folder: string; type: 'doc' | 'sheet'; canRead: boolean};
 type Candidate = FileMetadata & {ticket: string};
 type Selection = {connected: boolean; revision: string; files: string[]};
 type Picker = Selection & {options: FileMetadata[]};
@@ -61,6 +61,11 @@ function clearResults() {
   chosen.value = undefined;
   preview.value = undefined;
   diff.value = undefined;
+}
+
+function invalidateSheet(message: string) {
+  clearResults();
+  error.value = message;
 }
 
 function connect() {
@@ -171,10 +176,10 @@ onMounted(() => run(async () => { selection.value = await api<Selection>(path + 
       <p v-if="!candidates.length">{{ t('No hay coincidencias entre los archivos seleccionados.') }}</p>
       <ul v-else>
         <li v-for="file in candidates" :key="file.id">
-          <p><strong>{{ file.title }}</strong> · {{ file.folder }} · Docs</p>
+          <p><strong>{{ file.title }}</strong> · {{ file.folder }} · {{ file.type === 'sheet' ? 'Sheets' : 'Docs' }}</p>
           <p v-if="!file.canRead" class="micro">{{ t('Solo metadatos') }}</p>
           <button class="button outline small" :disabled="busy || !file.canRead" @click="selectCandidate(file)">
-            {{ t('Elegir archivo de {folder}', {folder: file.folder}) }}
+            {{ t(file.type === 'sheet' ? 'Elegir hoja de cálculo de {folder}' : 'Elegir archivo de {folder}', {folder: file.folder}) }}
           </button>
         </li>
       </ul>
@@ -182,7 +187,8 @@ onMounted(() => run(async () => { selection.value = await api<Selection>(path + 
     </div>
     <div v-if="chosen" class="drive-preview">
       <p>{{ t('Archivo elegido') }} · {{ chosen.file.title }} · {{ chosen.file.folder }}</p>
-      <button ref="chosenButton" class="button primary small" :disabled="busy" @click="readSelected">{{ t('Abrir fragmentos del archivo elegido') }}</button>
+      <StudioSheetFixture v-if="chosen.file.type === 'sheet'" :key="chosen.ticket" :ticket="chosen.ticket" @invalidated="invalidateSheet"/>
+      <button v-else ref="chosenButton" class="button primary small" :disabled="busy" @click="readSelected">{{ t('Abrir fragmentos del archivo elegido') }}</button>
     </div>
     <div v-if="preview" class="drive-preview">
       <h4 ref="previewHeading" tabindex="-1">{{ t('Fragmentos de solo lectura') }}</h4>
