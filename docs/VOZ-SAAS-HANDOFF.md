@@ -263,6 +263,18 @@ Quedan pendientes la paginación visible del panel Notion conectado, la concilia
 
 `review/studio-release-c2045cd` integra `c2045cd0209a18c369d93698f830e42a4788babf` y `e83841c3c0825d5b4f71f083b5b1b28594e5590d` en `034a759992b4f2dc0da33b7b6370f65ba3ee4480`. El respaldo `backup/studio-pre-release-e83841c` preserva la punta anterior. Pasaron 58 pruebas PostgreSQL, 3 Chromium, 11 Node, typecheck, generación Nuxt y empaquetado Worker. El [informe de candidata](VOZ-RELEASE-READINESS-LOCAL.md) registra los comandos, el alcance, la conservación de roster/ManageEngine y los gates de reversión. Staging y producción siguen pendientes. La lectura Notion conectada conserva el pin y todavía requiere exponer el cursor en Ajustes.
 
+## Ajustes de Notion conectado · paginación
+
+Base `d0df9dd`, rama local separada `review/notion-connected-pagination`, implementación en `f32c714`. Ajustes conserva el criterio original de búsqueda y puede continuar después de un lote de contenido vacío. Los resultados se deduplican por ID. El cursor se cifra, caduca después de diez minutos y queda ligado al actor, workspace, instalación, autorización, API y consulta o página. La continuación de lectura revalida la revisión. Revocar acceso limpia el panel. El texto se renderiza literalmente y los hijos siguen pasando por selección explícita.
+
+Pasaron **34 pruebas sobre PostgreSQL desechable**, incluido el recorrido Chromium de Ajustes a 390 px con Notion simulado, además de catálogo y ManageEngine. Pasaron typecheck, generación Nuxt, cuatro pruebas Node y Ruff. El recorrido cubrió teclado, foco, consulta congelada, lote vacío, reintento tras 503, duplicados y revocación. El contrato HTTP cubrió cursor cruzado entre espacios, cambio de versión y de token, y revisión obsoleta.
+
+```sh
+scripts/check-studio-postgres.sh --tb=short tests/test_notion_pinned_contract.py tests/test_servicedesk.py tests/test_integration_catalog.py ../scripts/check-notion-connected.py
+```
+
+No se repitió el smoke de release anterior. El [informe](VOZ-RELEASE-READINESS-LOCAL.md) separa este corte de `90fe910` y distingue pruebas sin efectos de los gates de proveedor para Google, Gmail y Slack. La imagen API y staging siguen pendientes. Twilio quedó intacto.
+
 ## Continuación de la ventana 1
 
 | Commit | Cambio verificado |

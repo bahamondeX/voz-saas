@@ -89,3 +89,16 @@ git diff --name-status refs/remotes/origin/main...HEAD -- backend/voz/db.py back
 - Para revertir: mantener apagadas las banderas de fixture, volver a las imágenes y artefactos anteriores compatibles y comprobar salud, sesión y catálogo. Los recibos se conservan. Si una operación quedó incierta se concilia por lectura, sin reejecutar. Esta evaluación no autoriza publicación ni efectos externos.
 
 El corte posterior de Notion conserva la versión REST fijada y añade [pruebas de transporte y compatibilidad PostgreSQL](VOZ-NOTION-PINNED-CONTRACT.md). El cambio de lectura API es la menor unidad revisable. El recorrido de paginación en Ajustes y el smoke con cuenta de staging quedan pendientes.
+
+
+## Corte separable · Paginación de Notion conectado
+
+En la rama local `review/notion-connected-pagination`, `f32c714` conecta Ajustes y la API para paginar resultados sin mezclar consultas, grants o revisiones. Este cambio debe promoverse como par API/frontend del mismo SHA porque el servidor empieza a emitir cursores cifrados. Una página abierta con un cursor anterior al cambio debe volver a buscar o consultar. Para revertir, restaurar el par anterior, conservar la base y emitir una lectura nueva. La candidata remota `90fe910` permanece separada. El build de imagen y staging continúan sin verificar.
+
+| Operación registrada | Evidencia posible sin efectos externos | Gate de proveedor en staging |
+| --- | --- | --- |
+| Notion · buscar y leer selección | Contrato REST fijado, PostgreSQL y Chromium con respuestas cortas, cursor, errores y revocación ficticios. | Una cuenta autorizada debe demostrar scopes, selección, seguimiento de cursor real y revisión de página. |
+| Calendar · disponibilidad y borrador de cita | Slots sintéticos, fechas, elección de recurso, aprobación y conciliación en PostgreSQL. | Disponibilidad, zona y permisos del calendario con lectura autorizada. Una reserva o cancelación real requiere aprobación aparte. |
+| Drive/Docs/Sheets · metadatos, lectura y diff | Selección por archivo, rangos y celdas, vinculación de cursores y revisiones, diff y recibos ficticios sin tocar archivos. | Picker con cuenta de prueba, `drive.file` efectivo, homónimos y permisos de lectura de archivo/hoja/rango. Las escrituras del proveedor quedan fuera de este smoke. |
+| Gmail · hilo/lectura, borrador local | Transporte ficticio, permiso por recurso y reconciliación del borrador local. Los endpoints del fixture y la separación del ejecutor legado se prueban sin envío. | Validar lectura de hilo con el permiso efectivo y la frontera del operador. Una creación remota posterior requiere autorización explícita. `gmail.compose` también puede enviar; el smoke no debe enviar ni adjuntar. |
+| Slack · selección, metadatos y borrador local | IDs repetidos entre equipos, pertenencia revocada, visibilidad y rechazo de publicación con fixtures. | Verificar el tipo de canal, el ID y pertenencia efectiva con cuenta de prueba en solo lectura. Crear canal, publicar o adjuntar requieren otro alcance. |
