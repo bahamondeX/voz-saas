@@ -181,6 +181,8 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "woocommerceFixture": studio_crm_note_fixture.enabled(db, "woocommerce"),
         "shopifyFixture": studio_crm_note_fixture.enabled(db, "shopify"),
         "zendeskFixture": studio_crm_note_fixture.enabled(db, "zendesk"),
+        "composerDelivery": (settings().studio_composer_delivery and not settings().acceptance_environment
+                             and not settings().legacy_action_dispatch_paused),
         "voiceNotionFixture": simulation and voice_notion_fixture.mutations.enabled(db),
         "voiceCalendarMoveFixture": simulation and voice_calendar_fixture.available(db),
         "voiceZendeskFixture": (simulation and settings().studio_zendesk_fixture_note

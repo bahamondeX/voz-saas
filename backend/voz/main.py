@@ -33,6 +33,7 @@ from . import (
     studio,
     studio_calendar_fixture,
     studio_crm_note_fixture,
+    studio_delivery,
     studio_delivery_rehearsal,
     studio_drive_fixture,
     studio_file_write_fixture,
@@ -95,6 +96,7 @@ app.include_router(studio_notion_fixture.router)
 app.include_router(studio_notion_mutations.router)
 app.include_router(studio_gmail_draft_fixture.router)
 app.include_router(studio_delivery_rehearsal.router)
+app.include_router(studio_delivery.router)
 app.include_router(studio_slack_draft_fixture.router)
 app.include_router(studio_crm_note_fixture.router)
 app.include_router(google_lab.router)

@@ -8,7 +8,7 @@ from . import connector_inventory as inventory
 from .studio_notion_mutations import Review as NotionReview
 
 SURFACES = {
-    "Asignación Composer": "composer-assignment", "Fixture Composer": "composer",
+    "Entrega Composer": "composer", "Asignación Composer": "composer-assignment", "Fixture Composer": "composer",
     "Contrato fixture Google": "composer", "Lab Google": "configuration",
     "Lab CRM": "configuration", "Lab B2B": "configuration", "Lab retail": "configuration",
     "Notion web/fixture": "configuration", "Graph comercial": "configuration",
@@ -72,9 +72,7 @@ def normalized():
             state = "assignment"
         elif raw_surface == "Fixture Composer":
             state = "fixture"
-            if operation in {"send", "publish"}:
-                state = "missing"
-            elif operation != "attach-fixture":
+            if operation != "attach-fixture":
                 path = operation.split(" ", 1)[1].removeprefix("/" + connector)
                 if connector in {"google-drive", "google-docs", "google-sheets"}:
                     path = path.removeprefix("/drive")
@@ -121,16 +119,13 @@ WIRE = {("google-calendar", "reschedule-event"), ("google-drive", "rename-file")
 
 def witness(key, state):
     connector, surface, operation = key
-    if state == "missing":
-        if key in {("gmail", "composer", "send"), ("slack", "composer", "publish")}:
-            return {
-                "reject-contract": "test_connector_release_guards.py; sin ruta de entrega externa",
-                "wire-simulation": "test_studio_delivery_rehearsal.py::test_wire_receipt_recovers_without_replaying",
-            }
-        return {}
     if state == "assignment":
         return {}
     found = {}
+    if key in {("gmail", "composer", "send"), ("slack", "composer", "publish")}:
+        source = "test_studio_delivery.py::test_live_route_one_authenticated_post_and_receipt"
+        found.update(contract=source, postgres=source)
+        found["wire-simulation"] = "test_studio_delivery_rehearsal.py::test_wire_receipt_recovers_without_replaying"
     if surface == "composer" and operation in BROWSER.get(connector, ()):
         found.update(postgres="Suite PG de fixtures", browser="scripts/check-studio-onboarding.py")
     if surface == "composer" and (connector, operation) in WIRE:
@@ -353,13 +348,9 @@ def markdown():
                     "en el agente ni prueban la operación anunciada."),
                     ("- Las herramientas sintéticas confirman despacho o rechazo local. No certifican audio de un cliente "
                     "ni tráfico del proveedor. Las pruebas negativas se muestran aparte de la cobertura funcional."),
-                    ("- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado "
-                     "(test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). "
-                     "Serializa el payload, reserva en PostgreSQL y concilia una observación simulada sin reenviar. "
-                     "El despacho de Composer usa exclusivamente httpx.MockTransport dentro de la API de laboratorio. Su recibo dice «Simulación: no enviado». Falta conectar un transporte de proveedor autorizado tanto para Gmail como para Slack."),
-                    ("- Gmail Composer tiene un contrato HTTP interceptado en PostgreSQL "
-                     "(test_composer_gmail_send_contract.py), excluido de la imagen y sin ruta de aplicación. "
-                     "La conciliación lee un recibo sintético y no aumenta la cobertura funcional."),
+                    ("- Gmail y Slack tienen una simulación de laboratorio separada. La entrega de Composer usa otra API "
+                     "y una bandera apagada por defecto. Sus rutas y solicitudes HTTP se verificaron en PostgreSQL con "
+                     "transporte interceptado. Staging y Real siguen pendientes para ambos proveedores."),
                     "", "## Funciones y evidencia", "",
                     "| Conector | Superficie | Función | Estado | Evidencia | Origen |",
                     "| --- | --- | --- | --- | --- | --- |"])

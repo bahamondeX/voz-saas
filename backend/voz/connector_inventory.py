@@ -175,10 +175,10 @@ def rows():
     items.append(("gmail", "Fixture Composer", "attach-fixture",
                   "Actor, destinatario y archivo sintético previamente autorizados",
                   "Adjunto a revisión de borrador local; nombre, MIME, tamaño y SHA-256"))
-    items.append(("gmail", "Fixture Composer", "send", "Fuera del alcance del borrador",
-                  "Sin ruta ni transporte de envío en el fixture"))
-    items.append(("slack", "Fixture Composer", "publish", "Fuera del alcance del borrador",
-                  "Sin ruta ni transporte de publicación en el fixture"))
+    items.append(("gmail", "Entrega Composer", "send", "Conexión y destinatario fijados por espacio y actor",
+                  "gmail.send; revisión explícita, acuse persistido y sin reenvío"))
+    items.append(("slack", "Entrega Composer", "publish", "Conexión, equipo y canal fijados por espacio y actor",
+                  "chat:write; revisión explícita, acuse persistido y sin reenvío"))
     items.extend((
         ("google-calendar", "Contrato fixture Google", "reschedule-event", "Evento privado del caso; inicio y fin",
          "PATCH con If-Match y sendUpdates=none"),
@@ -214,6 +214,8 @@ GATES = {
 
 def gate(row):
     connector, surface, operation, *_ = row
+    if surface == "Entrega Composer":
+        return "STUDIO_COMPOSER_DELIVERY (OFF) + permiso específico, conexión y scope mínimo"
     if surface == "Notion web/fixture" and operation in {"create-child", "update-title", "update-block"}:
         return "STUDIO_NOTION_FIXTURE + STUDIO_NOTION_FIXTURE_WRITE y permiso"
     if surface != "Fixture Composer":
@@ -252,12 +254,12 @@ def gate(row):
 
 def evidence(row):
     connector, surface, operation, *_ = row
+    if surface == "Entrega Composer":
+        return "Ruta de entrega y HTTP interceptados en PostgreSQL; canario real pendiente"
     if connector in {"hubspot", "zendesk"} and surface == "Lab B2B" and operation in {"read", "prepare"}:
         return "PostgreSQL y HTTP interceptado; recurso exacto, rol y borrador sin escritura"
     if (connector, surface, operation) == ("hubspot", "Voz /request", "contact"):
         return "PostgreSQL y voz sintética; propuesta, permiso separado y descarte sin tráfico"
-    if surface == "Fixture Composer" and operation in {"send", "publish"}:
-        return "Ausencia verificada en PostgreSQL; los flags de borrador no registran transporte"
     if (connector, surface, operation) == ("commerce", "Voz comercial", "status"):
         return "PostgreSQL y voz sintética; resultado de conversación y receta publicada exactas"
     if surface == "Lab Google" and operation in {"availability", "tasks-read"}:

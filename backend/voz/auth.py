@@ -591,7 +591,8 @@ async def oauth_callback(
     lab_calendar = provider == "calendar" and settings().acceptance_environment and (
         settings().acceptance_availability_only or lab_workspace
     )
-    if google_login or lab_calendar:
+    composer_gmail = provider == "gmail" and settings().studio_composer_delivery
+    if google_login or lab_calendar or composer_gmail:
         try:
             jwks = jwt.PyJWKClient("https://www.googleapis.com/oauth2/v3/certs")
             key = jwks.get_signing_key_from_jwt(tokens["id_token"]).key
@@ -607,6 +608,14 @@ async def oauth_callback(
                 raise ValueError("invalid claims")
         except (jwt.PyJWTError, ValueError, KeyError):
             raise HTTPException(401, "Google no confirmó tu identidad.")
+    if composer_gmail:
+        try:
+            sender = str(TypeAdapter(EmailStr).validate_python(claims.get("email")))
+        except ValidationError:
+            raise HTTPException(401, "Google no confirmó el remitente.") from None
+        if not sender.isascii():
+            raise HTTPException(401, "Usa una cuenta de Gmail con dirección ASCII para Composer.")
+        tokens["verified_sender"] = sender
     if lab_calendar:
         if not record.user_id or str(claims.get("email", "")).lower() != user.email.lower():
             raise HTTPException(403, "El calendario debe vincularse con la cuenta propietaria.")
