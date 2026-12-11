@@ -14,7 +14,7 @@ export default {
     const headers=headersFor(url);
     if(['/', '/guia', '/guia/'].includes(url.pathname)) headers.Link='</llms.txt>; rel="describedby"';
     if(url.protocol==='https:') headers['Strict-Transport-Security']='max-age=31536000';
-    if(/^\/(?:panel|acceder|auth|api)(?:[/.]|$)/.test(url.pathname)) headers['X-Robots-Tag']='noindex, nofollow';
+    if(/^\/(?:panel|acceder|auth|api|studio-preview)(?:[/.]|$)/.test(url.pathname)) headers['X-Robots-Tag']='noindex, nofollow';
     if(url.pathname.startsWith('/api/v1/') || authPaths.has(url.pathname)) {
       let target;
       try {

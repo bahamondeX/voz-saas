@@ -38,7 +38,7 @@ export default defineNuxtConfig({
       { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
     ],
   } },
-  nitro: { prerender: { routes: ['/', '/panel', '/acceder', '/guia'] } },
+  nitro: { prerender: { routes: ['/', '/panel', '/acceder', '/guia', '/studio-preview'] } },
   routeRules: {
     '/panel': { ssr: false },
     '/acceder': { ssr: false },
