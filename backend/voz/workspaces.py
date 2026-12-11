@@ -179,6 +179,8 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "woocommerceFixture": studio_crm_note_fixture.enabled(db, "woocommerce"),
         "shopifyFixture": studio_crm_note_fixture.enabled(db, "shopify"),
         "zendeskFixture": studio_crm_note_fixture.enabled(db, "zendesk"),
+        "voiceZendeskFixture": (simulation and settings().studio_zendesk_fixture_note
+                                and studio_crm_note_fixture.enabled(db, "zendesk")),
         "hubspotFixture": studio_crm_note_fixture.enabled(db, "hubspot"),
         "gmailDraftFixture": studio_gmail_draft_fixture.enabled(db),
         "slackDraftFixture": studio_slack_draft_fixture.enabled(db),
@@ -419,6 +421,7 @@ async def publish_agent(user=Depends(current_user), db: DB = Depends(get_db), bo
 class PreviewDraft(Profile):
     studioAgent: str | None = Field(default=None, min_length=1, max_length=64)
     previewCalendar: bool = False
+    previewZendesk: preview.ZendeskSelection | None = None
     keepTranscript: bool = False
     baseVersion: int | None = None
 
@@ -477,6 +480,11 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
             plan.desk_actor, plan.desk_requester = user.id, desk["requester"]
             plan.desk_generation, plan.desk_tools = desk["generation"], desk["tools"]
         plan.revision = draft_version(w)
+        if body.previewZendesk:
+            if not simulation:
+                raise HTTPException(404, "Prueba no disponible.")
+            preview.validate_zendesk_selection(db, user, body.previewZendesk)
+            plan.zendesk_selection, plan.zendesk_actor = body.previewZendesk, user.id
         plan.keep_transcript = body.keepTranscript
         admission, ticket = preview.reserve(db, w.id, plan, duration)
         duration = admission.max_seconds
@@ -488,6 +496,7 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
             knowledge_id = result["id"]
         config = agent_config(profile, knowledge_id)
         preview.attach_calendar(config, plan)
+        preview.attach_zendesk(config, plan)
         config["name"] = "VOZ Preview " + w.id
         config["conversation_config"]["conversation"].update(max_duration_seconds=duration, client_events=[
             "conversation_initiation_metadata", "audio", "ping", "interruption", "user_transcript",

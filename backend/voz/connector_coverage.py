@@ -18,7 +18,6 @@ SURFACES = {
 LEVELS = ("contract", "postgres", "browser", "synthetic-voice", "staging", "real")
 NOT_EXPOSED = (
     ("notion", "voice", "create-child"),
-    ("zendesk", "voice", "append-internal-note"),
     ("google-calendar", "voice", "reschedule-event"),
 )
 NOTE_OPERATIONS = {
@@ -101,6 +100,8 @@ def normalized():
                 scoped = ({"book": "create-event", "reschedule": "reschedule-event"}.get(operation, operation),)
         for item in scoped:
             yield Claim(connector, surface, item, state, raw_surface + " · " + operation)
+    yield Claim("zendesk", "voice", "append-internal-note", "fixture",
+                "Voz en Preview · propuesta y confirmación de nota interna")
     for connector, surface, operation in NOT_EXPOSED:
         yield Claim(connector, surface, operation, "missing", "Ausencia comprobada en despacho de voz")
 
@@ -187,6 +188,9 @@ def witness(key, state):
     if connector in {"hubspot", "zendesk"} and surface == "configuration" and operation in {"read", "prepare"}:
         source = "test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant"
         found.update(contract=source, postgres=source)
+    if key == ("zendesk", "voice", "append-internal-note"):
+        source = "test_studio_zendesk_fixture.py::test_voice_relay_requires_separate_exact_review"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("hubspot", "voice", "contact"):
         source = "test_platform.py::test_hubspot_voice_contact_is_only_owner_review_proposal"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
@@ -347,7 +351,7 @@ def markdown():
                     ("- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado "
                      "(test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). "
                      "Serializa el payload, reserva en PostgreSQL y concilia una observación simulada sin reenviar. "
-                     "Su recibo dice «Simulación: no enviado» y las dos filas de entrega externa siguen ausentes."),
+                     "El despacho de Composer usa exclusivamente httpx.MockTransport dentro de la API de laboratorio. Su recibo dice «Simulación: no enviado». Falta conectar un transporte de proveedor autorizado tanto para Gmail como para Slack."),
                     ("- Gmail Composer tiene un contrato HTTP interceptado en PostgreSQL "
                      "(test_composer_gmail_send_contract.py), excluido de la imagen y sin ruta de aplicación. "
                      "La conciliación lee un recibo sintético y no aumenta la cobertura funcional."),

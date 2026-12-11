@@ -11,7 +11,7 @@ from decimal import ROUND_CEILING, Decimal
 from urllib.parse import urlencode, urlsplit
 
 from cryptography.fernet import InvalidToken
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from langgraph.graph import END, START, StateGraph
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import delete, func, select
@@ -23,12 +23,35 @@ from websockets.exceptions import WebSocketException
 from . import servicedesk, servicedesk_voice
 from .actions import GOOGLE_CALENDAR_READ, GOOGLE_CALENDAR_WRITE, google_calendar_id
 from .config import settings
-from .db import Connection, Operation, PreviewBudgetLock, PreviewSession, SessionLocal, StudioEvent, uid
+from .db import (
+    Connection,
+    Operation,
+    PreviewBudgetLock,
+    PreviewSession,
+    SessionLocal,
+    StudioEvent,
+    User,
+    Workspace,
+    get_db,
+    uid,
+)
 from .providers import eleven
 from .security import current_user, digest, unseal, workspace_for
 
 router = APIRouter(prefix="/api/v1/agent/preview")
 TOOL = "consultar_disponibilidad"
+ZENDESK_NOTE = "proponer_nota_interna_zendesk"
+
+
+class ZendeskSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ticket: str = Field(min_length=1, max_length=2500)
+    revision: str = Field(min_length=1, max_length=80)
+
+
+class ZendeskText(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    text: str = Field(min_length=1, max_length=400)
 IN_USE = ("preparing", "issued", "started", "uncertain")
 
 
@@ -46,6 +69,8 @@ class PreviewPlan(BaseModel):
     desk_requester: str | None = None
     desk_generation: str | None = None
     desk_tools: list[str] = Field(default_factory=list)
+    zendesk_selection: ZendeskSelection | None = None
+    zendesk_actor: str | None = None
 
 
 class Window(BaseModel):
@@ -113,6 +138,91 @@ def attach_calendar(config, plan):
             "end": {"type": "string", "description": "Fin RFC3339 con zona horaria"},
         }},
     }]
+
+
+def attach_zendesk(config, plan):
+    if not plan.zendesk_selection:
+        return
+    prompt = config["conversation_config"]["agent"]["prompt"]
+    prompt["prompt"] += (" Puedes proponer una nota interna de laboratorio para el ticket elegido en la interfaz. "
+                         "Pide el texto de la nota. Solo la interfaz puede confirmarla.")
+    prompt.setdefault("tools", []).append({
+        "type": "client", "name": ZENDESK_NOTE,
+        "description": "Prepara una nota interna para revisión. No modifica el ticket.",
+        "expects_response": True, "response_timeout_secs": 10,
+        "parameters": {"type": "object", "required": ["text"], "properties": {
+            "text": {"type": "string", "description": "Texto solicitado para la nota interna"},
+        }},
+    })
+
+
+def validate_zendesk_selection(db, user, selection):
+    from . import studio_crm_note_fixture as fixture
+
+    grant, binding = fixture.scope(db, user, "zendesk")
+    target = fixture.selected(selection.ticket, "selected", grant, binding)
+    if not fixture.can_note(grant, target, "zendesk"):
+        raise HTTPException(403, "El ticket no permite notas internas.")
+    _, _, copy = fixture.get_copy(db, binding, grant, target)
+    if copy["revision"] != selection.revision:
+        raise HTTPException(409, "El ticket cambió. Vuelve a elegirlo.")
+
+
+def check_zendesk_session(db, session_id, user, workspace_id, *, active=False):
+    from .workspaces import draft_version
+
+    row = db.get(PreviewSession, session_id, populate_existing=True, with_for_update=active)
+    if row is None or row.workspace_id != workspace_id:
+        raise HTTPException(404, "Prueba no disponible.")
+    plan = PreviewPlan.model_validate_json(row.plan)
+    if plan.zendesk_actor != user.id or plan.zendesk_selection is None:
+        raise HTTPException(404, "Prueba no disponible.")
+    if (active and (row.status != "started" or not row.started
+                    or row.started + row.max_seconds <= time.time())):
+        raise HTTPException(409, "La prueba ya terminó.")
+    if draft_version(db.get(Workspace, workspace_id, populate_existing=True)) != plan.revision:
+        raise HTTPException(409, "El borrador cambió. Inicia otra prueba.")
+    return row, plan
+
+
+def dispatch_zendesk(session_id, parameters):
+    from . import studio_crm_note_fixture as fixture
+
+    body = ZendeskText.model_validate(parameters)
+    with SessionLocal() as db:
+        row = db.get(PreviewSession, session_id)
+        if row is None:
+            raise HTTPException(404, "Prueba no disponible.")
+        plan = PreviewPlan.model_validate_json(row.plan)
+        user = db.get(User, plan.zendesk_actor) if plan.zendesk_actor else None
+        if user is None:
+            raise HTTPException(404, "Prueba no disponible.")
+        _, binding = fixture.scope(db, user, "zendesk", lock=True)
+        row, plan = check_zendesk_session(db, session_id, user, binding["workspace"], active=True)
+        fixture.prepare_note("zendesk", fixture.Note(**plan.zendesk_selection.model_dump(), text=body.text),
+                             user, db, voice_session=row)
+    return {"detail": "Nota preparada para revisar en la interfaz. El ticket sigue intacto."}
+
+
+@router.get("/{session_id}/zendesk-review")
+def zendesk_review(session_id: str, user=Depends(current_user), db=Depends(get_db)):
+    from . import studio_crm_note_fixture as fixture
+
+    grant, binding = fixture.scope(db, user, "zendesk")
+    check_zendesk_session(db, session_id, user, binding["workspace"])
+    operation = fixture.voice_operation(session_id)
+    row, plan = fixture.get_review(db, binding, operation)
+    if row.status != "pending" or row.expires <= time.time():
+        return fixture.receipt("zendesk", operation, user, db)
+    target = fixture.selected(plan["selection"], "selected", grant, binding)
+    if not fixture.can_note(grant, target, "zendesk"):
+        raise HTTPException(403, "El ticket no permite notas internas.")
+    _, _, copy = fixture.get_copy(db, binding, grant, target)
+    if copy["revision"] != plan["revision"]:
+        raise HTTPException(409, "El ticket cambió. Vuelve a elegirlo.")
+    return {"fixture": True, "operationId": operation, "digest": plan["digest"], "expiresAt": row.expires,
+            "revision": plan["revision"], "target": fixture.metadata(target, grant, "zendesk"),
+            "note": plan["note"], "action": plan["action"]}
 
 
 def quote_units(seconds, per_minute, fixed):
@@ -392,6 +502,12 @@ async def from_provider(socket, provider, session_id):
                 "Calendario consultado · disponible." if result.get("available") else "Calendario consultado · ocupado.")
             if call.get("tool_name") in {servicedesk_voice.CREATE, servicedesk_voice.STATUS} and tool_count <= 12:
                 result, failed, summary = await desk_tool(session_id, call, confirmation)
+            if call.get("tool_name") == ZENDESK_NOTE and tool_count <= 3:
+                try:
+                    result = await run_in_threadpool(dispatch_zendesk, session_id, call.get("parameters"))
+                    failed, summary = False, "Zendesk · nota interna pendiente de revisión."
+                except (HTTPException, ValidationError):
+                    result, failed, summary = {"detail": "No se pudo preparar la nota."}, True, "Zendesk · propuesta rechazada."
             await run_in_threadpool(record_event, session_id, "tool.failed" if failed else "tool.done",
                                     summary, int((time.monotonic() - started) * 1000))
             await provider.send(json.dumps({"type": "client_tool_result", "tool_call_id": call.get("tool_call_id"),

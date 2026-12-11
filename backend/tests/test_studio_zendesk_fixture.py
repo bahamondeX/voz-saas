@@ -8,7 +8,6 @@ import respx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from test_platform import account, env, headers  # noqa: F401
-
 from voz import studio_crm_note_fixture as fixture
 from voz.config import settings
 from voz.db import Operation
@@ -147,3 +146,72 @@ def test_zendesk_timeout_and_rollback(pilot, env, monkeypatch, after_commit):
     expected = "confirmed" if after_commit else "pending"
     assert status(a, pending["operationId"]).json()["status"] == expected
     assert len(saved_notes(env)) == int(after_commit)
+
+
+def test_voice_relay_requires_separate_exact_review(pilot, env, monkeypatch):
+    import asyncio
+    import time
+    from types import SimpleNamespace
+
+    from voz import preview
+    from voz.db import PreviewSession, User, Workspace
+
+    actor, outsider, workspace, _ = pilot
+    chosen = pick(actor)
+    session = str(uuid4())
+    monkeypatch.setattr(preview, "SessionLocal", env)
+    with env.begin() as db:
+        owner = db.scalar(select(User).where(User.email == "one@example.com"))
+        plan = preview.PreviewPlan(
+            draft_digest="synthetic", document_digest="synthetic", zendesk_actor=owner.id,
+            zendesk_selection=preview.ZendeskSelection(ticket=chosen["ticket"], revision=chosen["revision"]),
+        )
+        preview.validate_zendesk_selection(db, owner, plan.zendesk_selection)
+        db.add(PreviewSession(id=session, workspace_id=workspace, status="started",
+                              ticket_hash="synthetic", max_seconds=90, cost_cents=0, per_minute="0",
+                              fixed_cents=0, expires=int(time.time()) + 90, started=int(time.time()),
+                              plan=plan.model_dump_json()))
+
+    sent = []
+
+    async def events():
+        for params in ({"text": "Nota de voz sintética", "ticketId": 1102},
+                       {"text": "Nota de voz sintética"}, {"text": "Reemplazo no autorizado"}):
+            yield json.dumps({"type": "client_tool_call", "client_tool_call": {
+                "tool_name": preview.ZENDESK_NOTE, "tool_call_id": str(uuid4()), "parameters": params,
+            }})
+
+    class Provider:
+        def __aiter__(self):
+            return events()
+
+        async def send(self, event):
+            sent.append(json.loads(event))
+
+    with respx.mock(assert_all_called=False) as routes:
+        upstream = routes.route().respond(500)
+        asyncio.run(preview.from_provider(SimpleNamespace(), Provider(), session))
+        assert [event["is_error"] for event in sent] == [True, False, True]
+        assert saved_notes(env) == []
+        endpoint = f"/api/v1/agent/preview/{session}/zendesk-review"
+        assert outsider.get(endpoint, headers=headers(outsider)).status_code == 404
+        response = actor.get(endpoint, headers=headers(actor))
+        assert response.status_code == 200
+        pending = response.json()
+        assert pending["target"]["id"] == chosen["target"]["id"]
+        assert pending["note"] == {"body": "Nota de voz sintética", "public": False}
+        assert confirm(actor, {**pending, "digest": "0" * 64}).status_code == 409
+        with env.begin() as db:
+            draft = db.get(Workspace, workspace)
+            original = draft.profile
+            draft.profile = json.dumps({**json.loads(original), "_revision": 1})
+        assert confirm(actor, pending).status_code == 409
+        assert actor.get(endpoint, headers=headers(actor)).status_code == 409
+        assert saved_notes(env) == []
+        # Move the isolated fixture back to its original revision for the happy path.
+        with env.begin() as db:
+            db.get(Workspace, workspace).profile = original
+        assert confirm(actor, pending).json()["status"] == "confirmed"
+        assert confirm(actor, pending).status_code == 409
+        assert len(saved_notes(env)) == 1
+        assert not upstream.called

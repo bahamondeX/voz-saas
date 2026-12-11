@@ -6,7 +6,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
 | configuration | 83 | 16 | 67 | 0 | 0 | 83 | 83 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 0 | 3 | 21 | 21 | 0 | 19 | 0 | 0 |
+| voice | 24 | 21 | 0 | 1 | 2 | 22 | 22 | 0 | 20 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -16,7 +16,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 - Crear subpáginas, actualizar títulos y actualizar bloques de Notion pertenecen al fixture de Composer. Ajustes ofrece búsqueda, lectura y la operación existente de añadir notas.
 - Las asignaciones del catálogo guardan una política de borrador. No registran herramientas nuevas en el agente ni prueban la operación anunciada.
 - Las herramientas sintéticas confirman despacho o rechazo local. No certifican audio de un cliente ni tráfico del proveedor. Las pruebas negativas se muestran aparte de la cobertura funcional.
-- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado (test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). Serializa el payload, reserva en PostgreSQL y concilia una observación simulada sin reenviar. Su recibo dice «Simulación: no enviado» y las dos filas de entrega externa siguen ausentes.
+- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado (test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). Serializa el payload, reserva en PostgreSQL y concilia una observación simulada sin reenviar. El despacho de Composer usa exclusivamente httpx.MockTransport dentro de la API de laboratorio. Su recibo dice «Simulación: no enviado». Falta conectar un transporte de proveedor autorizado tanto para Gmail como para Slack.
 - Gmail Composer tiene un contrato HTTP interceptado en PostgreSQL (test_composer_gmail_send_contract.py), excluido de la imagen y sin ruta de aplicación. La conciliación lee un recibo sintético y no aumenta la cobertura funcional.
 
 ## Funciones y evidencia
@@ -197,7 +197,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | zendesk | composer-assignment | read | assignment |  | Asignación Composer · read |
 | zendesk | configuration | prepare | lab | contract · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant, postgres · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant | Lab B2B · prepare |
 | zendesk | configuration | read | lab | contract · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant, postgres · test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant | Lab B2B · read |
-| zendesk | voice | append-internal-note | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
+| zendesk | voice | append-internal-note | fixture | contract · test_studio_zendesk_fixture.py::test_voice_relay_requires_separate_exact_review, postgres · test_studio_zendesk_fixture.py::test_voice_relay_requires_separate_exact_review, synthetic-voice · test_studio_zendesk_fixture.py::test_voice_relay_requires_separate_exact_review | Voz en Preview · propuesta y confirmación de nota interna |
 | zoom | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | zoom | composer-assignment | read | assignment |  | Asignación Composer · read |
 | zoom | configuration | prepare · Reunión del caso · Proponer una reunión de seguimiento de 15 minutos y solicitar su enlace al aprobar | lab | contract · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant, postgres · test_crm_lab.py::test_settings_document_and_meeting_drafts_require_exact_current_grant | Lab CRM · prepare |

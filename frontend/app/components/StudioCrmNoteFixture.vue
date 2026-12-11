@@ -9,14 +9,15 @@ type State = 'confirmed' | 'cancelled' | 'expired' | 'revoked' | 'stale' | 'unce
 type Receipt = {operationId: string; status: State | 'pending'};
 
 const {t} = useStudioPreferences();
-const props = defineProps<{provider: 'zendesk' | 'hubspot' | 'woocommerce' | 'shopify'}>();
+const props = defineProps<{provider: 'zendesk' | 'hubspot' | 'woocommerce' | 'shopify';voice?:boolean;voiceSession?:string;selectionLocked?:boolean}>();
+const emit=defineEmits<{selection:[value:{ticket:string;revision:string}|undefined]}>();
 const path = `studio/fixtures/${props.provider}`;
 const hubspot = props.provider === 'hubspot';
 const shopify = props.provider === 'shopify';
 const commerce = shopify || props.provider === 'woocommerce';
 const providerName = {zendesk: 'Zendesk', hubspot: 'HubSpot', woocommerce: 'WooCommerce', shopify: 'Shopify'}[props.provider];
-const headingId = `${props.provider}-fixture-title`;
-const reviewId = `${props.provider}-fixture-review-title`;
+const headingId = useId();
+const reviewId = useId();
 const query = ref('');
 const matches = ref<Candidate[]>();
 const chosen = ref<Choice>();
@@ -59,6 +60,31 @@ async function run(task: () => Promise<void>, focus: () => void) {
   await nextTick();
   if (error.value) errorTitle.value?.focus();
   else focus();
+}
+
+watch(chosen, (choice) => {
+  if (props.voice) emit('selection', choice?.canNote ? {ticket:choice.ticket, revision:choice.revision} : undefined);
+});
+watch(() => props.voiceSession, () => {
+  review.value = undefined;
+  operation.value = undefined;
+  state.value = undefined;
+  receiptId.value = undefined;
+});
+
+function loadVoiceReview() {
+  const session = props.voiceSession;
+  if (!session || operation.value) return;
+  return run(async () => {
+    const response = await api<Review | Receipt>(`agent/preview/${encodeURIComponent(session)}/zendesk-review`,
+      {signal: AbortSignal.timeout(8000)});
+    if (session !== props.voiceSession) return;
+    if ('note' in response) review.value = response;
+    else {
+      operation.value = response.operationId;
+      applyReceipt(response);
+    }
+  }, () => (reviewTitle.value ?? resultTitle.value)?.focus());
 }
 
 function search() {
@@ -142,9 +168,9 @@ function complete(action: 'confirm' | 'cancel') {
     <h3 :id="headingId">{{ t(commerce ? 'Pedidos {provider} de laboratorio' : hubspot ? 'Contactos HubSpot de laboratorio' : 'Tickets Zendesk de laboratorio', {provider: providerName}) }}</h3>
     <form @submit.prevent="search">
       <label class="field"><span>{{ t(commerce ? 'Referencia del pedido o SKU' : hubspot ? 'Referencia o alias del contacto' : 'Referencia o asunto del ticket') }}</span>
-        <input v-model="query" :disabled="busy" maxlength="120" required/>
+        <input v-model="query" :disabled="busy || selectionLocked" maxlength="120" required/>
       </label>
-      <button class="button outline small" :disabled="busy || !query.trim()">{{ t(commerce ? 'Buscar pedidos autorizados' : hubspot ? 'Buscar contactos autorizados' : 'Buscar tickets autorizados') }}</button>
+      <button class="button outline small" :disabled="busy || selectionLocked || !query.trim()">{{ t(commerce ? 'Buscar pedidos autorizados' : hubspot ? 'Buscar contactos autorizados' : 'Buscar tickets autorizados') }}</button>
     </form>
     <p v-if="busy" role="status">{{ t('Consultando el laboratorio…') }}</p>
     <p v-if="error" ref="errorTitle" tabindex="-1" role="alert">{{ t(error) }}</p>
@@ -154,7 +180,7 @@ function complete(action: 'confirm' | 'cancel') {
       <ul v-else>
         <li v-for="item in matches" :key="item.id">
           <p>{{ item.reference }} · {{ item.subject }} · {{ item.context }}<template v-if="item.store"> · {{ item.store }}</template></p>
-          <button type="button" class="button outline small" :disabled="busy" @click="choose(item)">
+          <button type="button" class="button outline small" :disabled="busy || selectionLocked" @click="choose(item)">
             {{ t(commerce ? 'Elegir pedido {reference}' : hubspot ? 'Elegir contacto {reference}' : 'Elegir ticket {reference}', {reference: item.reference}) }}
           </button>
         </li>
@@ -165,13 +191,15 @@ function complete(action: 'confirm' | 'cancel') {
       <p>{{ chosen.target.reference }} · {{ chosen.target.subject }} · {{ chosen.target.context }}</p>
       <p v-if="hubspot">{{ t('Permiso de laboratorio: consultar este contacto') }} · {{ chosen.target.portal }}</p>
       <p v-if="chosen.noteCount !== undefined">{{ t('Notas ficticias en este contacto: {count}', {count: chosen.noteCount}) }}</p>
-      <form v-if="chosen.canNote && !review && !operation" @submit.prevent="prepare">
+      <form v-if="!voice && chosen.canNote && !review && !operation" @submit.prevent="prepare">
         <label class="field"><span>{{ t(hubspot ? 'Texto de la nota CRM' : 'Texto de la nota interna') }}</span>
           <textarea v-model="draft" :disabled="busy" maxlength="400" rows="3" required/>
         </label>
         <button class="button outline small" :disabled="busy || !draft.trim()">{{ t(hubspot ? 'Revisar nota CRM' : 'Revisar nota interna') }}</button>
       </form>
     </div>
+    <button v-if="voiceSession && !review && !operation && !state" type="button" class="button outline small"
+      :disabled="busy" @click="loadVoiceReview">{{ t('Revisar nota interna') }}</button>
     <section v-if="review" class="crm-review" :aria-labelledby="reviewId">
       <h4 :id="reviewId" ref="reviewTitle" tabindex="-1">{{ t(hubspot ? 'Revisión de la nota CRM' : 'Revisión de la nota interna') }}</h4>
       <dl>

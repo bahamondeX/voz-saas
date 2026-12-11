@@ -33,3 +33,10 @@ Worker para el ensayo local, SHA-256: 1ecd41378518330b8f3ce3b5d8b106fa5020a679e2
 Despacho de voz aún pendiente de implementación: Calendar solo registra la consulta de disponibilidad en el relay, sin un evento seleccionado y una aprobación de cambio vinculados a la sesión. Las revisiones de subpágina Notion y nota Zendesk existen en Composer, con selecciones de recurso autorizadas propias, y el relay no consume esas selecciones. No hay evidencia de que esos tres cambios se puedan ejecutar desde Voz.
 
 Verificaciones de esta tanda: 26 casos PostgreSQL de entrega, cambios de revisión, doble intento y recuperación, dos recorridos Chromium de Composer (390 y 1280 px), siete pruebas de inventario, build, typecheck, tests Node y Ruff focalizado. El denominador funcional conserva 131/136 con evidencia: el despacho interceptado se registra por separado.
+
+
+### Zendesk en la prueba web de voz
+
+La matriz queda en **132/136** con evidencia PostgreSQL (Voz 22/24). Solo en laboratorio se puede elegir un ticket autorizado antes de abrir la conversación. El relay sintético prepara una nota privada para el ticket seleccionado y no acepta un ID en el payload de la herramienta. La interfaz recupera la propuesta por sesión y la confirma o cancela por la ruta de revisión existente. Se comprueban propietario, espacio, versión del borrador, selección y revisión del ticket en servidor. El test PostgreSQL cubre relay, aislamiento, propuesta única, revisión obsoleta, confirmación, recibo y cero tráfico de proveedor. Queda pendiente la pasada de navegador de este flujo y siguen pendientes reagendar Calendar y crear subpágina Notion desde Voz.
+
+Publicar la interfaz con el recorrido Zendesk requiere el nuevo contrato de `GET /api/v1/state` (`voiceZendeskFixture`), `POST /api/v1/agent/preview` (`previewZendesk`), el relay y `GET /api/v1/agent/preview/{session_id}/zendesk-review`. HTML de revisión y confirmación reutilizan las rutas Zendesk existentes. El frontend oculta el recorrido cuando una API anterior omite la capacidad. La prueba se limita al par local con transportes sintéticos.

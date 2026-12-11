@@ -4,7 +4,7 @@ import json
 import time
 from dataclasses import dataclass
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -241,7 +241,15 @@ def note_payload(text, provider, target_id, timestamp):
 
 @router.post("/review", status_code=201)
 def review(provider: Provider, body: Note, user=Depends(current_user), db: Session = Depends(get_db)):
-    grant, binding = scope(db, user, provider)
+    return prepare_note(provider, body, user, db)
+
+
+def voice_operation(session_id):
+    return uuid5(NAMESPACE_URL, f"voz:preview:zendesk:{session_id}")
+
+
+def prepare_note(provider, body, user, db, *, voice_session=None):
+    grant, binding = scope(db, user, provider, lock=voice_session is not None)
     ticket = selected(body.ticket, "selected", grant, binding)
     if not can_note(grant, ticket, provider):
         raise HTTPException(403, "El permiso no permite añadir una nota interna a este ticket.")
@@ -250,7 +258,10 @@ def review(provider: Provider, body: Note, user=Depends(current_user), db: Sessi
         raise HTTPException(409, "El ticket cambió. Elige el ticket y revisa la nota de nuevo.")
     now = int(time.time())
     note = note_payload(body.text, provider, ticket.id, now)
-    operation = uuid4()
+    operation = voice_operation(voice_session.id) if voice_session else uuid4()
+    if voice_session and (voice_session.workspace_id != binding["workspace"]
+                          or db.get(Operation, f"{provider}-review:{operation}")):
+        raise HTTPException(409, "La prueba ya tiene una revisión o no pertenece a este espacio.")
     expires = now + 180
     plan = {
         **issued_scope(grant, binding), "operationId": str(operation), "ticketId": ticket.id,
@@ -259,6 +270,8 @@ def review(provider: Provider, body: Note, user=Depends(current_user), db: Sessi
     }
     if provider in COMMERCE:
         plan["sku"] = ticket.context
+    if voice_session:
+        plan["voiceSession"] = voice_session.id
     fingerprint = digest(json.dumps(plan, sort_keys=True))
     db.add(Operation(id=f"{provider}-review:{operation}", workspace_id=binding["workspace"], kind=f"{provider}-fixture-review",
                      status="pending", expires=expires,
@@ -321,6 +334,9 @@ def confirm(provider: Provider, operation: UUID, body: Confirmation, user=Depend
     row, plan = get_review(db, binding, operation, lock=True)
     if not body.confirm or row.status != "pending" or row.expires <= time.time() or plan["digest"] != body.digest:
         raise HTTPException(409, "La revisión venció, cambió o ya fue procesada. Consulta su estado.")
+    if plan.get("voiceSession"):
+        from .preview import check_zendesk_session
+        check_zendesk_session(db, plan["voiceSession"], user, binding["workspace"])
     if (grant is None or issued_scope(grant, binding)["grant"] != plan["grant"]
             or not getattr(settings(), f"studio_{provider}_fixture_note")):
         finish(row, plan, "revoked")

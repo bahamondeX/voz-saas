@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { receiptView, type PreviewReceipt } from '~/utils/previewReceipt';
 type Draft = {business:string;assistant:string;segment:string;greeting:string;services:string;instructions:string;voiceId:string;timezone:string;language:string;hours:string;fallback:string};
-const props=defineProps<{simulation?:boolean;profile:Draft;version:number;flush:()=>Promise<void>;calendarAvailable?:boolean;budgetReason?:string;budgetAvailable?:boolean;maxSeconds?:number;confirmedBalance?:string}>();
+const props=defineProps<{simulation?:boolean;zendeskFixture?:boolean;profile:Draft;version:number;flush:()=>Promise<void>;calendarAvailable?:boolean;budgetReason?:string;budgetAvailable?:boolean;maxSeconds?:number;confirmedBalance?:string}>();
 const keepTranscript=ref(false), muted=ref(false), processing=ref(false), partial=ref(''), interruption=ref('');
 const micId=ref(''),devices=ref<MediaDeviceInfo[]>([]), inputLevel=ref(0),outputLevel=ref(0);
 type ToolEvent = {kind:string;summary:string;ms:number|null};
 const toolEvents=ref<ToolEvent[]>([]);
 const connectingPhase=ref('');
+const zendeskSelection=ref<{ticket:string;revision:string}>();
+const zendeskSession=ref<string>();
 const toolRunning=computed(()=>toolEvents.value.at(-1)?.kind==='tool.started');
 const finished=ref(false);
 async function inputs(){
@@ -92,6 +94,7 @@ async function stop(complete = false){
 async function start(){
   if(status.value!=='idle')return;
   stopReceiptPoll();
+  zendeskSession.value=undefined;
   receiptId.value=undefined;
   receipt.value=undefined;
   const current=++generation;
@@ -102,7 +105,7 @@ async function start(){
     await releasing;
     await props.flush();
     if(current!==generation)return;
-    const snapshot={...props.profile,studioAgent:studioAgent.value || undefined,baseVersion:props.version,previewCalendar:!!props.calendarAvailable,keepTranscript:keepTranscript.value};
+    const snapshot={...props.profile,studioAgent:studioAgent.value || undefined,baseVersion:props.version,previewCalendar:!!props.calendarAvailable,keepTranscript:keepTranscript.value,previewZendesk:props.simulation && props.zendeskFixture ? zendeskSelection.value : undefined};
     const mic=await navigator.mediaDevices.getUserMedia({audio:micId.value?{deviceId:{exact:micId.value}}:true});
     mic.getTracks().forEach(track=>track.stop());
     if(current!==generation)return;
@@ -145,6 +148,7 @@ async function start(){
     pendingAdmission=undefined;session=created;status.value='connected';connected.value=true;
     const sessionId=data.sessionId;
     activeReceiptId=sessionId;
+    if(snapshot.previewZendesk)zendeskSession.value=sessionId;
     let polling=false;
     timer=setInterval(()=>{inputLevel.value=created.getInputVolume();outputLevel.value=created.getOutputVolume();
       if((snapshot.previewCalendar || data.hasDeskTools) && !polling && seconds.value%2===0){
@@ -174,6 +178,9 @@ const { t } = useStudioPreferences();
         <option v-for="(agent, i) in agents" :key="agent.id" :value="i === 0 ? '' : agent.id">{{ t(agent.name) }}</option>
       </select>
     </label>
+    <StudioCrmNoteFixture v-if="simulation && zendeskFixture" provider="zendesk" voice
+      :voice-session="zendeskSession" :selection-locked="status!=='idle'"
+      @selection="zendeskSelection=$event"/>
     <div class="preview-indicator" aria-live="polite">{{ t(status==='connecting'?connectingPhase:status==='connected'?(speaking?'Respondiendo':toolRunning?'Ejecutando herramienta':processing?'Procesando':muted?'Micrófono silenciado':'Escuchando'):finished?'Finalizada':!profile.voiceId?'Falta elegir una voz':budgetAvailable===false?(budgetReason?'Conversación de proveedor bloqueada':'Sin cuota disponible'):'Listo') }}</div>
     <p v-if="connected" class="micro">{{ t('Tiempo restante · {seconds} s', { seconds }) }}</p>
     <p v-if="calendarAvailable" class="micro">{{ t(simulation ? 'Consulta simulada de disponibilidad.' : 'Permiso de lectura disponible para el calendario autorizado.') }}</p>
