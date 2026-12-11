@@ -16,7 +16,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 - Crear subpáginas, actualizar títulos y actualizar bloques de Notion pertenecen al fixture de Composer. Ajustes ofrece búsqueda, lectura y la operación existente de añadir notas.
 - Las asignaciones del catálogo guardan una política de borrador. No registran herramientas nuevas en el agente ni prueban la operación anunciada.
 - Las herramientas sintéticas confirman despacho o rechazo local. No certifican audio de un cliente ni tráfico del proveedor. Las pruebas negativas se muestran aparte de la cobertura funcional.
-- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado (test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). Su recibo dice «Simulación: no enviado». Las dos filas de entrega siguen ausentes.
+- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado (test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). Serializa el payload, reserva en PostgreSQL y concilia una observación simulada sin reenviar. Su recibo dice «Simulación: no enviado» y las dos filas de entrega externa siguen ausentes.
 - Gmail Composer tiene un contrato HTTP interceptado en PostgreSQL (test_composer_gmail_send_contract.py), excluido de la imagen y sin ruta de aplicación. La conciliación lee un recibo sintético y no aumenta la cobertura funcional.
 
 ## Funciones y evidencia
@@ -62,7 +62,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | gmail | composer | attach-fixture | fixture | postgres · test_studio_gmail_draft_fixture.py · revisión y cancelación de adjunto local, browser · scripts/check-studio-onboarding.py | Fixture Composer · attach-fixture |
 | gmail | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/reviews/{operation}; Fixture Composer · POST /gmail/reviews; Fixture Composer · POST /gmail/reviews/{operation}/cancel; Fixture Composer · POST /gmail/reviews/{operation}/confirm |
 | gmail | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /gmail/recipients |
-| gmail | composer | send | missing | reject-contract · test_connector_release_guards.py; sin ruta incluso con flags de borrador | Fixture Composer · send |
+| gmail | composer | send | missing | reject-contract · test_connector_release_guards.py; sin ruta de entrega externa, wire-simulation · test_studio_delivery_rehearsal.py::test_wire_receipt_recovers_without_replaying | Fixture Composer · send |
 | gmail | composer-assignment | approval | assignment |  | Asignación Composer · approval |
 | gmail | composer-assignment | read | assignment |  | Asignación Composer · read |
 | gmail | configuration | draft | lab | contract · test_google_lab.py::test_gmail_settings_draft_and_readback_share_exact_effective_mailbox, postgres · test_google_lab.py::test_gmail_settings_draft_and_readback_share_exact_effective_mailbox | Lab Google · draft |
@@ -169,7 +169,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | shopify | composer-assignment | read | assignment |  | Asignación Composer · read |
 | shopify | configuration | prepare | lab | contract · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant, postgres · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant | Lab retail · prepare |
 | shopify | configuration | read | lab | contract · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant, postgres · test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant | Lab retail · read |
-| slack | composer | publish | missing | reject-contract · test_connector_release_guards.py; sin ruta incluso con flags de borrador | Fixture Composer · publish |
+| slack | composer | publish | missing | reject-contract · test_connector_release_guards.py; sin ruta de entrega externa, wire-simulation · test_studio_delivery_rehearsal.py::test_wire_receipt_recovers_without_replaying | Fixture Composer · publish |
 | slack | composer | save-draft | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /slack/reviews/{operation}; Fixture Composer · POST /slack/reviews; Fixture Composer · POST /slack/reviews/{operation}/cancel; Fixture Composer · POST /slack/reviews/{operation}/confirm |
 | slack | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · GET /slack/channels; Fixture Composer · POST /slack/channels/choose |
 | slack | composer-assignment | approval | assignment |  | Asignación Composer · approval |

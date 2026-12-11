@@ -1,5 +1,5 @@
 <script setup lang="ts">
-type Receipt = {operationId: string; status: 'pending' | 'simulated' | 'cancelled' | 'expired'; simulation: true; sent: false};
+type Receipt = {operationId: string; status: 'pending' | 'uncertain' | 'simulated' | 'cancelled' | 'expired'; simulation: true; sent: false};
 type Preview = {
   to?: string; subject?: string; body?: string; text?: string;
   channel?: {id: string; team: string; name: string; visibility: string; revision: string};
@@ -18,6 +18,7 @@ const uncertain = ref(false);
 const heading = ref<HTMLElement>();
 const messages = {
   pending: '',
+  uncertain: 'Resultado de simulación pendiente. Consulta el recibo sin reenviar.',
   simulated: 'Simulación registrada. No se envió nada.',
   cancelled: 'Revisión de borrador cancelada',
   expired: 'La revisión ficticia venció.',
@@ -50,8 +51,8 @@ function complete(action: 'confirm' | 'cancel') {
       body: action === 'confirm' ? {confirm: true, digest: current.digest} : {},
       signal: AbortSignal.timeout(8000),
     });
-    uncertain.value = false;
-    plan.value = undefined;
+    uncertain.value = receipt.value.status === 'uncertain';
+    if (!uncertain.value) plan.value = undefined;
   });
 }
 
@@ -60,8 +61,8 @@ function reconcile() {
   if (!current) return;
   return run(async () => {
     receipt.value = await api<Receipt>(path.value + '/' + current.operationId, {signal: AbortSignal.timeout(8000)});
-    uncertain.value = false;
-    if (receipt.value.status !== 'pending') plan.value = undefined;
+    uncertain.value = receipt.value.status === 'uncertain';
+    if (!['pending','uncertain'].includes(receipt.value.status)) plan.value = undefined;
   });
 }
 </script>

@@ -1,14 +1,16 @@
-"""Local-only review and receipt for a delivery simulation. No provider transport."""
+"""Local-only review, wire simulation and receipt. No provider egress."""
 
 import json
 import time
 from typing import Literal
 from uuid import UUID, uuid4
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from sqlalchemy.orm import Session
 
+from . import studio_delivery_transport as transport
 from . import studio_gmail_draft_fixture as gmail
 from . import studio_slack_draft_fixture as slack
 from .config import settings
@@ -21,6 +23,7 @@ router = APIRouter(prefix="/api/v1/studio/fixtures/delivery-rehearsal/{provider}
 Provider = Literal["gmail", "slack"]
 REVIEW = "delivery-rehearsal-review"
 RECEIPT = "delivery-rehearsal-receipt"
+OBSERVATION = "delivery-rehearsal-observation"
 MISSING = "Simulación de entrega no disponible."
 LABEL = "Simulación: no enviado"
 
@@ -97,6 +100,21 @@ def receipt_key(wid, provider):
     return f"delivery-simulation:{wid}:{provider}"
 
 
+def reconcile(db, wid, actor, provider, identifier, row, plan):
+    if row.status != "uncertain":
+        return
+    reservation = db.get(Operation, receipt_key(wid, provider))
+    expected = {"actor": actor, "operationId": str(identifier), "sent": False}
+    observed = db.get(Operation, f"delivery-observed:{identifier}")
+    if (reservation and reservation.workspace_id == wid and reservation.kind == RECEIPT
+            and reservation.status == "uncertain" and unseal(reservation.data) == expected
+            and observed and observed.workspace_id == wid and observed.kind == OBSERVATION
+            and unseal(observed.data) == expected):
+        reservation.status = "simulated"
+        finish(row, plan, "simulated")
+        db.commit()
+
+
 def operation(db, wid, actor, provider, identifier):
     row = db.get(Operation, f"delivery-review:{identifier}")
     if not row or row.workspace_id != wid or row.kind != REVIEW:
@@ -138,7 +156,8 @@ def prepare(provider: Provider, body: Prepare, user=Depends(current_user), db: S
 @router.get("/reviews/{identifier}")
 def receipt(provider: Provider, identifier: UUID, user=Depends(current_user), db: Session = Depends(get_db)):
     wid = workspace(db, user, provider)
-    row, _ = operation(db, wid, user.id, provider, identifier)
+    row, plan = operation(db, wid, user.id, provider, identifier)
+    reconcile(db, wid, user.id, provider, identifier, row, plan)
     return summary(row, identifier)
 
 
@@ -167,9 +186,24 @@ def confirm(provider: Provider, identifier: UUID, body: gmail.Confirm, user=Depe
     payload.pop("digest")
     if plan["operationId"] != str(identifier) or digest(json.dumps(payload, sort_keys=True)) != body.digest:
         raise HTTPException(409, "Cambió el contenido, adjunto, destino o permiso.")
-    # The simulator has no adapter or external effect. This record is the only outcome.
-    db.add(Operation(id=key, workspace_id=wid, kind=RECEIPT, status="simulated",
-                     data=seal({"actor": user.id, "operationId": str(identifier), "sent": False})))
-    finish(row, plan, "simulated")
+    request_data = transport.request_for(provider, saved, identifier)
+    expected = seal({"actor": user.id, "operationId": str(identifier), "sent": False})
+    # Persist the reservation before the fixture call. A retry can only read the receipt.
+    db.add(Operation(id=key, workspace_id=wid, kind=RECEIPT, status="uncertain", data=expected))
+    finish(row, plan, "uncertain")
     db.commit()
+
+    def observe():
+        db.add(Operation(id=f"delivery-observed:{identifier}", workspace_id=wid,
+                         kind=OBSERVATION, status="observed", data=expected))
+        db.commit()
+
+    try:
+        transport.dispatch(provider, request_data, identifier, observe).raise_for_status()
+    except httpx.HTTPError:
+        return summary(row, identifier)
+    # Reacquire the workspace lock for the same transition as GET reconciliation.
+    workspace(db, user, provider)
+    row, plan = operation(db, wid, user.id, provider, identifier)
+    reconcile(db, wid, user.id, provider, identifier, row, plan)
     return summary(row, identifier)

@@ -18,3 +18,18 @@ La [matriz por conector, acción y superficie](VOZ-CONNECTOR-COVERAGE.md) regist
 Las cinco filas bloqueadas por despacho ausente en su superficie son enviar Gmail y publicar Slack desde Composer, y reagendar Calendar, crear subpágina Notion y añadir nota interna Zendesk desde voz. La ruta Gmail de otra superficie no acredita envío desde Composer. La evidencia WhatsApp acredita solo las operaciones de laboratorio citadas. No hay cobertura nueva de callback OAuth externo ni envío real.
 
 La producción observada en el recibo del cambio de host parte de la API 681a2f3 y Sites v37. Esta rama deriva de f556eea e incluye los contratos backend de esa línea. El delta frente al backend activo afecta 76 archivos, por lo que un despliegue solo de Sites requiere acreditar compatibilidad con la API activa. El criterio de matriz completa y aceptación del par exacto no se ha alcanzado. La rama se entrega para revisión sin promoverla; el entorno activo permanece como punto de reversión.
+
+
+## Entrega simulada de Composer y frontera de publicación
+
+La confirmación existente de Gmail/Slack ahora reserva la operación antes de generar la solicitud de laboratorio y registra por separado el recibo observado. Si se pierde la respuesta, GET concilia la evidencia existente. Sin evidencia persiste el estado incierto. Un segundo POST no vuelve a ejecutar la solicitud. La API y el navegador mantienen «Simulación: no enviado». El cliente HTTP de este laboratorio solo admite MockTransport y sigue condicionado a las guardas de fixture. No se añadió consentimiento ni transporte activo en producción.
+
+El contrato de Gmail usa MIME y Base64 URL-safe con el adjunto aprobado. Slack usa el ID exacto de canal, texto literal y vistas previas de enlaces deshabilitadas. Fuentes: [Gmail send](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/send), [Slack chat.postMessage](https://docs.slack.dev/reference/methods/chat.postMessage/).
+
+La comparación local de OpenAPI entre 681a2f3 y esta candidata identifica 95 y 158 rutas HTTP, respectivamente. Ambas revisiones conservan la autenticación, estado, perfil, historial de prueba y admisión WebSocket. La API activa no registra GET/PUT studio/onboarding/intake, GET studio/onboarding/availability ni las rutas de revisión y confirmación delivery-rehearsal. Los módulos dependientes deben viajar con su API candidata; el Worker solo no satisface esos contratos.
+
+Worker para el ensayo local, SHA-256: 1ecd41378518330b8f3ce3b5d8b106fa5020a679e2865e3f4d8c819673a7f729. El backend candidato se identifica por el mismo commit Git. Este recibo no identifica una imagen publicada ni una revisión de Sites promovida.
+
+Despacho de voz aún pendiente de implementación: Calendar solo registra la consulta de disponibilidad en el relay, sin un evento seleccionado y una aprobación de cambio vinculados a la sesión. Las revisiones de subpágina Notion y nota Zendesk existen en Composer, con selecciones de recurso autorizadas propias, y el relay no consume esas selecciones. No hay evidencia de que esos tres cambios se puedan ejecutar desde Voz.
+
+Verificaciones de esta tanda: 26 casos PostgreSQL de entrega, cambios de revisión, doble intento y recuperación, dos recorridos Chromium de Composer (390 y 1280 px), siete pruebas de inventario, build, typecheck, tests Node y Ruff focalizado. El denominador funcional conserva 131/136 con evidencia: el despacho interceptado se registra por separado.

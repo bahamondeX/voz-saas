@@ -1,15 +1,18 @@
 # ruff: noqa: F811
+import base64
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from email import policy
+from email.parser import BytesParser
 
+import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from test_platform import ORIGIN, PASSWORD, account, env, headers  # noqa: F401
-
 from voz import studio_delivery_rehearsal as rehearsal
 from voz import studio_gmail_draft_fixture as gmail
 from voz import studio_slack_draft_fixture as slack
@@ -155,3 +158,54 @@ def test_rehearsal_stays_absent_when_flags_forced_outside_dev(pilot, monkeypatch
     monkeypatch.setattr(settings(), "studio_delivery_rehearsal_fixture_grants", json.dumps(grants))
     assert client.get("/api/v1/state").json()["deliveryRehearsalFixtures"] == []
     assert post(client, f"delivery-rehearsal/{provider}/reviews", draftId=source).status_code == 404
+
+
+@pytest.mark.parametrize("observed", [False, True])
+def test_wire_receipt_recovers_without_replaying(pilot, env, monkeypatch, observed):
+    owner, outsider, wid, provider, grants = pilot
+    reviews = f"delivery-rehearsal/{provider}/reviews"
+    monkeypatch.setattr(settings(), "studio_delivery_rehearsal_fixture", True)
+    monkeypatch.setattr(settings(), "studio_delivery_rehearsal_fixture_grants", json.dumps(grants))
+    text = "Revisión <literal>"
+    draft = save(owner, provider, text)
+    plan = post(owner, reviews, draftId=draft).json()
+    endpoint = f"{reviews}/{plan['operationId']}"
+    calls = []
+    dispatch = rehearsal.transport.dispatch
+
+    def lose_reply(which, request_data, identifier, observe):
+        url, body = request_data
+        calls.append((which, url, body))
+        if observed:
+            dispatch(which, request_data, identifier, observe)
+        raise httpx.ReadTimeout("synthetic ambiguous response")
+
+    monkeypatch.setattr(rehearsal.transport, "dispatch", lose_reply)
+    with respx.mock(assert_all_mocked=True, assert_all_called=False) as upstream:
+        receipt = post(owner, endpoint + "/confirm", confirm=True, digest=plan["digest"]).json()
+        assert receipt["status"] == "uncertain" and receipt["sent"] is False
+        assert outsider.get(ROOT + endpoint).status_code == 404
+        for _ in range(2):
+            assert post(owner, endpoint + "/confirm", confirm=True, digest=plan["digest"]).status_code == 409
+            reply = owner.get(ROOT + endpoint).json()
+            assert reply["status"] == ("simulated" if observed else "uncertain")
+            assert reply["sent"] is False and "preview" not in reply
+        assert not upstream.calls
+    with env() as db:
+        stored = db.get(Operation, rehearsal.receipt_key(wid, provider))
+        assert stored.status == ("simulated" if observed else "uncertain")
+        assert not db.scalars(select(Operation).where(Operation.kind == "action")).all()
+    [(which, url, body)] = calls
+    assert which == provider
+    if provider == "gmail":
+        assert url == "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+        message = BytesParser(policy=policy.default).parsebytes(base64.urlsafe_b64decode(body["raw"]))
+        assert message["To"] == "resumen-taller@example.test"
+        assert message["Subject"] == "Revisión local" and not message["Cc"] and not message["Bcc"]
+        assert message.get_body().get_content().strip() == text
+        [attachment] = message.iter_attachments()
+        assert attachment.get_payload(decode=True) == gmail.FILES["resumen-fixture"][2]
+    else:
+        assert url == "https://slack.com/api/chat.postMessage"
+        assert body == {"channel": "C-FIX-1", "text": text, "mrkdwn": False, "parse": "none",
+                        "unfurl_links": False, "unfurl_media": False}

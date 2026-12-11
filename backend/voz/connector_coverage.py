@@ -124,7 +124,10 @@ def witness(key, state):
     connector, surface, operation = key
     if state == "missing":
         if key in {("gmail", "composer", "send"), ("slack", "composer", "publish")}:
-            return {"reject-contract": "test_connector_release_guards.py; sin ruta incluso con flags de borrador"}
+            return {
+                "reject-contract": "test_connector_release_guards.py; sin ruta de entrega externa",
+                "wire-simulation": "test_studio_delivery_rehearsal.py::test_wire_receipt_recovers_without_replaying",
+            }
         if surface == "voice":
             return {"reject-contract": "test_preview_budget.py; no equivale a implementación"}
         return {}
@@ -342,8 +345,9 @@ def markdown():
                     ("- Las herramientas sintéticas confirman despacho o rechazo local. No certifican audio de un cliente "
                     "ni tráfico del proveedor. Las pruebas negativas se muestran aparte de la cobertura funcional."),
                     ("- Gmail y Slack tienen una simulación de laboratorio separada del borrador guardado "
-                     "(test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). Su recibo dice «Simulación: no enviado». "
-                     "Las dos filas de entrega siguen ausentes."),
+                     "(test_studio_delivery_rehearsal.py y scripts/check-studio-delivery-rehearsal.py en Chromium). "
+                     "Serializa el payload, reserva en PostgreSQL y concilia una observación simulada sin reenviar. "
+                     "Su recibo dice «Simulación: no enviado» y las dos filas de entrega externa siguen ausentes."),
                     ("- Gmail Composer tiene un contrato HTTP interceptado en PostgreSQL "
                      "(test_composer_gmail_send_contract.py), excluido de la imagen y sin ruta de aplicación. "
                      "La conciliación lee un recibo sintético y no aumenta la cobertura funcional."),
