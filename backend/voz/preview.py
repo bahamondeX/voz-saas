@@ -9,6 +9,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
 from urllib.parse import urlencode, urlsplit
+from uuid import UUID
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -43,6 +44,12 @@ TOOL = "consultar_disponibilidad"
 ZENDESK_NOTE = "proponer_nota_interna_zendesk"
 
 
+class CalendarMoveSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    eventId: UUID
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class ZendeskSelection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ticket: str = Field(min_length=1, max_length=2500)
@@ -71,6 +78,8 @@ class PreviewPlan(BaseModel):
     desk_tools: list[str] = Field(default_factory=list)
     zendesk_selection: ZendeskSelection | None = None
     zendesk_actor: str | None = None
+    calendar_move: CalendarMoveSelection | None = None
+    calendar_move_actor: str | None = None
 
 
 class Window(BaseModel):
@@ -455,6 +464,8 @@ async def desk_tool(session_id, call, confirmation):
 
 
 async def from_provider(socket, provider, session_id):
+    from . import voice_calendar_fixture
+
     confirmation = servicedesk_voice.Confirmation()
     tool_count = 0
     async for raw in provider:
@@ -502,6 +513,13 @@ async def from_provider(socket, provider, session_id):
                 "Calendario consultado · disponible." if result.get("available") else "Calendario consultado · ocupado.")
             if call.get("tool_name") in {servicedesk_voice.CREATE, servicedesk_voice.STATUS} and tool_count <= 12:
                 result, failed, summary = await desk_tool(session_id, call, confirmation)
+            if call.get("tool_name") == voice_calendar_fixture.TOOL and tool_count <= 3:
+                try:
+                    result = await run_in_threadpool(voice_calendar_fixture.dispatch, session_id, call.get("parameters"))
+                    failed, summary = False, "Calendar · reprogramación pendiente de revisión."
+                except (HTTPException, ValidationError):
+                    result = {"detail": "No se pudo preparar el cambio."}
+                    failed, summary = True, "Calendar · propuesta rechazada."
             if call.get("tool_name") == ZENDESK_NOTE and tool_count <= 3:
                 try:
                     result = await run_in_threadpool(dispatch_zendesk, session_id, call.get("parameters"))

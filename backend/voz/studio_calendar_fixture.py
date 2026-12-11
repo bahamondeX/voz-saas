@@ -54,6 +54,7 @@ class Grant(BaseModel):
     revision: str = Field(min_length=1, max_length=80)
     availability: bool = False
     create: bool = False
+    reschedule: bool = False
     fields: list[WriteField] = Field(default_factory=list, max_length=4)
 
 
@@ -230,6 +231,17 @@ def confirmed_receipt(db, w, row, review):
     result = fixture_adapter(db).reconcile(booking)
     if isinstance(result, Reserved) and result.receipt.matches(booking):
         return fixture_receipt(result.receipt)
+    if "bookingContract" in review:
+        historical = db.scalars(select(Operation).where(
+            Operation.workspace_id == w.id, Operation.kind == EVENT, Operation.status == "moved",
+        ))
+        for event in historical:
+            evidence = json.loads(event.data)
+            if evidence.get("proposalId") != row.id:
+                continue
+            receipt = BookingReceipt.model_validate(evidence["receipt"])
+            if receipt.matches(booking):
+                return fixture_receipt(receipt)
     # Pre-contract receipts retained an opaque ID and their binding in the event row.
     if "bookingContract" in review:
         return None

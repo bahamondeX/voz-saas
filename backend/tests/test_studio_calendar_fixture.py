@@ -8,7 +8,6 @@ import pytest
 import respx
 from sqlalchemy import select
 from test_platform import account, env, headers  # noqa: F401
-
 from voz import studio_calendar_fixture as fixture
 from voz.calendar_booking import Booking, BookingPayload, Rejected, Reserved, Uncertain
 from voz.config import settings
@@ -374,3 +373,116 @@ def test_legacy_uncertain_receipt_is_preserved_only_with_matching_local_evidence
         event.data = json.dumps(evidence)
         db.commit()
     assert client.get(url).json() == {"status": "uncertain", "receipt": None}
+
+
+@pytest.mark.parametrize("outcome", ["done", "uncertain", "cancelled", "revoked"])
+def test_calendar_voice_move_keeps_exact_event_and_never_replays(env, monkeypatch, outcome):
+    import asyncio
+
+    import httpx
+    from voz import preview, workspaces
+    from voz import voice_calendar_fixture as voice
+    from voz.main import app
+
+    if env.kw["bind"].dialect.name != "postgresql":
+        pytest.skip("Requires disposable PostgreSQL.")
+    actor, outsider = account(), account("other@example.com")
+    wid = actor.get("/api/v1/state").json()["workspaceId"]
+    monkeypatch.setattr(settings(), "studio_calendar_fixture", True)
+    policies(monkeypatch, (actor, {fixture.RESOURCE: {**grant(), "reschedule": True}}))
+    monkeypatch.setattr(voice, "SessionLocal", env)
+    monkeypatch.setattr(preview, "SessionLocal", env)
+    slots = actor.get(PREFIX + "/availability").json()["slots"]
+    original = actor.post(PREFIX + "/proposals", headers=headers(actor), json={
+        "resource": fixture.RESOURCE, "start": slots[0], "timezone": "UTC", "summary": "Cita sintética", "baseVersion": 0,
+    }).json()
+    original_path = PREFIX + f"/proposals/{original['id']}"
+    receipt = actor.post(original_path + "/confirm", headers=headers(actor), json={"digest": original["digest"]}).json()
+    path = "/api/v1/agent/preview"
+    async def approve_voice(_):
+        return None
+
+    async def intercept_agent(route, method, config):
+        assert (route, method) == ("convai/agents/create", "POST")
+        tools = config["conversation_config"]["agent"]["prompt"]["tools"]
+        assert voice.TOOL in {tool["name"] for tool in tools}
+        return {"agent_id": "agent-fixture"}
+
+    monkeypatch.setattr(workspaces, "validate_voice", approve_voice)
+    monkeypatch.setattr(workspaces, "eleven", intercept_agent)
+    app.dependency_overrides[workspaces.simulated_providers] = lambda: True
+    monkeypatch.setattr(settings(), "environment", "development")
+    try:
+        selection = actor.get(path + "/calendar-events").json()["events"][0]
+        assert selection["eventId"] == receipt["eventId"]
+        assert outsider.get(path + "/calendar-events").json()["events"] == []
+        admission = actor.post(path, headers=headers(actor), json={
+            "voiceId": "voice-approved",
+            "previewCalendarMove": {key: selection[key] for key in ("eventId", "revision")},
+        })
+        assert admission.status_code == 200, admission.text
+    finally:
+        app.dependency_overrides.pop(workspaces.simulated_providers, None)
+    plan = admission.json()
+    sid = plan["sessionId"]
+    with env() as db:
+        assert preview.claim(db, sid, wid, plan["ticket"])
+
+    class Provider:
+        def __aiter__(self):
+            async def events():
+                for params in ({"start": slots[1], "timezone": "America/Lima"},
+                               {"start": slots[1], "timezone": "UTC"}):
+                    yield json.dumps({"type": "client_tool_call", "client_tool_call": {
+                        "tool_name": voice.TOOL, "tool_call_id": str(uuid4()), "parameters": params,
+                    }})
+            return events()
+
+        async def send(self, event):
+            results.append(json.loads(event)["is_error"])
+
+    calls, results = [], []
+
+    def intercepted(request):
+        calls.append(request)
+        if outcome == "uncertain":
+            raise httpx.ReadTimeout("fixture", request=request)
+        return httpx.Response(204)
+
+    asyncio.run(preview.from_provider(None, Provider(), sid))
+    assert results == [True, False]
+    route = f"{path}/{sid}/calendar-move"
+    assert outsider.get(route).status_code == 404
+    pending = actor.get(route).json()
+    assert pending["status"] == "pending" and pending["before"]["start"] == selection["start"]
+    assert not calls
+    confirmation = {"digest": pending["digest"], "confirm": True}
+    assert actor.post(route + "/confirm", headers=headers(actor), json={**confirmation, "confirm": False}).status_code == 422
+    if outcome == "cancelled":
+        assert actor.post(route + "/cancel", headers=headers(actor), json={}).json()["status"] == "cancelled"
+    if outcome == "revoked":
+        policies(monkeypatch, (actor, {fixture.RESOURCE: grant()}))
+    app.dependency_overrides[voice.mock_transport] = lambda: httpx.MockTransport(intercepted)
+    try:
+        response = actor.post(route + "/confirm", headers=headers(actor), json=confirmation)
+        again = actor.post(route + "/confirm", headers=headers(actor), json=confirmation)
+    finally:
+        app.dependency_overrides.pop(voice.mock_transport, None)
+    if outcome in ("cancelled", "revoked"):
+        assert response.status_code == 409
+        assert again.status_code == 409
+        assert not calls
+        assert actor.get(original_path).json()["receipt"] == receipt
+        return
+    assert len(calls) == 1
+    assert calls[0].method == "PATCH" and calls[0].url.path.endswith("/events/" + receipt["eventId"])
+    assert calls[0].url.params["sendUpdates"] == "none"
+    assert calls[0].headers["If-Match"]
+    assert set(json.loads(calls[0].content)) == {"start", "end"}
+    assert response.status_code == (503 if outcome == "uncertain" else 200)
+    assert again.status_code == (409 if outcome == "uncertain" else 200)
+    assert actor.get(route).json()["status"] == outcome
+    assert actor.get(original_path).json()["receipt"] == receipt
+    with env() as db:
+        assert (db.get(Operation, fixture.slot_key(wid, fixture.RESOURCE,
+                voice.datetime.fromisoformat(selection["start"]))) is not None) == (outcome == "uncertain")

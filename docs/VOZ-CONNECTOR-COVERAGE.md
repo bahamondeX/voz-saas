@@ -6,7 +6,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
 | configuration | 83 | 16 | 67 | 0 | 0 | 83 | 83 | 4 | 0 | 0 | 0 |
-| voice | 24 | 21 | 0 | 1 | 2 | 22 | 22 | 0 | 20 | 0 | 0 |
+| voice | 24 | 21 | 0 | 2 | 1 | 23 | 23 | 0 | 21 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
 Asignaciones configurables: 43. Filas de anuncio o listado: 46.
@@ -86,7 +86,7 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | google-calendar | configuration | reschedule-event | lab | contract · test_google_lab_calendar.py, postgres · test_google_lab_calendar.py, browser · scripts/check-studio-onboarding.py | Lab Google · reschedule |
 | google-calendar | voice | availability | registered | contract · test_preview_budget.py, postgres · test_preview_budget.py, synthetic-voice · test_preview_budget.py | Voz /request · availability; Voz en Preview · consultar_disponibilidad |
 | google-calendar | voice | meeting | registered | contract · test_studio.py, postgres · test_studio.py | Voz /request · meeting |
-| google-calendar | voice | reschedule-event | missing | reject-contract · test_preview_budget.py; no equivale a implementación | Ausencia comprobada en despacho de voz |
+| google-calendar | voice | reschedule-event | fixture | contract · test_studio_calendar_fixture.py::test_calendar_voice_move_keeps_exact_event_and_never_replays, postgres · test_studio_calendar_fixture.py::test_calendar_voice_move_keeps_exact_event_and_never_replays, synthetic-voice · test_studio_calendar_fixture.py::test_calendar_voice_move_keeps_exact_event_and_never_replays | Voz en Preview · revisión y traslado del evento elegido |
 | google-docs | composer | replace-line | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Contrato fixture Google · replace-line; Fixture Composer · GET /drive/file-writes/reviews/{operation}; Fixture Composer · POST /drive/diffs; Fixture Composer · POST /drive/file-writes/confirm; Fixture Composer · POST /drive/file-writes/reviews |
 | google-docs | composer-assignment | read | assignment |  | Asignación Composer · read |
 | google-docs | configuration | note | lab | contract · test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays, postgres · test_google_lab.py::test_settings_google_append_requires_exact_review_and_never_replays | Lab Google · note |

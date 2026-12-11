@@ -18,7 +18,6 @@ SURFACES = {
 LEVELS = ("contract", "postgres", "browser", "synthetic-voice", "staging", "real")
 NOT_EXPOSED = (
     ("notion", "voice", "create-child"),
-    ("google-calendar", "voice", "reschedule-event"),
 )
 NOTE_OPERATIONS = {
     "zendesk": "append-internal-note", "hubspot": "create-contact-note",
@@ -102,6 +101,8 @@ def normalized():
             yield Claim(connector, surface, item, state, raw_surface + " · " + operation)
     yield Claim("zendesk", "voice", "append-internal-note", "fixture",
                 "Voz en Preview · propuesta y confirmación de nota interna")
+    yield Claim("google-calendar", "voice", "reschedule-event", "fixture",
+                "Voz en Preview · revisión y traslado del evento elegido")
     for connector, surface, operation in NOT_EXPOSED:
         yield Claim(connector, surface, operation, "missing", "Ausencia comprobada en despacho de voz")
 
@@ -188,6 +189,9 @@ def witness(key, state):
     if connector in {"hubspot", "zendesk"} and surface == "configuration" and operation in {"read", "prepare"}:
         source = "test_b2b_lab.py::test_settings_support_read_and_draft_keeps_exact_grant"
         found.update(contract=source, postgres=source)
+    if key == ("google-calendar", "voice", "reschedule-event"):
+        source = "test_studio_calendar_fixture.py::test_calendar_voice_move_keeps_exact_event_and_never_replays"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
     if key == ("zendesk", "voice", "append-internal-note"):
         source = "test_studio_zendesk_fixture.py::test_voice_relay_requires_separate_exact_review"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
