@@ -124,7 +124,7 @@ def witness(key, state):
     found = {}
     if key in {("gmail", "composer", "send"), ("slack", "composer", "publish")}:
         source = "test_studio_delivery.py::test_live_route_one_authenticated_post_and_receipt"
-        found.update(contract=source, postgres=source)
+        found.update(contract=source, postgres=source, browser="scripts/check-studio.py::test_composer_provider_delivery_browser")
         found["wire-simulation"] = "test_studio_delivery_rehearsal.py::test_wire_receipt_recovers_without_replaying"
     if surface == "composer" and operation in BROWSER.get(connector, ()):
         found.update(postgres="Suite PG de fixtures", browser="scripts/check-studio-onboarding.py")

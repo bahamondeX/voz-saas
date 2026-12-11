@@ -31,6 +31,7 @@ from starlette.staticfiles import StaticFiles
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests")]
 from test_platform import PASSWORD, account, env  # noqa: F401
+from test_studio_delivery import pilot  # noqa: F401
 from voz import billing, preview
 from voz.config import settings
 from voz.db import Connection, Number, PreviewSession, WalletEntry, Workspace
@@ -779,6 +780,108 @@ def test_voice_connector_reviews_browser(env, monkeypatch):
                 expect(desk_panel.get_by_text("Nota sintética Zendesk")).to_be_visible()
                 desk_panel.get_by_role("button", name="Confirmar nota ficticia").click()
                 expect(desk_panel.get_by_text("Nota interna ficticia confirmada")).to_be_visible()
+    finally:
+        server.should_exit = True
+        if thread.is_alive():
+            thread.join(8)
+        app.router.routes.pop()
+
+
+def test_composer_provider_delivery_browser(pilot, monkeypatch):
+    """Run both Composer delivery flows with the real HTTP adapter intercepted."""
+    from email import policy
+    from email.parser import BytesParser
+
+    from voz import studio_delivery
+
+    client, _, _, _, tokens, targets = pilot
+    monkeypatch.setattr(settings(), "app_url", ORIGIN)
+    app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=3089, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+
+    def gmail(request):
+        assert request.headers["Authorization"] == "Bearer " + tokens["gmail"]
+        raw = base64.urlsafe_b64decode(json.loads(request.content)["raw"])
+        message = BytesParser(policy=policy.default).parsebytes(raw)
+        assert str(message["From"]) == "sender@example.com"
+        assert str(message["To"]) == targets["gmail"]
+        assert message["Subject"] == "Entrega de prueba"
+        assert message.get_content().splitlines() == ["Texto Gmail", "Segunda línea"]
+        return httpx.Response(200, json={"id": "accepted-gmail-fixture"})
+
+    def slack(request):
+        assert request.headers["Authorization"] == "Bearer " + tokens["slack"]
+        assert json.loads(request.content) == {
+            "channel": "CCHANNEL", "text": "Texto Slack", "mrkdwn": False, "parse": "none",
+            "unfurl_links": False, "unfurl_media": False,
+        }
+        return httpx.Response(200, json={"ok": True, "channel": "CCHANNEL", "ts": "100.000100"})
+
+    try:
+        with respx.mock(assert_all_called=False, assert_all_mocked=True) as net, sync_playwright() as pw:
+            gmail_post = net.post(studio_delivery.GMAIL_URL).mock(side_effect=gmail)
+            slack_post = net.post(studio_delivery.SLACK_URL).mock(side_effect=slack)
+            thread.start()
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(0.05)
+            assert server.started
+            with pw.chromium.launch(executable_path=os.getenv("VOZ_BROWSER_EXECUTABLE")) as browser:
+                context = browser.new_context(viewport={"width": 1280, "height": 900})
+                context.route("**/*", lambda route: route.continue_()
+                              if route.request.url.startswith(ORIGIN + "/") else route.abort())
+                context.add_cookies([{"name": cookie.name, "value": cookie.value, "url": ORIGIN}
+                                     for cookie in client.cookies.jar])
+                page = context.new_page()
+                page.set_default_timeout(12000)
+                page.goto(ORIGIN + "/panel/", wait_until="networkidle")
+                panel = page.get_by_role("region", name="Entrega por conector")
+                expect(panel).to_be_visible()
+                panel.get_by_label("Asunto").fill("Entrega de prueba")
+                panel.get_by_label("Contenido del mensaje").fill("Texto Gmail\nSegunda línea")
+                panel.get_by_role("button", name="Revisar entrega", exact=True).click()
+                expect(panel.get_by_text("sender@example.com", exact=True)).to_be_visible()
+                expect(panel.get_by_text(targets["gmail"], exact=True)).to_be_visible()
+                expect(panel.get_by_text("Entrega de prueba", exact=True)).to_be_visible()
+                expect(panel.locator(".delivery-body")).to_have_text("Texto Gmail\nSegunda línea")
+                panel.get_by_role("button", name="Cancelar", exact=True).click()
+                expect(panel.get_by_role("status")).to_have_text("Entrega cancelada")
+                assert not gmail_post.called
+                panel.get_by_role("button", name="Preparar otro mensaje").click()
+                panel.get_by_role("button", name="Revisar entrega", exact=True).click()
+                panel.get_by_role("button", name="Confirmar envío real").click()
+                expect(panel.get_by_role("status")).to_have_text("El proveedor aceptó la solicitud de entrega.")
+                panel.get_by_role("button", name="Consultar recibo", exact=True).click()
+                expect(panel.get_by_role("status")).to_have_text("El proveedor aceptó la solicitud de entrega.")
+                assert gmail_post.call_count == 1
+                panel.get_by_role("button", name="Preparar otro mensaje").click()
+                panel.get_by_label("Conector").select_option("slack")
+                panel.get_by_label("Contenido del mensaje").fill("Texto Slack")
+                panel.get_by_role("button", name="Revisar entrega", exact=True).click()
+                expect(panel.get_by_text("TTEST", exact=True)).to_be_visible()
+                expect(panel.get_by_text(targets["slack"], exact=True)).to_be_visible()
+                expect(panel.locator(".delivery-body")).to_have_text("Texto Slack")
+                assert not slack_post.called
+
+                lost = []
+
+                def lose_response(route):
+                    result = route.fetch(max_retries=0)
+                    lost.append(result.status)
+                    route.abort("failed")
+
+                page.route(re.compile(r"/studio/delivery/slack/reviews/[^/]+/confirm$"), lose_response, times=1)
+                panel.get_by_role("button", name="Confirmar publicación real").click()
+                expect(panel.get_by_role("status")).to_have_text("El proveedor aceptó la solicitud de entrega.")
+                assert lost == [200]
+                assert slack_post.call_count == 1
+                page.reload()
+                panel.get_by_label("Conector").select_option("slack")
+                panel.get_by_role("button", name="Consultar último recibo").click()
+                expect(panel.get_by_role("status")).to_have_text("El proveedor aceptó la solicitud de entrega.")
+                assert slack_post.call_count == gmail_post.call_count == 1
     finally:
         server.should_exit = True
         if thread.is_alive():
