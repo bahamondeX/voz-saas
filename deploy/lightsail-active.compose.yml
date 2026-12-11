@@ -1,0 +1,37 @@
+# Last overlay for the verified host relocation. Start explicit services only.
+services:
+  db:
+    image: docker.io/library/postgres@sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609
+    platform: linux/amd64
+    pull_policy: never
+  api:
+    image: sha256:899992273b089d9af2e0160a73830d9bf8db8f9b3ff3d59eefed8b00c67f5867
+    platform: linux/amd64
+    pull_policy: never
+    ports: !override []
+    environment:
+      WELCOME_PHONE_ENABLED: "false"
+      MICROSOFT_COMMERCE_ENABLED: "false"
+  auth:
+    image: sha256:c0a6bf22c888ed351af4a11dec9f62cbcac5a245396c9bfb83d6f55bf152b1d2
+    platform: linux/amd64
+    pull_policy: never
+    ports: !override []
+  caddy:
+    image: docker.io/library/caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    platform: linux/amd64
+    pull_policy: never
+    ports: !override ["0.0.0.0:443:443"]
+    volumes:
+      - ./Caddyfile.lightsail-active:/etc/caddy/Caddyfile:ro
+      - ./tls.crt:/run/voz-tls/tls.crt:ro
+      - ./tls.key:/run/voz-tls/tls.key:ro
+  commerce-worker:
+    image: sha256:729bf271b79ba64eebc3a341d33557f61200a6a793cfeb311ce87e5357459c58
+    platform: linux/amd64
+    pull_policy: never
+    profiles: [cutover-worker-held]
+    command: [/app/.venv/bin/python, -m, voz.commerce_worker]
+    restart: "no"
+    environment:
+      MICROSOFT_COMMERCE_ENABLED: "false"
