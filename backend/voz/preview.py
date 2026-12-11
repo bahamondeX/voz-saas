@@ -56,6 +56,12 @@ class ZendeskSelection(BaseModel):
     revision: str = Field(min_length=1, max_length=80)
 
 
+class NotionSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ticket: str = Field(min_length=1, max_length=2500)
+    revision: str = Field(min_length=1, max_length=100)
+
+
 class ZendeskText(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=400)
@@ -80,6 +86,8 @@ class PreviewPlan(BaseModel):
     zendesk_actor: str | None = None
     calendar_move: CalendarMoveSelection | None = None
     calendar_move_actor: str | None = None
+    notion_selection: NotionSelection | None = None
+    notion_actor: str | None = None
 
 
 class Window(BaseModel):
@@ -178,13 +186,17 @@ def validate_zendesk_selection(db, user, selection):
 
 
 def check_zendesk_session(db, session_id, user, workspace_id, *, active=False):
+    return check_review_session(db, session_id, user, workspace_id, "zendesk", active=active)
+
+
+def check_review_session(db, session_id, user, workspace_id, connector, *, active=False):
     from .workspaces import draft_version
 
     row = db.get(PreviewSession, session_id, populate_existing=True, with_for_update=active)
     if row is None or row.workspace_id != workspace_id:
         raise HTTPException(404, "Prueba no disponible.")
     plan = PreviewPlan.model_validate_json(row.plan)
-    if plan.zendesk_actor != user.id or plan.zendesk_selection is None:
+    if getattr(plan, f"{connector}_actor") != user.id or getattr(plan, f"{connector}_selection") is None:
         raise HTTPException(404, "Prueba no disponible.")
     if (active and (row.status != "started" or not row.started
                     or row.started + row.max_seconds <= time.time())):
@@ -464,7 +476,7 @@ async def desk_tool(session_id, call, confirmation):
 
 
 async def from_provider(socket, provider, session_id):
-    from . import voice_calendar_fixture
+    from . import voice_calendar_fixture, voice_notion_fixture
 
     confirmation = servicedesk_voice.Confirmation()
     tool_count = 0
@@ -520,6 +532,13 @@ async def from_provider(socket, provider, session_id):
                 except (HTTPException, ValidationError):
                     result = {"detail": "No se pudo preparar el cambio."}
                     failed, summary = True, "Calendar · propuesta rechazada."
+            if call.get("tool_name") == voice_notion_fixture.TOOL and tool_count <= 3:
+                try:
+                    result = await run_in_threadpool(voice_notion_fixture.dispatch, session_id, call.get("parameters"))
+                    failed, summary = False, "Notion · subpágina pendiente de revisión."
+                except (HTTPException, ValidationError):
+                    result = {"detail": "No se pudo preparar la subpágina."}
+                    failed, summary = True, "Notion · propuesta rechazada."
             if call.get("tool_name") == ZENDESK_NOTE and tool_count <= 3:
                 try:
                     result = await run_in_threadpool(dispatch_zendesk, session_id, call.get("parameters"))

@@ -16,9 +16,6 @@ SURFACES = {
     "Voz /request": "voice", "Voz comercial": "voice", "Voz en Preview": "voice",
 }
 LEVELS = ("contract", "postgres", "browser", "synthetic-voice", "staging", "real")
-NOT_EXPOSED = (
-    ("notion", "voice", "create-child"),
-)
 NOTE_OPERATIONS = {
     "zendesk": "append-internal-note", "hubspot": "create-contact-note",
     "woocommerce": "append-internal-note", "shopify": "save-internal-draft",
@@ -103,8 +100,8 @@ def normalized():
                 "Voz en Preview · propuesta y confirmación de nota interna")
     yield Claim("google-calendar", "voice", "reschedule-event", "fixture",
                 "Voz en Preview · revisión y traslado del evento elegido")
-    for connector, surface, operation in NOT_EXPOSED:
-        yield Claim(connector, surface, operation, "missing", "Ausencia comprobada en despacho de voz")
+    yield Claim("notion", "voice", "create-child", "fixture",
+                "Voz en Preview · propuesta y confirmación de subpágina")
 
 
 # Attribution is intentionally explicit. A passing suite does not certify every route
@@ -130,8 +127,6 @@ def witness(key, state):
                 "reject-contract": "test_connector_release_guards.py; sin ruta de entrega externa",
                 "wire-simulation": "test_studio_delivery_rehearsal.py::test_wire_receipt_recovers_without_replaying",
             }
-        if surface == "voice":
-            return {"reject-contract": "test_preview_budget.py; no equivale a implementación"}
         return {}
     if state == "assignment":
         return {}
@@ -192,9 +187,15 @@ def witness(key, state):
     if key == ("google-calendar", "voice", "reschedule-event"):
         source = "test_studio_calendar_fixture.py::test_calendar_voice_move_keeps_exact_event_and_never_replays"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
+        found["browser"] = "scripts/check-studio.py::test_voice_connector_reviews_browser"
+    if key == ("notion", "voice", "create-child"):
+        source = "test_studio_notion_mutations.py::test_voice_notion_reviews_exact_parent_then_checks_receipt"
+        found.update(contract=source, postgres=source, **{"synthetic-voice": source})
+        found["browser"] = "scripts/check-studio.py::test_voice_connector_reviews_browser"
     if key == ("zendesk", "voice", "append-internal-note"):
         source = "test_studio_zendesk_fixture.py::test_voice_relay_requires_separate_exact_review"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})
+        found["browser"] = "scripts/check-studio.py::test_voice_connector_reviews_browser"
     if key == ("hubspot", "voice", "contact"):
         source = "test_platform.py::test_hubspot_voice_contact_is_only_owner_review_proposal"
         found.update(contract=source, postgres=source, **{"synthetic-voice": source})

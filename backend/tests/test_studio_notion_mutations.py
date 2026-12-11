@@ -9,7 +9,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from test_platform import ORIGIN, PASSWORD, account, env, headers  # noqa: F401
 from test_studio_notion_fixture import QUERY, grant, permissions, policy, post
-
 from voz import studio_notion_mutations as mutations
 from voz.config import settings
 from voz.db import Operation
@@ -206,3 +205,83 @@ def test_support_block_preview_cancelled_from_new_owner_session(pilot):
         assert finish(owner, plan).status_code == 409
         assert request(owner, "/copy/view", {"ticket": ticket}).json() == prior
         assert not upstream.calls
+
+
+@pytest.mark.parametrize("decision", ["confirm", "cancel", "revoke"])
+def test_voice_notion_reviews_exact_parent_then_checks_receipt(pilot, env, monkeypatch, decision):
+    import asyncio
+    import json
+
+    from voz import preview, workspaces
+    from voz import voice_notion_fixture as voice
+
+    actor, outsider, _, ticket = pilot
+    wid = actor.get("/api/v1/state").json()["workspaceId"]
+    copy = request(actor, "/copy/view", {"ticket": ticket}).json()
+    monkeypatch.setattr(voice, "SessionLocal", env)
+    monkeypatch.setattr(preview, "SessionLocal", env)
+
+    async def accept_voice(_):
+        return None
+
+    async def agent(route, method, config):
+        assert (route, method) == ("convai/agents/create", "POST")
+        assert voice.TOOL in [tool["name"] for tool in config["conversation_config"]["agent"]["prompt"]["tools"]]
+        return {"agent_id": "notion-fixture-agent"}
+
+    monkeypatch.setattr(workspaces, "validate_voice", accept_voice)
+    monkeypatch.setattr(workspaces, "eleven", agent)
+    monkeypatch.setitem(app.dependency_overrides, workspaces.simulated_providers, lambda: True)
+    path = "/api/v1/agent/preview"
+    admission = actor.post(path, headers=headers(actor), json={
+        "voiceId": "voice-approved", "previewNotion": {"ticket": ticket, "revision": copy["revision"]},
+    })
+    assert admission.status_code == 200, admission.text
+    admitted = admission.json()
+    sid = admitted["sessionId"]
+    with env() as db:
+        assert preview.claim(db, sid, wid, admitted["ticket"])
+
+    replies = []
+    payload = {"title": "Subpágina sintética", "content": "<script>contenido literal</script>"}
+
+    class Provider:
+        async def __aiter__(self):
+            for params in ({**payload, "parent": "other"}, payload, {**payload, "title": "Duplicada"}):
+                yield json.dumps({"type": "client_tool_call", "client_tool_call": {
+                    "tool_name": voice.TOOL, "tool_call_id": str(uuid4()), "parameters": params,
+                }})
+
+        async def send(self, raw):
+            replies.append(json.loads(raw))
+
+    with respx.mock(assert_all_called=False) as network:
+        unexpected = network.route().respond(500)
+        asyncio.run(preview.from_provider(None, Provider(), sid))
+        assert [result["is_error"] for result in replies] == [True, False, True]
+        assert all(ticket not in result["result"] for result in replies)
+        endpoint = f"{path}/{sid}/notion-review"
+        assert outsider.get(endpoint).status_code == 404
+        review = actor.get(endpoint).json()
+        assert review["parent"]["id"] == copy["page"] == "sur"
+        assert review["after"] == payload
+        assert request(actor, "/copy/view", {"ticket": ticket}).json()["createdChildIds"] == []
+        operation = review["operationId"]
+        assert request(actor, f"/{operation}/confirm", {"confirm": False, "digest": review["digest"]}).status_code == 409
+        assert finish(outsider, review).status_code == 404
+        if decision == "revoke":
+            policy(monkeypatch, grant(actor, {"sur": permissions()}))
+            assert finish(actor, review).status_code == 409
+            assert actor.get(endpoint).json()["status"] == "revoked"
+        elif decision == "cancel":
+            assert request(actor, f"/{operation}/cancel", {}).json()["status"] == "cancelled"
+            assert finish(actor, review).status_code == 409
+            assert actor.get(endpoint).json()["status"] == "cancelled"
+            assert request(actor, "/copy/view", {"ticket": ticket}).json()["createdChildIds"] == []
+        else:
+            receipt = finish(actor, review).json()
+            assert receipt["status"] == "confirmed"
+            assert finish(actor, review).status_code == 409
+            assert actor.get(endpoint).json() == receipt
+            assert request(actor, "/copy/view", {"ticket": ticket}).json()["createdChildIds"] == [operation]
+        assert not unexpected.called

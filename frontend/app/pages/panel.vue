@@ -30,7 +30,7 @@ type Billing = {
 };
 type State = {
   obAuth: boolean; user: { name: string; email: string; googleLinked: boolean; emailVerified: boolean };
-  canPublish?:boolean; calendarFixture?:boolean; driveFixture?:boolean; notionFixture?:boolean; zendeskFixture?:boolean; voiceZendeskFixture?:boolean; voiceCalendarMoveFixture?:boolean; woocommerceFixture?:boolean; shopifyFixture?:boolean; hubspotFixture?:boolean; gmailDraftFixture?:boolean; slackDraftFixture?:boolean; deliveryRehearsalFixtures?:('gmail'|'slack')[]; workspaceLab?:boolean; b2bLab?:boolean; retailLab?:boolean; crmLab?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
+  canPublish?:boolean; calendarFixture?:boolean; driveFixture?:boolean; notionFixture?:boolean; zendeskFixture?:boolean; voiceZendeskFixture?:boolean; voiceNotionFixture?:boolean; voiceCalendarMoveFixture?:boolean; woocommerceFixture?:boolean; shopifyFixture?:boolean; hubspotFixture?:boolean; gmailDraftFixture?:boolean; slackDraftFixture?:boolean; deliveryRehearsalFixtures?:('gmail'|'slack')[]; workspaceLab?:boolean; b2bLab?:boolean; retailLab?:boolean; crmLab?:boolean; studioSimulation?:boolean; platformReady?:boolean; studioModels?:string[]; draftVersion?:number; googleLoginReady: boolean; profile: Profile; workspaceId: string; agentReady: boolean; knowledgeReady: boolean;
   telephonyActive: boolean; activated: boolean; balancePenCents: number; rates: Rates;
   previewBudget?: { available: boolean; maxSeconds: number; reason?:string };
   promotion?: { status: string; remainingCents: number; remainingSeconds: number; expires: number } | null;
@@ -739,7 +739,7 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
             <button v-else-if="draftStatus==='No se pudo guardar el borrador'" class="button outline small" @click="run('save',saveDraft)">{{ t('Reintentar guardado') }}</button>
           </fieldset>
           </div>
-          <AgentPreview :key="state.workspaceId" :zendesk-fixture="state.voiceZendeskFixture" :calendar-move-fixture="state.voiceCalendarMoveFixture" :simulation="state.studioSimulation" :profile="profile" :version="revision" :flush="saveDraft" @history="tab='actividad'"
+          <AgentPreview :key="state.workspaceId" :notion-fixture="state.voiceNotionFixture" :zendesk-fixture="state.voiceZendeskFixture" :calendar-move-fixture="state.voiceCalendarMoveFixture" :simulation="state.studioSimulation" :profile="profile" :version="revision" :flush="saveDraft" @history="tab='actividad'"
             :calendar-available="!!profile.calendarRead && state.connections.some(c=>!c.tokenExpired && c.canPreview)"
             :confirmed-balance="Number.isFinite(state.balancePenCents) ? soles(state.balancePenCents) : undefined"
             @balance-check="refreshPreviewBalance" :budget-reason="state.previewBudget?.reason" :budget-available="state.previewBudget?.available" :max-seconds="state.previewBudget?.maxSeconds"

@@ -10,8 +10,10 @@ type Review = {
 };
 type Receipt = {operationId: string; status: 'confirmed' | 'cancelled' | 'pending' | 'expired' | 'revoked' | 'stale'};
 
-const props = defineProps<{ticket?: string; revision?: string; permission?: Permission; disabled: boolean}>();
+const props = defineProps<{ticket?: string; revision?: string; permission?: Permission; disabled: boolean; voice?:boolean; voiceSession?:string}>();
 const emit = defineEmits<{busy: [value: boolean]; applied: []; invalidate: []}>();
+const heading = useId();
+const reviewHeading = useId();
 const {t} = useStudioPreferences();
 const path = 'studio/fixtures/notion/mutations';
 const names = {'create-child': 'Crear subpágina ficticia', 'update-title': 'Editar título ficticio', 'update-block': 'Editar bloque ficticio'} as const;
@@ -27,7 +29,7 @@ const warning = ref('');
 const waiting = ref(false);
 const reviewTitle = ref<HTMLElement>();
 const resultTitle = ref<HTMLElement>();
-const formVisible = computed(() => Boolean(props.permission && props.ticket && props.revision));
+const formVisible = computed(() => Boolean(!props.voice && props.permission && props.ticket && props.revision));
 const isResolving = computed(() => Boolean(operation.value && phase.value === 'uncertain'));
 const canPrepare = computed(() => Boolean(action.value && value.value.trim()
   && (action.value !== 'update-block' || block.value)
@@ -72,6 +74,37 @@ async function prepare() {
   await nextTick();
   if (review.value) reviewTitle.value?.focus();
   else resultTitle.value?.focus();
+}
+
+watch(() => props.voiceSession, () => {
+  review.value = undefined;
+  operation.value = undefined;
+  confirmedId.value = undefined;
+  phase.value = undefined;
+  warning.value = '';
+});
+
+async function loadVoiceReview() {
+  const session = props.voiceSession;
+  if (!session || waiting.value || operation.value) return;
+  setWaiting(true);
+  warning.value = '';
+  try {
+    const result = await api<Review | Receipt>(`agent/preview/${encodeURIComponent(session)}/notion-review`,
+      {signal: AbortSignal.timeout(8000)});
+    if (session !== props.voiceSession) return;
+    if ('after' in result) review.value = result;
+    else {
+      operation.value = result.operationId;
+      showReceipt(result);
+    }
+  } catch {
+    if (session === props.voiceSession) warning.value = 'No se pudo verificar la revisión ficticia.';
+  } finally {
+    setWaiting(false);
+  }
+  await nextTick();
+  (reviewTitle.value ?? resultTitle.value)?.focus();
 }
 
 function showReceipt(receipt: Receipt) {
@@ -139,8 +172,10 @@ const messages = {
 </script>
 
 <template>
-  <section v-if="formVisible || phase || warning" class="notion-write" aria-labelledby="notion-write-title">
-    <h4 id="notion-write-title">{{ t('Cambios en la copia de laboratorio') }}</h4>
+  <section v-if="formVisible || voiceSession || phase || warning" class="notion-write" :aria-labelledby="heading">
+    <h4 :id="heading">{{ t('Cambios en la copia de laboratorio') }}</h4>
+    <button v-if="voiceSession && !review && !phase" type="button" class="button outline small"
+      :disabled="waiting || disabled" @click="loadVoiceReview">{{ t('Consultar revisión o recibo') }}</button>
     <form v-if="formVisible && !review && !isResolving" @submit.prevent="prepare">
       <label class="field"><span>{{ t('Acción de Notion autorizada') }}</span>
         <select v-model="action" :disabled="disabled || waiting">
@@ -166,8 +201,8 @@ const messages = {
       <button class="button outline small" :disabled="disabled || waiting || !canPrepare">{{ t('Revisar cambio ficticio') }}</button>
     </form>
 
-    <section v-if="review" aria-labelledby="notion-write-review-title" class="notion-review">
-      <h5 id="notion-write-review-title" ref="reviewTitle" tabindex="-1">{{ t('Revisión del cambio ficticio') }}</h5>
+    <section v-if="review" :aria-labelledby="reviewHeading" class="notion-review">
+      <h5 :id="reviewHeading" ref="reviewTitle" tabindex="-1">{{ t('Revisión del cambio ficticio') }}</h5>
       <dl>
         <dt>{{ t('Destino exacto') }}</dt>
         <dd>{{ review.parent.title }} · {{ review.parent.context }} · {{ review.parent.id }}</dd>

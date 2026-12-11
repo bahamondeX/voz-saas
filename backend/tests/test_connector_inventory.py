@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 from platform_postgres import disposable_url
-
 from voz import connector_coverage, connector_inventory
 from voz.actions import Action
 
@@ -38,7 +37,7 @@ def test_normalized_coverage_excludes_lifecycle_and_catalog_claims():
     assert len(keyed) == len(rows)
     assert ("notion", "configuration", "create-child") not in keyed
     state, evidence, _ = keyed["notion", "voice", "create-child"]
-    assert state == "missing" and set(evidence) == {"reject-contract"}
+    assert state == "fixture" and {"postgres", "synthetic-voice"} <= set(evidence)
     state, evidence, sources = keyed["google-drive", "composer", "rename-file"]
     assert state == "fixture" and "contract" in evidence and len(sources) == 4
     assert not any({"staging", "real"} & row[4].keys() for row in rows)

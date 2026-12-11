@@ -3,7 +3,7 @@
 import json
 import time
 from typing import Literal
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
@@ -118,7 +118,15 @@ def review_row(db, binding, operation, *, lock=False):
 
 @router.post("/review", status_code=201)
 def review(body: Review, user=Depends(current_user), db: Session = Depends(get_db)):
-    grants, binding = scope(db, user)
+    return prepare_review(db, user, body)
+
+
+def voice_operation(session_id):
+    return uuid5(NAMESPACE_URL, f"voz:preview:notion:{session_id}")
+
+
+def prepare_review(db, user, body, *, voice_session=None):
+    grants, binding = scope(db, user, lock=voice_session is not None)
     key, page, grant, (_, copy) = selection(db, grants, binding, body.ticket)
     if body.revision is None and copy["revision"] != page.revision:
         raise HTTPException(409, STALE)
@@ -126,10 +134,14 @@ def review(body: Review, user=Depends(current_user), db: Session = Depends(get_d
         raise HTTPException(409, STALE)
     payload = body.model_dump(exclude={"ticket", "revision"})
     before, after = checked_diff(payload, page, grant, copy)
-    operation = uuid4()
+    operation = voice_operation(voice_session) if voice_session else uuid4()
+    if voice_session and (body.action != "create-child" or db.get(Operation, f"notion-review:{operation}")):
+        raise HTTPException(409, "La prueba ya tiene una revisión o no admite esa acción.")
     expires = int(time.time()) + REVIEW_SECONDS
     plan = {**binding, "operation": str(operation), "page": key, "revision": copy["revision"],
             "payload": payload, "before": before, "after": after, "expiresAt": expires}
+    if voice_session:
+        plan["voiceSession"] = voice_session
     fingerprint = digest(json.dumps(plan, sort_keys=True))
     db.add(Operation(id=f"notion-review:{operation}", workspace_id=binding["workspace"], kind=REVIEW_KIND,
                      status="pending", expires=expires, data=seal({**plan, "ticket": body.ticket,
@@ -170,6 +182,9 @@ def confirm(operation: UUID, body: Confirm, user=Depends(current_user), db: Sess
     if not body.confirm or row.status != "pending" or row.expires <= time.time() or plan["digest"] != body.digest:
         raise HTTPException(409, "La revisión venció, cambió o ya fue procesada. Consulta su estado.")
     try:
+        if plan.get("voiceSession"):
+            from .preview import check_review_session
+            check_review_session(db, plan["voiceSession"], user, binding["workspace"], "notion")
         if binding["grant"] != plan["grant"]:
             raise HTTPException(403, "El permiso cambió. Abre la página de nuevo.")
         key, page, grant, (copy_row, copy) = selection(db, grants, binding, plan["ticket"])

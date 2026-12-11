@@ -6,6 +6,9 @@ type Result = Page & {ticket: string};
 type Results = {results: Result[]; cursor: string | null};
 type Reading = {page: Page; revision: string; canDraftChild: boolean; blockPage: number; cursor: string | null; write?: {createChild: boolean; editTitle: boolean; editBlocks: string[]}; fragments: {blockId: string; text: string}[]};
 
+const props = defineProps<{voice?:boolean; voiceSession?:string; selectionLocked?:boolean}>();
+const emit = defineEmits<{selection:[value:{ticket:string;revision:string}|undefined]}>();
+const heading = useId();
 const {t} = useStudioPreferences();
 const path = 'studio/fixtures/notion';
 const query = ref('');
@@ -21,7 +24,11 @@ const proposalTitle = ref<HTMLElement>();
 watch([draftTitle, draftContent], () => { proposal.value = undefined; });
 const busy = ref(false);
 const writeBusy = ref(false);
-const pageBusy = computed(() => busy.value || writeBusy.value);
+const pageBusy = computed(() => busy.value || writeBusy.value || props.selectionLocked);
+watchEffect(() => {
+  if (props.voice) emit('selection', chosen.value && reading.value?.write?.createChild
+    ? {ticket:chosen.value.ticket, revision:reading.value.revision} : undefined);
+});
 const error = ref('');
 const errorMessage = ref<HTMLElement>();
 const retry = shallowRef<() => Promise<void>>();
@@ -114,8 +121,8 @@ function proposeChild() {
 </script>
 
 <template>
-  <section class="notion-fixture" aria-labelledby="notion-fixture-heading">
-    <h3 id="notion-fixture-heading">{{ t('Páginas Notion de laboratorio') }}</h3>
+  <section class="notion-fixture" :aria-labelledby="heading">
+    <h3 :id="heading">{{ t('Páginas Notion de laboratorio') }}</h3>
     <p class="micro">{{ t('Busca por título entre las páginas ficticias autorizadas para este espacio.') }}</p>
     <form @submit.prevent="search()">
       <label class="field"><span>{{ t('Título de la página Notion') }}</span>
@@ -159,7 +166,7 @@ function proposeChild() {
       <p v-if="!reading.fragments.length">{{ t('Esta página no tiene bloques de texto autorizados.') }}</p>
       <button v-if="reading.cursor" class="button outline small" type="button" :disabled="pageBusy"
         @click="openPage(reading.cursor!)">{{ t('Siguiente página de bloques') }}</button>
-      <form v-if="reading.canDraftChild && !reading.write?.createChild" @submit.prevent="proposeChild">
+      <form v-if="!voice && reading.canDraftChild && !reading.write?.createChild" @submit.prevent="proposeChild">
         <label class="field"><span>{{ t('Título de la subpágina propuesta') }}</span>
           <input v-model="draftTitle" :disabled="pageBusy" maxlength="80" required/>
         </label>
@@ -198,7 +205,8 @@ function proposeChild() {
           @click="listChildren(children.cursor!)">{{ t('Ver más subpáginas') }}</button>
       </div>
     </div>
-    <StudioNotionWrite :ticket="chosen?.ticket" :revision="reading?.revision" :permission="reading?.write"
+    <StudioNotionWrite v-if="voice" voice :voice-session="voiceSession" :disabled="busy" @busy="writeBusy = $event"/>
+    <StudioNotionWrite v-else :ticket="chosen?.ticket" :revision="reading?.revision" :permission="reading?.write"
       :disabled="busy" @busy="writeBusy = $event" @applied="openPage(undefined, false)" @invalidate="clearReading"/>
   </section>
 </template>

@@ -634,3 +634,153 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
         if thread.is_alive():
             thread.join(8)
         app.router.routes.pop()
+
+
+def test_voice_connector_reviews_browser(env, monkeypatch):
+    """One local conversation reviews Calendar, Notion and Zendesk without egress."""
+    from test_platform import headers
+    from test_studio_notion_fixture import grant, permissions, policy
+    from voz import studio_calendar_fixture as calendar
+    from voz import voice_calendar_fixture, voice_notion_fixture
+
+    assert env.kw["bind"].dialect.name == "postgresql"
+    client = account()
+    state = client.get("/api/v1/state").json()
+    wid = state["workspaceId"]
+    monkeypatch.setattr(settings(), "studio_calendar_fixture", True)
+    monkeypatch.setattr(settings(), "studio_notion_fixture", True)
+    monkeypatch.setattr(settings(), "studio_notion_fixture_write", True)
+    monkeypatch.setattr(settings(), "studio_zendesk_fixture", True)
+    monkeypatch.setattr(settings(), "studio_zendesk_fixture_note", True)
+    monkeypatch.setattr(settings(), "studio_calendar_fixture_grants", json.dumps({
+        wid: {calendar.RESOURCE: {"revision": "voice-test", "availability": True, "create": True,
+                                 "reschedule": True, "fields": sorted(calendar.WRITE_FIELDS)}},
+    }))
+    monkeypatch.setattr(settings(), "studio_zendesk_fixture_grants", json.dumps({
+        wid: {"account": "taller", "revision": "voice-test", "role": "agent", "read": [1101], "note": [1101]},
+    }))
+    policy(monkeypatch, grant(client, {"sur": permissions(createChild=True)}))
+    slots = client.get(calendar.PREFIX + "/availability").json()["slots"]
+    booking = client.post(calendar.PREFIX + "/proposals", headers=headers(client), json={
+        "resource": calendar.RESOURCE, "start": slots[0], "timezone": "UTC", "summary": "Cita sintética", "baseVersion": 0,
+    }).json()
+    assert client.post(calendar.PREFIX + f"/proposals/{booking['id']}/confirm",
+                       headers=headers(client), json={"digest": booking["digest"]}).is_success
+    profile = {**state["profile"], "voiceId": "voice-approved"}
+    with respx.mock(assert_all_called=False) as setup:
+        setup.get("https://api.elevenlabs.io/v1/voices/voice-approved").respond(
+            200, json={"voice_id": "voice-approved", "name": "Voz sintética"},
+        )
+        assert client.put("/api/v1/profile", headers=headers(client), json=profile).is_success
+    monkeypatch.setattr(settings(), "app_url", ORIGIN)
+    for module in (preview, voice_calendar_fixture, voice_notion_fixture):
+        monkeypatch.setattr(module, "SessionLocal", env)
+    monkeypatch.setitem(app.dependency_overrides, simulated_providers, lambda: True)
+
+    sent = []
+
+    class Connectors(SpeechFixture):
+        async def send(self, raw):
+            await super().send(raw)
+            if json.loads(raw).get("type") == "client_tool_result":
+                sent.append(json.loads(raw))
+
+        async def __aiter__(self):
+            await self.ready.wait()
+            yield json.dumps({"type": "conversation_initiation_metadata", "conversation_initiation_metadata_event": {
+                "conversation_id": "connectors_" + uuid4().hex,
+                "user_input_audio_format": "pcm_16000", "agent_output_audio_format": "pcm_16000",
+            }})
+            await asyncio.sleep(0.25)
+            for tool, params in (
+                (voice_calendar_fixture.TOOL, {"start": slots[1], "timezone": "UTC"}),
+                (voice_notion_fixture.TOOL, {"title": "Subpágina sintética", "content": "Contenido sintético de Notion"}),
+                (preview.ZENDESK_NOTE, {"text": "Nota sintética Zendesk"}),
+            ):
+                yield json.dumps({"type": "client_tool_call", "client_tool_call": {
+                    "tool_call_id": tool, "tool_name": tool, "parameters": params,
+                }})
+            await asyncio.Future()
+
+    monkeypatch.setattr(preview, "connect", lambda *_a, **_kw: Connectors())
+    app.mount("/", StaticFiles(directory=ROOT / "frontend/.output/public", html=True))
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=3089, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    voice = {"voice_id": "voice-approved", "name": "Voz sintética", "labels": {"language": "es"}}
+    try:
+        with respx.mock(assert_all_called=False) as mock, sync_playwright() as pw:
+            mock.get(url__startswith="https://api.elevenlabs.io/v2/voices").respond(200, json={"voices": [voice]})
+            mock.get("https://api.elevenlabs.io/v1/voices/voice-approved").respond(200, json=voice)
+            create = mock.post("https://api.elevenlabs.io/v1/convai/agents/create").respond(200, json={"agent_id": "fixture"})
+            signed = mock.get(url__startswith="https://api.elevenlabs.io/v1/convai/conversation/get_signed_url").respond(
+                200, json={"signed_url": "wss://api.elevenlabs.io/v1/convai/conversation?agent_id=fixture"},
+            )
+            thread.start()
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(0.05)
+            assert server.started
+            with pw.chromium.launch(executable_path=os.getenv("VOZ_BROWSER_EXECUTABLE"),
+                                    args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]) as browser:
+                context = browser.new_context(permissions=["microphone"], viewport={"width": 1280, "height": 900})
+                context.route("**/*", lambda route: route.continue_()
+                              if route.request.url.startswith(ORIGIN + "/") else route.abort())
+                context.add_cookies([{"name": c.name, "value": c.value, "url": ORIGIN}
+                                     for c in client.cookies.jar])
+                page = context.new_page()
+                page.set_default_timeout(12000)
+                page.goto(ORIGIN + "/panel/", wait_until="networkidle")
+                button = page.get_by_role
+                button("button", name="Probar mi agente").click()
+                calendar_panel = page.get_by_role("region", name="Reprogramar cita de laboratorio")
+                notion_panel = page.get_by_role("region", name="Páginas Notion de laboratorio").filter(
+                    has=page.get_by_role("heading", name="Páginas Notion de laboratorio"),
+                ).filter(visible=True)
+                desk_panel = page.get_by_role("region", name="Tickets Zendesk de laboratorio").filter(visible=True)
+                calendar_panel.get_by_role("button", name="Buscar citas autorizadas").click()
+                select_event = calendar_panel.get_by_label("Cita exacta")
+                expect(select_event.locator("option")).to_have_count(2)
+                select_event.select_option(index=1)
+                notion_panel.get_by_label("Título de la página Notion").fill("guía del taller")
+                notion_panel.get_by_role("button", name="Buscar páginas autorizadas").click()
+                notion_panel.get_by_role("button", name=re.compile("Elegir página de .*Sur", re.IGNORECASE)).click()
+                notion_panel.get_by_role("button", name="Abrir página elegida").click()
+                expect(notion_panel.get_by_text("Bloques de la página elegida", exact=False)).to_be_visible()
+                desk_panel.get_by_label("Referencia o asunto del ticket").fill("mantenimiento")
+                desk_panel.get_by_role("button", name="Buscar tickets autorizados").click()
+                desk_panel.get_by_role("button", name="Elegir ticket LAB-TALLER-1").click()
+                with page.expect_response(lambda res: urlsplit(res.url).path == "/api/v1/agent/preview") as attempt:
+                    button("button", name="Iniciar prueba web").click()
+                response = attempt.value
+                assert response.ok, (response.status, response.json().get("detail"))
+                for _ in range(80):
+                    if len(sent) == 3:
+                        break
+                    time.sleep(0.05)
+                with env() as db:
+                    statuses = db.scalars(select(PreviewSession.status)).all()
+                assert len(sent) == 3, (create.called, signed.called, statuses,
+                                       [(result["tool_call_id"], result["is_error"]) for result in sent])
+                expect(page.get_by_text("Notion · subpágina pendiente de revisión.", exact=False)).to_be_visible()
+                expect(page.get_by_text("Zendesk · nota interna pendiente de revisión.", exact=False)).to_be_visible()
+                expect(page.get_by_text("Calendar · reprogramación pendiente de revisión.", exact=False)).to_be_visible()
+                assert len(sent) == 3 and all(not result["is_error"] for result in sent)
+                assert create.called
+                calendar_panel.get_by_role("button", name="Consultar revisión o recibo").click()
+                expect(calendar_panel.get_by_text("Sin cambios de asistentes ni notificaciones.")).to_be_visible()
+                calendar_panel.get_by_role("button", name="Confirmar reprogramación ficticia").click()
+                expect(calendar_panel.get_by_role("status")).to_contain_text("done")
+                notion_panel.get_by_role("button", name="Consultar revisión o recibo").click()
+                expect(notion_panel.get_by_text("Contenido sintético de Notion")).to_be_visible()
+                notion_panel.get_by_role("button", name="Confirmar cambio ficticio").click()
+                expect(notion_panel.get_by_text("Cambio ficticio confirmado")).to_be_visible()
+                desk_panel.get_by_role("button", name="Revisar nota interna").click()
+                expect(desk_panel.get_by_text("Nota sintética Zendesk")).to_be_visible()
+                desk_panel.get_by_role("button", name="Confirmar nota ficticia").click()
+                expect(desk_panel.get_by_text("Nota interna ficticia confirmada")).to_be_visible()
+    finally:
+        server.should_exit = True
+        if thread.is_alive():
+            thread.join(8)
+        app.router.routes.pop()

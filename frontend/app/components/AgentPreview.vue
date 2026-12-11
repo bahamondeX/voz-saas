@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { receiptView, type PreviewReceipt } from '~/utils/previewReceipt';
 type Draft = {business:string;assistant:string;segment:string;greeting:string;services:string;instructions:string;voiceId:string;timezone:string;language:string;hours:string;fallback:string};
-const props=defineProps<{simulation?:boolean;zendeskFixture?:boolean;calendarMoveFixture?:boolean;profile:Draft;version:number;flush:()=>Promise<void>;calendarAvailable?:boolean;budgetReason?:string;budgetAvailable?:boolean;maxSeconds?:number;confirmedBalance?:string}>();
+const props=defineProps<{simulation?:boolean;zendeskFixture?:boolean;calendarMoveFixture?:boolean;notionFixture?:boolean;profile:Draft;version:number;flush:()=>Promise<void>;calendarAvailable?:boolean;budgetReason?:string;budgetAvailable?:boolean;maxSeconds?:number;confirmedBalance?:string}>();
 const keepTranscript=ref(false), muted=ref(false), processing=ref(false), partial=ref(''), interruption=ref('');
 const micId=ref(''),devices=ref<MediaDeviceInfo[]>([]), inputLevel=ref(0),outputLevel=ref(0);
 type ToolEvent = {kind:string;summary:string;ms:number|null};
@@ -9,6 +9,8 @@ const toolEvents=ref<ToolEvent[]>([]);
 const connectingPhase=ref('');
 const calendarMoveSelection=ref<{eventId:string;revision:string}>();
 const calendarMoveSession=ref<string>();
+const notionSelection=ref<{ticket:string;revision:string}>();
+const notionSession=ref<string>();
 const zendeskSelection=ref<{ticket:string;revision:string}>();
 const zendeskSession=ref<string>();
 const toolRunning=computed(()=>toolEvents.value.at(-1)?.kind==='tool.started');
@@ -98,6 +100,7 @@ async function start(){
   stopReceiptPoll();
   zendeskSession.value=undefined;
   calendarMoveSession.value=undefined;
+  notionSession.value=undefined;
   receiptId.value=undefined;
   receipt.value=undefined;
   const current=++generation;
@@ -108,7 +111,7 @@ async function start(){
     await releasing;
     await props.flush();
     if(current!==generation)return;
-    const snapshot={...props.profile,studioAgent:studioAgent.value || undefined,baseVersion:props.version,previewCalendar:!!props.calendarAvailable,keepTranscript:keepTranscript.value,previewCalendarMove:props.simulation && props.calendarMoveFixture ? calendarMoveSelection.value : undefined,previewZendesk:props.simulation && props.zendeskFixture ? zendeskSelection.value : undefined};
+    const snapshot={...props.profile,studioAgent:studioAgent.value || undefined,baseVersion:props.version,previewCalendar:!!props.calendarAvailable,keepTranscript:keepTranscript.value,previewNotion:props.simulation && props.notionFixture ? notionSelection.value : undefined,previewCalendarMove:props.simulation && props.calendarMoveFixture ? calendarMoveSelection.value : undefined,previewZendesk:props.simulation && props.zendeskFixture ? zendeskSelection.value : undefined};
     const mic=await navigator.mediaDevices.getUserMedia({audio:micId.value?{deviceId:{exact:micId.value}}:true});
     mic.getTracks().forEach(track=>track.stop());
     if(current!==generation)return;
@@ -151,11 +154,13 @@ async function start(){
     pendingAdmission=undefined;session=created;status.value='connected';connected.value=true;
     const sessionId=data.sessionId;
     activeReceiptId=sessionId;
+    if(snapshot.previewNotion)notionSession.value=sessionId;
     if(snapshot.previewCalendarMove)calendarMoveSession.value=sessionId;
     if(snapshot.previewZendesk)zendeskSession.value=sessionId;
     let polling=false;
     timer=setInterval(()=>{inputLevel.value=created.getInputVolume();outputLevel.value=created.getOutputVolume();
-      if((snapshot.previewCalendar || data.hasDeskTools) && !polling && seconds.value%2===0){
+      if((snapshot.previewCalendar || snapshot.previewCalendarMove || snapshot.previewNotion
+          || snapshot.previewZendesk || data.hasDeskTools) && !polling && seconds.value%2===0){
         polling=true;
         void api<{sessions:{id:string;events:{kind:string;summary:string;ms:number|null}[]}[]}>('studio/history').then(data=>{
           if(current===generation)toolEvents.value=data.sessions.find(s=>s.id===sessionId)?.events.filter(e=>e.kind.startsWith('tool.')) || [];
@@ -184,6 +189,8 @@ const { t } = useStudioPreferences();
     </label>
     <StudioVoiceCalendarMove v-if="simulation && calendarMoveFixture" :session="calendarMoveSession"
       :locked="status!=='idle'" @selection="calendarMoveSelection=$event"/>
+    <StudioNotionFixture v-if="simulation && notionFixture" voice :voice-session="notionSession"
+      :selection-locked="status!=='idle'" @selection="notionSelection=$event"/>
     <StudioCrmNoteFixture v-if="simulation && zendeskFixture" provider="zendesk" voice
       :voice-session="zendeskSession" :selection-locked="status!=='idle'"
       @selection="zendeskSelection=$event"/>

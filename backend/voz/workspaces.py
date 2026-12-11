@@ -126,6 +126,7 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         studio_gmail_draft_fixture,
         studio_slack_draft_fixture,
         voice_calendar_fixture,
+        voice_notion_fixture,
     )
 
     w = workspace_for(db, user)
@@ -180,6 +181,7 @@ def state(user=Depends(current_user), db: DB = Depends(get_db), request: Request
         "woocommerceFixture": studio_crm_note_fixture.enabled(db, "woocommerce"),
         "shopifyFixture": studio_crm_note_fixture.enabled(db, "shopify"),
         "zendeskFixture": studio_crm_note_fixture.enabled(db, "zendesk"),
+        "voiceNotionFixture": simulation and voice_notion_fixture.mutations.enabled(db),
         "voiceCalendarMoveFixture": simulation and voice_calendar_fixture.available(db),
         "voiceZendeskFixture": (simulation and settings().studio_zendesk_fixture_note
                                 and studio_crm_note_fixture.enabled(db, "zendesk")),
@@ -424,6 +426,7 @@ class PreviewDraft(Profile):
     studioAgent: str | None = Field(default=None, min_length=1, max_length=64)
     previewCalendar: bool = False
     previewCalendarMove: preview.CalendarMoveSelection | None = None
+    previewNotion: preview.NotionSelection | None = None
     previewZendesk: preview.ZendeskSelection | None = None
     keepTranscript: bool = False
     baseVersion: int | None = None
@@ -433,7 +436,7 @@ class PreviewDraft(Profile):
 async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB = Depends(get_db),
                         simulation: bool = Depends(simulated_providers)):
     """Prepare a private conversation without updating the published agent."""
-    from . import voice_calendar_fixture
+    from . import voice_calendar_fixture, voice_notion_fixture
     if (settings().studio_workspace_lab or settings().acceptance_environment) and not simulation:
         raise HTTPException(409, "Voz real bloqueada en el laboratorio hasta verificar coste cero.")
     w = workspace_for(db, user)
@@ -489,6 +492,11 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
                 raise HTTPException(404, "Prueba no disponible.")
             voice_calendar_fixture.selected_event(db, w.id, user.id, body.previewCalendarMove)
             plan.calendar_move, plan.calendar_move_actor = body.previewCalendarMove, user.id
+        if body.previewNotion:
+            if not simulation:
+                raise HTTPException(404, "Prueba no disponible.")
+            voice_notion_fixture.validate_selection(db, user, body.previewNotion)
+            plan.notion_selection, plan.notion_actor = body.previewNotion, user.id
         if body.previewZendesk:
             if not simulation:
                 raise HTTPException(404, "Prueba no disponible.")
@@ -507,6 +515,7 @@ async def preview_agent(body: PreviewDraft, user=Depends(current_user), db: DB =
         preview.attach_calendar(config, plan)
         preview.attach_zendesk(config, plan)
         voice_calendar_fixture.attach(config, plan)
+        voice_notion_fixture.attach(config, plan)
         config["name"] = "VOZ Preview " + w.id
         config["conversation_config"]["conversation"].update(max_duration_seconds=duration, client_events=[
             "conversation_initiation_metadata", "audio", "ping", "interruption", "user_transcript",

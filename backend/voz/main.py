@@ -41,6 +41,7 @@ from . import (
     studio_notion_mutations,
     studio_slack_draft_fixture,
     voice_calendar_fixture,
+    voice_notion_fixture,
     welcome_phone,
     workspaces,
 )
@@ -87,6 +88,7 @@ app.include_router(workspaces.router)
 app.include_router(studio.router)
 app.include_router(studio_calendar_fixture.router)
 app.include_router(voice_calendar_fixture.router)
+app.include_router(voice_notion_fixture.router)
 app.include_router(studio_drive_fixture.router)
 app.include_router(studio_file_write_fixture.router)
 app.include_router(studio_notion_fixture.router)
