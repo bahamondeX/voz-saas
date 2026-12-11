@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { receiptView, type PreviewReceipt } from '~/utils/previewReceipt';
 type Draft = {business:string;assistant:string;segment:string;greeting:string;services:string;instructions:string;voiceId:string;timezone:string;language:string;hours:string;fallback:string};
-const props=defineProps<{simulation?:boolean;profile:Draft;version:number;flush:()=>Promise<void>;calendarAvailable?:boolean;budgetReason?:string;budgetAvailable?:boolean;maxSeconds?:number}>();
+const props=defineProps<{simulation?:boolean;profile:Draft;version:number;flush:()=>Promise<void>;calendarAvailable?:boolean;budgetReason?:string;budgetAvailable?:boolean;maxSeconds?:number;confirmedBalance?:string}>();
 const keepTranscript=ref(false), muted=ref(false), processing=ref(false), partial=ref(''), interruption=ref('');
 const micId=ref(''),devices=ref<MediaDeviceInfo[]>([]), inputLevel=ref(0),outputLevel=ref(0);
 type ToolEvent = {kind:string;summary:string;ms:number|null};
@@ -20,7 +21,7 @@ onMounted(async () => {
   catch { agents.value = []; }
 });
 const audio=useRuntimeConfig().public.audioWorklets;
-const emit=defineEmits<{completed:[];history:[]}>();
+const emit=defineEmits<{completed:[];history:[];balanceCheck:[]}>();
 const status=ref<'idle'|'connecting'|'connected'>('idle'), message=ref(''), seconds=ref(0), speaking=ref(false), connected=ref(false);
 const transcript=ref<{role:string;text:string}[]>([]);
 let session: import('@elevenlabs/client').Conversation | null=null;
@@ -29,6 +30,36 @@ let generation=0;
 type Admission={sessionId:string;ticket:string;maxSeconds:number;hasDeskTools?:boolean};
 let pendingAdmission:Promise<Admission>|undefined;
 let releasing=Promise.resolve();
+let activeReceiptId:string|undefined;
+let receiptRequest:AbortController|undefined;
+let receiptTimer:ReturnType<typeof setTimeout>|undefined;
+let disposed=false;
+const receiptId=ref<string>();
+const receipt=ref<ReturnType<typeof receiptView> | {status:'unavailable'}>();
+
+function stopReceiptPoll() {
+  receiptRequest?.abort();
+  receiptRequest=undefined;
+  clearTimeout(receiptTimer);
+}
+async function readReceipt(id:string, attempt=0) {
+  stopReceiptPoll();
+  const request=new AbortController();
+  receiptRequest=request;
+  try {
+    const result=await api<{sessions:PreviewReceipt[]}>('studio/history',{signal:request.signal});
+    if(request.signal.aborted || disposed || receiptId.value!==id) return;
+    receipt.value=receiptView(result.sessions,id);
+    if(receipt.value.status!=='pending') {
+      emit('balanceCheck');
+      return;
+    }
+    if(attempt<5) receiptTimer=setTimeout(()=>void readReceipt(id,attempt+1),Math.min(16000,1000*2**attempt));
+  } catch {
+    if(!request.signal.aborted && !disposed && receiptId.value===id) receipt.value={status:'unavailable'};
+  }
+}
+
 
 function clearTimer(){if(timer)clearInterval(timer);timer=undefined;}
 async function stop(complete = false){
@@ -45,13 +76,24 @@ async function stop(complete = false){
   const wasConnected=connected.value;
   connected.value=false;finished.value=wasConnected;
   const current=session;
+  const endedId=activeReceiptId;
+  activeReceiptId=undefined;
   session=null;
   try { await current?.endSession(); } finally {
+    if (!disposed && endedId) {
+      receiptId.value=endedId;
+      receipt.value={status:'pending'};
+      emit('balanceCheck');
+      void readReceipt(endedId);
+    }
     if (complete && wasConnected) emit('completed');
   }
 }
 async function start(){
   if(status.value!=='idle')return;
+  stopReceiptPoll();
+  receiptId.value=undefined;
+  receipt.value=undefined;
   const current=++generation;
   let connectingProvider=false;
   message.value='';transcript.value=[];interruption.value='';toolEvents.value=[];connectingPhase.value='Esperando permiso de micrófono';finished.value=false;status.value='connecting';
@@ -102,6 +144,7 @@ async function start(){
     if(current!==generation){await created.endSession();return;}
     pendingAdmission=undefined;session=created;status.value='connected';connected.value=true;
     const sessionId=data.sessionId;
+    activeReceiptId=sessionId;
     let polling=false;
     timer=setInterval(()=>{inputLevel.value=created.getInputVolume();outputLevel.value=created.getOutputVolume();
       if((snapshot.previewCalendar || data.hasDeskTools) && !polling && seconds.value%2===0){
@@ -119,7 +162,7 @@ async function start(){
 }
 function toggleMute(){if(session){muted.value=!muted.value;session.setMicMuted(muted.value);}}
 function stopByChoice(){message.value=connected.value?'Prueba finalizada.':'Prueba cancelada.';void stop(true).catch(()=>{});}
-onBeforeUnmount(()=>{void stop().catch(()=>{});});
+onBeforeUnmount(()=>{disposed=true;stopReceiptPoll();void stop().catch(()=>{});});
 const { t } = useStudioPreferences();
 </script><template>
   <section class="card tip-card agent-preview" aria-labelledby="preview-title">
@@ -140,7 +183,15 @@ const { t } = useStudioPreferences();
     <template v-if="connected"><div v-if="(!muted && inputLevel>0) || outputLevel>0" class="levels"><label v-if="!muted && inputLevel>0">{{ t('Entrada') }} <meter min="0" max="1" :value="inputLevel"/></label><label v-if="outputLevel>0">{{ t('Salida') }} <meter min="0" max="1" :value="outputLevel"/></label></div>
       <button class="button outline small" :aria-pressed="muted" @click="toggleMute">{{ t(muted ? 'Activar micrófono' : 'Silenciar micrófono') }}</button></template>
     <p v-if="interruption" role="status">{{ t(interruption) }}</p><ul v-if="toolEvents.length" :aria-label="t('Eventos de herramientas')" role="log"><li v-for="(event,i) in toolEvents" :key="i"><template v-if="simulation">{{ t('Simulación') }} · </template>{{ event.kind==='tool.started' ? t('Consultando herramienta…') : event.summary }} <small v-if="event.ms!==null">{{event.ms}} ms</small></li></ul>
-    <button v-if="status==='idle'" class="button primary full" :disabled="!profile.voiceId || budgetAvailable===false" @click="start">{{ t('Iniciar prueba web') }}</button>
+    <section v-if="receipt" aria-label="Recibo de la prueba" class="micro">
+    <p role="status" v-if="receipt.status==='settled'">{{ t('Recibo confirmado') }} · {{ receipt.seconds }} s</p>
+    <p role="status" v-else-if="receipt.status==='pending'">{{ t('Uso definitivo pendiente de conciliación') }}</p>
+    <p role="status" v-else-if="receipt.status==='closed'">{{ t('Prueba cerrada sin un recibo de conversación') }}</p>
+    <p role="status" v-else>{{ t('Recibo no disponible') }}</p>
+    <p>{{ t('Último saldo confirmado') }} · {{ confirmedBalance ?? t('No disponible') }}</p>
+    <button v-if="receiptId && (receipt.status==='pending'||receipt.status==='unavailable')" type="button" class="button outline small" @click="readReceipt(receiptId)">{{ t('Actualizar recibo') }}</button>
+  </section>
+  <button v-if="status==='idle'" class="button primary full" :disabled="!profile.voiceId || budgetAvailable===false" @click="start">{{ t(simulation ? 'Iniciar prueba web' : 'Hablar con el agente') }}</button>
     <button v-else class="button outline full" @click="stopByChoice">{{ t(status==='connecting' ? 'Cancelar' : 'Terminar prueba') }}</button>
     <button v-if="finished" class="button outline small" @click="emit('history')">{{ t('Revisar historial') }}</button>
     <p v-if="partial" class="micro">{{ t('Transcripción parcial') }} · {{ partial }}</p>

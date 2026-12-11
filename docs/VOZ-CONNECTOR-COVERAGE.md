@@ -5,7 +5,7 @@ Cada fila cuenta una función del usuario por conector y superficie. Una secuenc
 | Superficie | Aplicables | Registradas | Laboratorio | Fixture | Ausentes | Contrato | PG | Navegador | Voz sintética | Staging | Real |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | composer | 29 | 0 | 0 | 27 | 2 | 5 | 27 | 26 | 0 | 0 | 0 |
-| configuration | 83 | 16 | 67 | 0 | 0 | 81 | 81 | 4 | 0 | 0 | 0 |
+| configuration | 83 | 16 | 67 | 0 | 0 | 83 | 83 | 4 | 0 | 0 | 0 |
 | voice | 24 | 21 | 0 | 0 | 3 | 21 | 21 | 0 | 19 | 0 | 0 |
 
 Funciones distintas por conector, antes de contar superficies: 128.
@@ -182,8 +182,8 @@ Asignaciones configurables: 43. Filas de anuncio o listado: 46.
 | stripe | configuration | read | lab | contract · test_retail_lab.py, postgres · test_retail_lab.py | Lab retail · read |
 | telegram | configuration | prepare · Chat de prueba del caso · Preparar la notificación de solicitud recibida y próxima revisión | lab | contract · test_crm_lab.py::test_telegram_settings_binds_local_notification_to_the_current_callback, postgres · test_crm_lab.py::test_telegram_settings_binds_local_notification_to_the_current_callback | Lab CRM · prepare |
 | telegram | configuration | read | lab | contract · test_crm_lab.py::test_telegram_settings_binds_local_notification_to_the_current_callback, postgres · test_crm_lab.py::test_telegram_settings_binds_local_notification_to_the_current_callback | Lab CRM · read |
-| whatsapp | configuration | prepare | lab |  | Lab retail · prepare |
-| whatsapp | configuration | read | lab |  | Lab retail · read |
+| whatsapp | configuration | prepare | lab | contract · test_retail_lab.py::test_fixture_walk_and_isolation, postgres · test_retail_lab.py::test_fixture_walk_and_isolation | Lab retail · prepare |
+| whatsapp | configuration | read | lab | contract · test_retail_lab.py::test_fixture_walk_and_isolation, postgres · test_retail_lab.py::test_fixture_walk_and_isolation | Lab retail · read |
 | woocommerce | composer | append-internal-note | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py, contract · Prueba de solicitud HTTP interceptada | Fixture Composer · GET /woocommerce/reviews/{operation}; Fixture Composer · POST /woocommerce/review; Fixture Composer · POST /woocommerce/reviews/{operation}/cancel; Fixture Composer · POST /woocommerce/reviews/{operation}/confirm |
 | woocommerce | composer | select-resource | fixture | postgres · Suite PG de fixtures, browser · scripts/check-studio-onboarding.py | Fixture Composer · POST /woocommerce/choose; Fixture Composer · POST /woocommerce/search |
 | woocommerce | composer-assignment | approval | assignment |  | Asignación Composer · approval |

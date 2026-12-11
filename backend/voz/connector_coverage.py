@@ -232,6 +232,9 @@ def witness(key, state):
     if key[:2] == ("shopify", "configuration") and operation in {"read", "prepare"}:
         source = "test_retail_lab.py::test_shopify_sandbox_order_read_binds_local_proposal_to_current_grant"
         found.update(contract=source, postgres=source)
+    if key[:2] == ("whatsapp", "configuration") and operation in {"read", "prepare"}:
+        source = "test_retail_lab.py::test_fixture_walk_and_isolation"
+        found.update(contract=source, postgres=source)
     if key[:2] == ("stripe", "configuration") and operation in {"read", "prepare"}:
         found.update(contract="test_retail_lab.py", postgres="test_retail_lab.py")
     if key[:2] == ("google-calendar", "configuration") and operation in {"configure-capabilities", "approve-event"}:

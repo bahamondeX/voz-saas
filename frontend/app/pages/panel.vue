@@ -3,6 +3,8 @@ import { AudioLines, Bot, Clock3, Wallet, UserRound, Phone, ExternalLink, Refres
 import { createAuthClient, type AuthUser } from '@oscarbahamonde/auth/core';
 import { languageLabel, languageName, matchingVoiceVariants, preferredVoiceVariant, voiceDescription, voicePreviewUrl, type CatalogVoice, type VoiceLanguage } from '~/utils/voiceText';
 import { trapDialogFocus } from '~/utils/dialogFocus';
+import { claimHandoff, forWorkspace, handoffKey, type Handoff } from '~/utils/conversationHandoff';
+import { calendarFits, suggestDraft } from '~/utils/conversationPreview';
 
 type Profile = {
   ignoreAcknowledgements?:boolean; reviewNumber?:string; model?: string; turnPace?: string; calendarRead?: boolean; allowMeeting?: boolean; allowMail?: boolean;
@@ -71,6 +73,8 @@ function navigateTabs(event: KeyboardEvent, tabs: { id: number }[], active: numb
   nextTick(() => document.getElementById(prefix + target.id)?.focus());
 }
 const state = ref<State>();
+const stagedHandoff = ref<Handoff>();
+const handoffCalendar = ref(false);
 const profile = ref<Profile>();
 const identity = ref<AuthUser | null>(null);
 const loading = ref(true);
@@ -273,6 +277,28 @@ function saveDraft() {
     }
   });
   return write;
+}
+
+async function importConversation() {
+  const workspace = state.value?.workspaceId;
+  if (!workspace || !profile.value || !stagedHandoff.value || conflict.value || locked.value) return;
+  const claimed = claimHandoff(sessionStorage, stagedHandoff.value, workspace);
+  if (!claimed) throw new Error(t('El borrador ya no está disponible para este espacio.'));
+  stagedHandoff.value = claimed;
+  await saveDraft();
+  if (state.value?.workspaceId !== workspace || !profile.value) return;
+  const draft = { ...claimed.draft };
+  suggestDraft(draft, draft.language === 'en');
+  const changes = { instructions: draft.instructions, greeting: draft.greeting, language: draft.language };
+  if (Object.entries(changes).some(([key,value]) => profile.value?.[key as keyof Profile] !== value)) {
+    const result = await api<{version:number}>('profile', { method:'PUT', body:{ ...profile.value, ...changes, baseVersion:revision.value } });
+    if (state.value?.workspaceId !== workspace) return;
+    applied(result.version,changes);
+  }
+  handoffCalendar.value = draft.calendar !== 'skipped' && calendarFits(draft);
+  if (forWorkspace(sessionStorage,workspace)?.expiresAt === claimed.expiresAt) sessionStorage.removeItem(handoffKey);
+  stagedHandoff.value = undefined;
+  await navigateTo('/panel?vista=asistente', { replace:true });
 }
 
 function applied(version:number, changes:Partial<Profile>) {
@@ -498,6 +524,16 @@ async function reject(id: string) { await api('actions/' + encodeURIComponent(id
 async function refreshCalls() { calls.value = (await api<{ calls: Call[] }>('calls')).calls; }
 async function refreshLeads() { leads.value = (await api<{ leads: Lead[] }>('leads')).leads; }
 async function refreshActivity() { const results = await Promise.allSettled([refreshCalls(), refreshLeads()]); const failed = results.find(result => result.status === 'rejected'); if (failed?.status === 'rejected') throw failed.reason; }
+async function refreshPreviewBalance() {
+  const workspace=state.value?.workspaceId;
+  try {
+    const latest=await api<State>('state');
+    const current=state.value;
+    if (current && current.workspaceId===workspace && latest.workspaceId===workspace) {
+      state.value={...current,balancePenCents:latest.balancePenCents,previewBudget:latest.previewBudget};
+    }
+  } catch { /* Keep the last confirmed balance. */ }
+}
 async function loadBilling() { billing.value = await api<Billing>('billing'); await load(); }
 
 async function checkout() {
@@ -543,6 +579,13 @@ onMounted(async () => {
   try {
     await load();
     if (state.value?.obAuth) identity.value = await createAuthClient().getUser();
+    const workspace = state.value?.workspaceId;
+    try {
+      const pending = workspace && forWorkspace(sessionStorage,workspace);
+      if (pending && workspace && pending.draft.goal.trim() && (pending.workspace || route.query.borrador === '1')) {
+        stagedHandoff.value = claimHandoff(sessionStorage,pending,workspace) ?? undefined;
+      }
+    } catch { /* The authenticated editor works without browser storage. */ }
     if (activeNumber.value) step.value = 2;
     applyProductView(route.query.oauth && sessionStorage.getItem('voz:integration-oauth')
       ? 'conexiones' : route.query.vista);
@@ -652,6 +695,25 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
           <GoogleWorkspaceLab ref="googleLab" v-if="state.workspaceLab && [2,5,6].includes(step)" :key="state.workspaceId" :step="step" @navigate="step=$event"/>
           <div v-if="step===2 || step===5" :class="step===2?'studio-columns':'studio-test'">
           <div v-if="step===2" class="studio-editor">
+          <section v-if="stagedHandoff" class="card form-card" aria-labelledby="import-conversation-title">
+            <h2 id="import-conversation-title">{{ t('Continúa tu borrador de la conversación') }}</h2>
+            <p>{{ t('Espacio') }} · {{ state.profile.business || state.user.name }}</p>
+            <p>{{ stagedHandoff.draft.goal }}</p>
+            <p v-if="stagedHandoff.draft.escalation">{{ stagedHandoff.draft.escalation }}</p>
+            <details><summary>{{ t('Ver borrador de la conversación') }}</summary>
+              <p v-if="stagedHandoff.draft.tools">{{ stagedHandoff.draft.tools }}</p>
+              <p v-if="stagedHandoff.draft.instructions" style="white-space:pre-wrap">{{ stagedHandoff.draft.instructions }}</p>
+              <p v-if="stagedHandoff.draft.greeting">{{ stagedHandoff.draft.greeting }}</p>
+            </details>
+            <p>{{ t('Solo se actualizarán el saludo, las instrucciones y el idioma. Revisa las conexiones por separado.') }}</p>
+            <button type="button" class="button primary" :disabled="!!busy || conflict || locked" @click="run('conversation-import',importConversation)">{{ t('Usar borrador en este espacio') }}</button>
+          </section>
+          <section v-if="handoffCalendar" class="card form-card">
+            <h2>Google Calendar</h2>
+            <p>{{ t('Consulta disponibilidad para proponer un horario. Puedes omitir esta conexión y probar desde el borrador.') }}</p>
+            <button type="button" class="button outline" @click="step=4">{{ t('Revisar conexiones') }}</button>
+            <button type="button" class="button outline" @click="handoffCalendar=false">{{ t('Omitir') }}</button>
+          </section>
           <StudioComposer @reception="googleLab?.editProposal()" ref="composer" :drive-fixture="state.driveFixture" :notion-fixture="state.notionFixture" :zendesk-fixture="state.zendeskFixture" :woocommerce-fixture="state.woocommerceFixture" :shopify-fixture="state.shopifyFixture" :hubspot-fixture="state.hubspotFixture" :gmail-draft-fixture="state.gmailDraftFixture" :slack-draft-fixture="state.slackDraftFixture" :delivery-rehearsal-fixtures="state.deliveryRehearsalFixtures" :key="state.workspaceId" :workspace="state.workspaceId" :models="state.studioModels || []" :numbers="state.numbers.filter(n=>n.status==='active').map(n=>n.number)" :tools="capabilities" :simulation="state.studioSimulation" :voice="selectedVoice" @catalog="reviewingVoice=true;openCatalog('voices')" :current="profile" :version="revision" :flush="saveDraft" @locking="locked=$event" @applied="applied" @connections="step=4"/>
           <fieldset :disabled="locked" class="card form-card">
             <div class="card-heading"><h2>{{ t('Editor manual') }}</h2><span role="status" class="micro">{{ t(draftStatus) }}</span></div>
@@ -679,7 +741,8 @@ onBeforeUnmount(() => { clearTimeout(saveTimer); clearTimeout(voiceSearchTimer);
           </div>
           <AgentPreview :key="state.workspaceId" :simulation="state.studioSimulation" :profile="profile" :version="revision" :flush="saveDraft" @history="tab='actividad'"
             :calendar-available="!!profile.calendarRead && state.connections.some(c=>!c.tokenExpired && c.canPreview)"
-            :budget-reason="state.previewBudget?.reason" :budget-available="state.previewBudget?.available" :max-seconds="state.previewBudget?.maxSeconds"
+            :confirmed-balance="Number.isFinite(state.balancePenCents) ? soles(state.balancePenCents) : undefined"
+            @balance-check="refreshPreviewBalance" :budget-reason="state.previewBudget?.reason" :budget-available="state.previewBudget?.available" :max-seconds="state.previewBudget?.maxSeconds"
             @completed="tested=true"/>
           </div>
           <section v-if="step===3" class="card form-card"><KnowledgeFiles @changed="tested=false"/></section>

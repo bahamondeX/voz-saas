@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, AudioLines, CalendarDays, Check, Command, CornerDownLeft, Headphones, Mic, Plus, Settings2, Square, X } from 'lucide-vue-next';
 import '~/assets/conversation-studio.css';
+import { beginHandoff, handoffKey, readHandoff } from '~/utils/conversationHandoff';
 import { calendarFits, fields, move, proposedInstructions, suggestDraft, type Draft, type Flow, type PreviewCard } from '~/utils/conversationPreview';
 
 useSeoMeta({ title: 'Voz Studio · Borrador conversacional', robots: 'noindex, nofollow' });
+const route=useRoute();
 const { locale } = useStudioPreferences();
 const en = computed(() => locale.value === 'en');
 const ui = (es: string, english: string) => en.value ? english : es;
@@ -50,6 +52,17 @@ let opener: HTMLElement | null = null;
 
 onMounted(() => {
   draft.language = en.value ? 'en' : 'es';
+  if (route.query.retomar === '1') {
+    const pending = readHandoff(sessionStorage);
+    if (pending && !pending.workspace) {
+      Object.assign(draft,pending.draft);
+      flow.value = pending.turn.stage==='discovery' ? {stage:'discovery', index:pending.turn.index} : {stage:pending.turn.stage};
+      input.value = pending.turn.input;
+      if (pending.turn.stage==='review'||pending.turn.stage==='studio') panel.value='agent';
+      window.addEventListener('keydown', shortcut);
+      return;
+    }
+  }
   try {
     const raw = sessionStorage.getItem(key);
     const parsed = raw && JSON.parse(raw);
@@ -172,6 +185,16 @@ async function save() {
     saveState.value='saved';
   } catch { saveState.value='error'; }
 }
+async function continueToAccount() {
+  if (flow.value.stage==='drafting') return;
+  try {
+    sessionStorage.setItem(handoffKey, JSON.stringify(beginHandoff(draft,flow.value,input.value)));
+  } catch {
+    saveState.value='error';
+    return;
+  }
+  await navigateTo('/acceder?borrador=1');
+}
 function restoreDraft() {
   if (savedDraft.value) {
     Object.assign(draft,savedDraft.value);
@@ -213,7 +236,7 @@ const savingLabel = computed(() => ({ unsaved:ui('Sin guardar','Unsaved'), savin
       <div class="top-buttons">
         <button type="button" class="cs-btn shortcut" @click="openDialog(palette)"><Command :size="16" aria-hidden="true"/> K</button>
         <button type="button" class="cs-btn" @click="openDialog(drawer)">{{ ui('Créditos','Credits') }}</button>
-        <NuxtLink to="/acceder" class="cs-btn real-space" no-prefetch>{{ ui('Mi espacio','My workspace') }}<ArrowRight :size="15" aria-hidden="true"/></NuxtLink>
+        <button class="cs-btn real-space" :disabled="flow.stage==='drafting'" type="button" @click="continueToAccount">{{ ui('Mi espacio','My workspace') }}<ArrowRight :size="15" aria-hidden="true"/></button>
       </div>
     </header>
     <div class="studio-shell">
@@ -267,8 +290,8 @@ const savingLabel = computed(() => ({ unsaved:ui('Sin guardar','Unsaved'), savin
               </template></template>
             </dl>
             <template v-if="reviewed">
-              <label>{{ ui('Instrucciones propuestas','Suggested instructions') }}<textarea v-model="draft.instructions" rows="5" @input="saveState='unsaved'"/></label>
-              <label>{{ ui('Primer saludo','First greeting') }}<input v-model="draft.greeting" @input="saveState='unsaved'"></label>
+              <label>{{ ui('Instrucciones propuestas','Suggested instructions') }}<textarea v-model="draft.instructions" maxlength="8000" rows="5" @input="saveState='unsaved'"/></label>
+              <label>{{ ui('Primer saludo','First greeting') }}<input v-model="draft.greeting" maxlength="600" @input="saveState='unsaved'"></label>
               <label>{{ ui('Idioma','Language') }}<select v-model="draft.language" @change="saveState='unsaved'"><option value="es">Español</option><option value="en">English</option><option value="pt">Português</option></select></label>
               <article v-for="card in reviewCards" :key="card.type" class="recommend">
                 <CalendarDays :size="19" aria-hidden="true"/><div><strong>Google Calendar</strong>
@@ -281,6 +304,7 @@ const savingLabel = computed(() => ({ unsaved:ui('Sin guardar','Unsaved'), savin
                 <button type="button" class="cs-btn" :disabled="saveState==='saving'" @click="save">{{ ui('Guardar borrador local','Save local draft') }}</button>
                 <button v-if="!active" type="button" class="cs-btn primary" @click="openStudio">{{ ui('Abrir Studio','Open Studio') }}<ArrowRight :size="17" aria-hidden="true"/></button>
                 <button v-else type="button" class="cs-btn primary" @click="panel='test'"><Headphones :size="16" aria-hidden="true"/>{{ ui('Ir a la prueba','Go to the test') }}</button>
+                <button type="button" class="cs-btn" @click="continueToAccount">{{ ui('Continuar en mi cuenta','Continue in my account') }}</button>
               </div>
             </template>
           </div>

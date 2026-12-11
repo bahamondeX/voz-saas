@@ -30,7 +30,7 @@ from starlette.staticfiles import StaticFiles
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests")]
-from test_platform import account, env  # noqa: F401
+from test_platform import PASSWORD, account, env  # noqa: F401
 from voz import billing, preview
 from voz.config import settings
 from voz.db import Connection, Number, PreviewSession, WalletEntry, Workspace
@@ -225,23 +225,55 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                     ]
                 )
             )
-            context = browser.new_context(
-                viewport={"width": size[0], "height": size[1]},
-                permissions=["microphone"],
+            # The guest draft crosses the actual same-origin sign-in and PostgreSQL
+            # profile PUT before the same workspace opens its voice preview.
+            guest = browser.new_context(viewport={"width": size[0], "height": size[1]}, permissions=["microphone"])
+            guest.route("**/*", lambda route: route.continue_()
+                        if route.request.url.startswith(ORIGIN + "/") else route.abort())
+            onboarding = guest.new_page()
+            onboarding.set_default_timeout(12000)
+            onboarding.goto(ORIGIN + "/studio-preview/", wait_until="networkidle")
+            for answer in ("Agenda mantenimiento de autos", "Deriva a recepción",
+                           "Consultar disponibilidad en Calendar"):
+                textbox = onboarding.get_by_role("textbox", name="Tu respuesta")
+                textbox.fill(answer)
+                textbox.press("Enter")
+                expect(textbox).to_have_count(0 if "Calendar" in answer else 1, timeout=4000)
+                if "Calendar" not in answer:
+                    expect(textbox).to_have_value("")
+            onboarding.get_by_role("button", name="Revisar permisos").click()
+            onboarding.get_by_role("button", name="Omitir y seguir").click()
+            onboarding.get_by_role("button", name="Continuar en mi cuenta").click()
+            onboarding.get_by_role("link", name="Volver a mi borrador").click()
+            expect(onboarding.get_by_label("Instrucciones propuestas")).to_have_value(
+                re.compile("Deriva a recepción")
             )
-            context.add_cookies(
-                [
-                    {"name": k, "value": v, "url": ORIGIN}
-                    for k, v in client.cookies.items()
-                ]
+            onboarding.get_by_role("button", name="Continuar en mi cuenta").click()
+            onboarding.get_by_label("Correo electrónico").fill("one@example.com")
+            onboarding.get_by_label("Contraseña").fill(PASSWORD)
+            onboarding.get_by_role("button", name="Entrar a mi espacio").click()
+            apply_handoff = onboarding.get_by_role("button", name="Usar borrador en este espacio")
+            expect(apply_handoff).to_be_visible()
+            assert client.get("/api/v1/state").json()["draftVersion"] == 0
+            apply_handoff.click()
+            expect(apply_handoff).to_have_count(0)
+            assert client.get("/api/v1/state").json()["draftVersion"] == 1
+            assert "Deriva a recepción" in client.get("/api/v1/state").json()["profile"]["instructions"]
+            onboarding.reload()
+            expect(onboarding.get_by_label("Instrucciones", exact=True)).to_have_value(
+                re.compile("Deriva a recepción")
             )
+            expect(apply_handoff).to_have_count(0)
+            assert client.get("/api/v1/state").json()["draftVersion"] == 1
+            onboarding.screenshot(path=OUT / f"retorno-borrador-{label}.png")
+            context = guest
             context.route(
                 "https://samples.example.test/**",
                 lambda route: route.fulfill(
                     body=audio.getvalue(), content_type="audio/wav"
                 ),
             )
-            page = context.new_page()
+            page = onboarding
             page.set_default_timeout(10000)
             errors = []
             page.on(
@@ -262,6 +294,9 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             button("Usar editor manual o plantilla").click()
             button("Recepción y agenda").click()
             review.get_by_label(re.compile("^Nombre")).fill("Alba")
+            review.get_by_label(re.compile("^Instrucciones")).fill(
+                client.get("/api/v1/state").json()["profile"]["instructions"]
+            )
             review.get_by_label("Tiempo de respuesta").select_option("patient")
             review.get_by_label("Continuar hablando", exact=False).check()
             button("Revisar voces y muestras").click()
@@ -269,7 +304,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             button("Elegir voz: Alba de laboratorio").click()
             expect(page.get_by_text("Voz propuesta · Alba de laboratorio")).to_be_visible()
             draft = client.get("/api/v1/state").json()
-            assert draft["draftVersion"] == 0 and not draft["profile"]["voiceId"]
+            assert draft["draftVersion"] == 1 and not draft["profile"]["voiceId"]
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.locator(".studio-review").screenshot(path=OUT / f"propuesta-{label}.png",
                 style=".sidebar {visibility:hidden}")
@@ -399,18 +434,7 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
             page.wait_for_function(
                 "window.labTracks.length > 0 && window.labTracks.every(t=>t.readyState==='ended')"
             )
-            tab("Activar").click()
-            expect(page.get_by_text("Falta un número activo", exact=False)).to_be_visible()
-            page.get_by_role("heading", name="Activar llamadas").locator("..").screenshot(path=OUT / f"activar-{label}.png")
-            button("Historial").click()
-            summary = page.locator("details summary").first
-            summary.click()
-            expect(page.get_by_text("Consulta confirmada", exact=True)).to_be_visible()
-            expect(
-                page.get_by_text("Calendario consultado · disponible.", exact=False)
-            ).to_be_visible()
-            page.screenshot(path=OUT / f"historial-{label}.png")
-            assert free.call_count == 1 and not errors, errors
+            expect(page.get_by_text("Uso definitivo pendiente de conciliación")).to_be_visible()
             # A second bounded admission tests cleanup on section exit. Only the
             # fixture supplies the terminal provider result for the first session.
             with env() as db:
@@ -426,6 +450,21 @@ def test_studio_browser(label, size, env, monkeypatch, tmp_path):
                     },
                 )
                 db.commit()
+            expect(page.get_by_text("Recibo confirmado", exact=False)).to_be_visible()
+            expect(page.get_by_text("Último saldo confirmado", exact=False)).to_be_visible()
+            assert requests.count(admission_path) == 2
+            tab("Activar").click()
+            expect(page.get_by_text("Falta un número activo", exact=False)).to_be_visible()
+            page.get_by_role("heading", name="Activar llamadas").locator("..").screenshot(path=OUT / f"activar-{label}.png")
+            button("Historial").click()
+            summary = page.locator("details summary").first
+            summary.click()
+            expect(page.get_by_text("Consulta confirmada", exact=True)).to_be_visible()
+            expect(
+                page.get_by_text("Calendario consultado · disponible.", exact=False)
+            ).to_be_visible()
+            page.screenshot(path=OUT / f"historial-{label}.png")
+            assert free.call_count == 1 and not errors, errors
             button("Agentes").click()
             tab("Probar").click()
             # Let an obsolete SDK handshake SUCCEED after the replacement is live.

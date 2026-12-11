@@ -7,12 +7,14 @@ type AccountStatus = { linked: boolean; googleMigration: boolean; canRegister: b
 
 const auth = createAuthClient();
 const route = useRoute();
-const destination = computed(() => productDestination(route.query.vista));
+const draftReturn = computed(() => route.query.borrador === '1');
+const destination = computed(() => draftReturn.value ? '/panel?vista=asistente&borrador=1' : productDestination(route.query.vista));
 const loginReturn = computed(() => {
   const params = new URLSearchParams();
   const view = productView(route.query.vista);
   if (view) params.set('vista', view);
   if (route.query.probar) params.set('probar', '1');
+  if (draftReturn.value) params.set('borrador','1');
   return params.size ? '/acceder?' + params : '/acceder';
 });
 const mode = ref<'login'|'register'>('login');
@@ -85,7 +87,7 @@ async function logout() {
 <template>
   <main class="auth-layout">
     <section class="auth-story"><NuxtLink to="/" class="wordmark"><AudioLines :size="28"/>voz<i>•</i></NuxtLink><div><p class="eyebrow">ESTAMOS PARA ESCUCHAR</p><h1>Tu negocio.<br/>Su mejor <em>voz.</em></h1><p>Una buena conversación puede ser el comienzo de algo grande.</p></div><span class="micro"><ShieldCheck :size="16"/> Tu espacio privado, tus conversaciones.</span></section>
-    <section class="auth-form"><NuxtLink to="/" class="text-link"><ArrowLeft :size="15"/> Volver al inicio</NuxtLink><div class="auth-form-inner"><p class="eyebrow">BIENVENIDO A VOZ</p><h1>{{ account && mode==='login' ? 'Vincula tu cuenta VOZ' : mode==='login'?'Qué bueno tenerte aquí.':'Crea tu cuenta VOZ' }}</h1>
+    <section class="auth-form"><NuxtLink :to="draftReturn ? '/studio-preview?retomar=1' : '/'" class="text-link"><ArrowLeft :size="15"/> {{ draftReturn ? 'Volver a mi borrador' : 'Volver al inicio' }}</NuxtLink><div class="auth-form-inner"><p class="eyebrow">BIENVENIDO A VOZ</p><h1>{{ account && mode==='login' ? 'Vincula tu cuenta VOZ' : mode==='login'?'Qué bueno tenerte aquí.':'Crea tu cuenta VOZ' }}</h1>
     <p v-if="error" class="notice error" role="alert">{{error}}</p>
     <p v-if="loading || account?.linked" role="status">Abriendo tu acceso…</p>
     <template v-else-if="config">
